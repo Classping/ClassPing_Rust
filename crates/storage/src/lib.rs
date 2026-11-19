@@ -18,6 +18,7 @@ use classping_domain::deadline::{parse_date, parse_time};
 use classping_domain::gpa::normalize_grades;
 use classping_domain::notes::Note;
 use classping_domain::recovery::RETENTION_MS;
+use classping_domain::study::{StudyMode, StudySession, normalize_study_sessions};
 use classping_domain::{
     ClassItem, ClassMeeting, DayIndex, Extra, GradeItem, GradeKind, Profile, SubjectColor, Subtask, TaskItem,
     TaskKind,
@@ -42,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_phase1.sql"),
     include_str!("../migrations/0003_notes.sql"),
     include_str!("../migrations/0004_grades.sql"),
+    include_str!("../migrations/0005_study_sessions.sql"),
 ];
 
 /// Backup collections kept whole until the desktop has screens for them.
@@ -120,6 +122,20 @@ impl Database {
                         write_grade(&tx, &g, 0)?;
                     }
                     tx.execute("DELETE FROM kept WHERE key = 'grades'", [])?;
+                }
+            }
+            if i == 4 {
+                // And for focus sessions, which phase 1 kept whole.
+                let legacy: Option<String> = tx
+                    .query_row("SELECT data FROM kept WHERE key = 'studySessions'", [], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                if let Some(json) = legacy {
+                    for session in normalize_study_sessions(&serde_json::from_str(&json)?) {
+                        write_study_session(&tx, &session)?;
+                    }
+                    tx.execute("DELETE FROM kept WHERE key = 'studySessions'", [])?;
                 }
             }
             tx.pragma_update(None, "user_version", i as i64 + 1)?;
@@ -332,7 +348,36 @@ impl Database {
         }
         out.insert("notes".into(), serde_json::to_value(self.notes_all()?)?);
         out.insert("grades".into(), serde_json::to_value(self.grades_all()?)?);
+        out.insert(
+            "studySessions".into(),
+            serde_json::to_value(self.study_sessions()?)?,
+        );
         Ok(out)
+    }
+
+    // ── study sessions (web StudySession) ──────────────────────────────────
+
+    /// Every finished focus block, oldest first.
+    pub fn study_sessions(&self) -> Result<Vec<StudySession>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,task_id,class_id,minutes,completed_at,mode FROM study_sessions ORDER BY completed_at, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StudySession {
+                id: r.get(0)?,
+                task_id: r.get(1)?,
+                class_id: r.get(2)?,
+                minutes: r.get(3)?,
+                completed_at: r.get(4)?,
+                mode: StudyMode::parse(&r.get::<_, String>(5)?),
+            })
+        })?;
+        rows.map(|row| row.map_err(StorageError::from)).collect()
+    }
+
+    /// Record one finished focus block. Committed when this returns `Ok`.
+    pub fn add_study_session(&self, session: &StudySession) -> Result<()> {
+        write_study_session(&self.conn, session)
     }
 
     // ── grades (web GradeItem) ─────────────────────────────────────────────
@@ -437,7 +482,7 @@ impl Database {
     pub fn restore(&mut self, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         if replace {
-            tx.execute_batch("DELETE FROM notes; DELETE FROM grades; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
+            tx.execute_batch("DELETE FROM notes; DELETE FROM grades; DELETE FROM study_sessions; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
         }
         for c in &snap.classes {
             write_class(&tx, c, now_ms)?;
@@ -449,6 +494,12 @@ impl Database {
             if key == "notes" {
                 for note in serde_json::from_value::<Vec<Note>>(value.clone())? {
                     write_note(&tx, &note)?;
+                }
+                continue;
+            }
+            if key == "studySessions" {
+                for session in normalize_study_sessions(value) {
+                    write_study_session(&tx, &session)?;
                 }
                 continue;
             }
@@ -546,6 +597,16 @@ fn write_grade(conn: &Connection, g: &GradeItem, now_ms: i64) -> Result<()> {
             now_ms,
             g.deleted_at
         ],
+    )?;
+    Ok(())
+}
+
+fn write_study_session(conn: &Connection, s: &StudySession) -> Result<()> {
+    conn.execute(
+        "INSERT INTO study_sessions (id,task_id,class_id,minutes,completed_at,mode) VALUES (?1,?2,?3,?4,?5,?6)
+         ON CONFLICT (id) DO UPDATE SET task_id=excluded.task_id, class_id=excluded.class_id,
+           minutes=excluded.minutes, completed_at=excluded.completed_at, mode=excluded.mode",
+        params![s.id, s.task_id, s.class_id, s.minutes, s.completed_at, s.mode.as_str()],
     )?;
     Ok(())
 }
@@ -1018,6 +1079,64 @@ mod tests {
         );
         drop(db);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn v4_kept_study_sessions_move_into_rows_in_the_migration() {
+        let path = std::env::temp_dir().join(format!("classping-study-{}.sqlite", std::process::id()));
+        let web = r#"[{"id":"s1","taskId":"t1","classId":null,"minutes":25,"completedAt":1700000000000,"mode":"pomodoro"},{"id":"s2","minutes":0,"completedAt":1}]"#;
+        {
+            let conn = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..4] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.pragma_update(None, "user_version", 4).unwrap();
+            conn.execute(
+                "INSERT INTO kept (key,data,updated_at) VALUES ('studySessions',?1,1)",
+                [web],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let sessions = db.study_sessions().unwrap();
+        assert_eq!(sessions.len(), 1, "the zero-minute row is dropped");
+        assert_eq!(sessions[0].mode, StudyMode::Pomodoro);
+        assert_eq!(
+            db.kept().unwrap()["studySessions"],
+            serde_json::json!([{"id":"s1","taskId":"t1","classId":null,"minutes":25,"completedAt":1700000000000_i64,"mode":"pomodoro"}])
+        );
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn study_sessions_are_recorded_and_restored() {
+        let mut db = Database::open_in_memory().unwrap();
+        let s = StudySession {
+            id: "s1".into(),
+            task_id: Some("t1".into()),
+            class_id: Some("bio".into()),
+            minutes: 45,
+            completed_at: 10,
+            mode: StudyMode::Timer,
+        };
+        db.add_study_session(&s).unwrap();
+        assert_eq!(db.study_sessions().unwrap(), vec![s.clone()]);
+        // A restore in replace mode clears them; the file's own come back.
+        let snap = Snapshot {
+            kept: Kept::from([(
+                "studySessions".to_string(),
+                serde_json::json!([{"id":"s9","minutes":15,"completedAt":3,"mode":"timer"}]),
+            )]),
+            ..Snapshot::default()
+        };
+        db.restore(&snap, true, 1).unwrap();
+        let ids: Vec<_> = db.study_sessions().unwrap().into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec!["s9"]);
+        // Merge keeps what's here and adds the file's.
+        db.add_study_session(&s).unwrap();
+        db.restore(&snap, false, 2).unwrap();
+        assert_eq!(db.study_sessions().unwrap().len(), 2);
     }
 
     #[test]
