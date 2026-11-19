@@ -28,11 +28,13 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **3a** is built on `feat/3a-sync-engine`, checked locally, not pushed
-   (Actions minutes are low: push everything at once when Kelvin says).
+1. **3a** and **3b** are built on `feat/3a-sync-engine` →
+   `feat/3b-supabase-client`, checked locally, not pushed (Actions minutes
+   are low: push everything at once when Kelvin says).
 2. Still open from phase 2, both hands-on: the Windows check and a
    VoiceOver / Narrator plus keyboard-only pass.
-3. Next: **3b Supabase client**, starting with the row mappers.
+3. Next: **3c Sign-in** (build and unit-test the flow; the live test is
+   blocked on Dashboard.md §5).
 
 ---
 
@@ -190,9 +192,32 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Not pushed: built and checked locally (GitHub Actions minutes are low).
   - Next in 3b: the row mappers (`lib/supabase/map.ts`, `columns.ts` with
     `ADDITIVE_COLUMNS`) that give each planner type its `Syncable` row.
-- ☐ **3b. Supabase client.** `reqwest` + PostgREST using the column lists in
+- ◐ **3b. Supabase client.** PostgREST using the column lists in
   the web's `lib/supabase/columns.ts`; bounded responses; tested against a
   local mock server. No service-role key ever.
+  - ☑ `sync::columns` (TABLE_COLUMNS, ADDITIVE_COLUMNS, `scopeRows`) and
+    `sync::map` (every `*ToRow` / `rowTo*` in `lib/supabase/map.ts` and the
+    normalizers they call). Golden test: `tests/fixtures/sync-rows.json`,
+    17 cases produced by the web's own mapper (bundled with the web repo's
+    Vite and run in Node), same columns, same order, same values, both ways.
+  - ☑ `sync::planner`: the desktop's types as rows and back, lossless and
+    hash-stable (a server echo never looks like an edit).
+  - ☑ `sync::client` on `ureq` (blocking, rustls; no async runtime):
+    paged reads (500 rows, ordered, so Supabase's 1000-row cap can't
+    truncate silently), scoped upserts with `merge-duplicates`, purges in
+    batches of 100, the out-of-band `tz` write, 8 MB and 20 s limits, and a
+    guard that refuses `sb_secret_` and service-role JWTs. Tested against a
+    scripted local HTTP server (`sync::mock`).
+  - ☑ `sync::engine`: `pull` (every table merged, note conflict copies,
+    profile and progress singletons, all-or-nothing) and `push` (profile
+    first, step-by-step acknowledgements), `pending_count`. Two-device
+    tests on an in-memory server: offline work kept, purges propagate,
+    conflicted notes keep both bodies, profile rules.
+  - Known (as on the web): a purge made offline returns on the next pull,
+    to Recently Deleted. The order is push after each change, pull on
+    start/reconnect.
+  - Not here: wiring into the app (needs a token: 3c) and the per-account
+    storage switch (3d). Built and checked locally, not pushed.
 - ⛔ **3c. Sign-in.** System browser → `classping.space/desktop-auth` →
   `classping-native://auth?ticket=…&state=…` (W-2 design: 256-bit state,
   10-minute TTL, single use, constant-time compare). Tokens in the OS keychain
