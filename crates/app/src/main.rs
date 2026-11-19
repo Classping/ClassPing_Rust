@@ -636,7 +636,17 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
     {
         let quiet = with(false);
-        window.on_task_field(move |f, t| quiet(&|e| e.set_text(&f, &t)));
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_task_field(move |f, t| {
+            quiet(&|e| e.set_text(&f, &t));
+            // The Repeat row appears and goes as a due date is typed.
+            if f == "due"
+                && let Some(w) = weak.upgrade()
+            {
+                let s = st.borrow();
+                w.set_task_can_repeat(s.task_editor.view(&s.classes, now().date()).show_repeat);
+            }
+        });
     }
     {
         let redraw = with(true);
@@ -764,8 +774,12 @@ fn show_task_editor(w: &AppWindow, s: &State) {
                 .collect(),
         ),
         subtask_count: v.subtask_count.into(),
+        repeats: choices(v.repeats),
+        repeat: v.repeat.into(),
+        repeat_until: v.repeat_until.into(),
         error: v.error.into(),
     });
+    w.set_task_can_repeat(v.show_repeat);
 }
 
 fn class_card(c: classes::Card) -> ClassCard {

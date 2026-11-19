@@ -5,7 +5,9 @@
 
 use chrono::NaiveDate;
 use classping_domain::estimate::{ESTIMATE_PRESETS, format_estimate};
+use classping_domain::recurrence::{Repeat, can_repeat};
 use classping_domain::task_form::{DUE_PRESETS, TaskDraft, title_hint};
+use classping_domain::typed::parse_day;
 use classping_domain::{ClassItem, TaskItem, TaskKind};
 
 /// What a chip row offers: (id Rust understands, label).
@@ -32,8 +34,17 @@ pub struct EditorView {
     pub notes: String,
     pub subtasks: Vec<(String, bool)>,
     pub subtask_count: String,
+    /// The REPEAT row shows only for dated work that isn't a reminder.
+    pub show_repeat: bool,
+    pub repeats: Vec<Choice>,
+    /// `"none"`, `"weekly"` or `"monthly"`.
+    pub repeat: String,
+    pub repeat_until: String,
     pub error: String,
 }
+
+/// The web's segmented control: None · Weekly · Monthly.
+const REPEATS: [(&str, &str); 3] = [("none", "None"), ("weekly", "Weekly"), ("monthly", "Monthly")];
 
 const KINDS: [TaskKind; 4] = [
     TaskKind::Assignment,
@@ -114,6 +125,13 @@ impl Editor {
             } else {
                 format!(" · {done}/{}", d.subtasks.len())
             },
+            show_repeat: can_repeat(d.kind, parse_day(&d.due, today)),
+            repeats: REPEATS
+                .iter()
+                .map(|(id, l)| ((*id).into(), (*l).into()))
+                .collect(),
+            repeat: d.repeat.map_or("none", Repeat::as_str).into(),
+            repeat_until: d.repeat_until.clone(),
             error: self.error.clone(),
         }
     }
@@ -125,16 +143,18 @@ impl Editor {
             "due" => d.due = value.into(),
             "due-time" => d.due_time = value.into(),
             "notes" => d.notes = value.into(),
+            "repeat-until" => d.repeat_until = value.into(),
             _ => {}
         }
     }
 
-    /// A chip tap: kind, class or estimate.
+    /// A chip tap: kind, class, estimate or repeat.
     pub fn pick(&mut self, field: &str, id: &str) {
         let d = &mut self.draft;
         match field {
             "kind" => d.kind = TaskKind::parse(id),
             "class" => d.class_id = id.into(),
+            "repeat" => d.repeat = Repeat::parse(id),
             "estimate" => {
                 if let Ok(m) = id.parse() {
                     d.toggle_estimate(m);
@@ -193,6 +213,31 @@ mod tests {
         assert_eq!(e.view(&[], today()).estimate, "45");
         e.draft.choose_preset(0, today());
         assert_eq!(e.view(&[], today()).due, "");
+    }
+
+    #[test]
+    fn repeat_shows_for_dated_work_and_reads_back_its_choice() {
+        let mut e = Editor::new_task(TaskKind::Assignment, today());
+        let v = e.view(&[], today());
+        assert!(v.show_repeat);
+        assert_eq!(v.repeat, "none");
+        assert_eq!(v.repeats.len(), 3);
+        e.pick("repeat", "monthly");
+        e.set_text("repeat-until", "2026-12-31");
+        let v = e.view(&[], today());
+        assert_eq!(
+            (v.repeat.as_str(), v.repeat_until.as_str()),
+            ("monthly", "2026-12-31")
+        );
+        e.pick("repeat", "none");
+        assert_eq!(e.draft.repeat, None);
+        // No deadline, or a reminder: nothing to repeat.
+        e.draft.choose_preset(0, today());
+        assert!(!e.view(&[], today()).show_repeat);
+        let mut r = Editor::new_task(TaskKind::Reminder, today());
+        assert!(!r.view(&[], today()).show_repeat);
+        r.pick("kind", "quiz");
+        assert!(r.view(&[], today()).show_repeat);
     }
 }
 

@@ -10,6 +10,7 @@ use chrono::{Days, NaiveDate};
 
 use crate::estimate::normalize_estimate;
 use crate::model::{Extra, Subtask, TaskItem, TaskKind};
+use crate::recurrence::{self, Repeat};
 use crate::typed::{clock_text, day_text, minutes_of, parse_clock, parse_day, time_of};
 
 /// The due-date shortcuts (`DUE_PRESETS`), days from today. `None` is "No
@@ -40,6 +41,11 @@ pub struct TaskDraft {
     pub estimate: Option<u16>,
     pub notes: String,
     pub subtasks: Vec<Subtask>,
+    /// Weekly or monthly; `None` is "None". Only offered with a due date and
+    /// not for reminders ([`recurrence::can_repeat`]).
+    pub repeat: Option<Repeat>,
+    /// Typed optional end date for the repeat; empty means it runs on.
+    pub repeat_until: String,
 }
 
 impl TaskDraft {
@@ -56,6 +62,8 @@ impl TaskDraft {
             estimate: None,
             notes: String::new(),
             subtasks: Vec::new(),
+            repeat: None,
+            repeat_until: String::new(),
         }
     }
 
@@ -69,6 +77,8 @@ impl TaskDraft {
             estimate: t.estimate_minutes,
             notes: t.notes.clone().unwrap_or_default(),
             subtasks: t.subtasks.clone(),
+            repeat: recurrence::repeat_of(t),
+            repeat_until: recurrence::repeat_until_of(t).map(day_text).unwrap_or_default(),
         }
     }
 
@@ -174,6 +184,15 @@ pub fn build(
         ),
     };
 
+    // Read only when the task repeats: a stale end date under "None" is
+    // ignored, as the web hides that field and drops its value on save.
+    let repeat_until = match (draft.repeat, draft.repeat_until.trim()) {
+        (None, _) | (_, "") => None,
+        (Some(_), typed) => {
+            Some(parse_day(typed, today).ok_or("Enter the repeat end like 2026-12-11, or leave it empty.")?)
+        }
+    };
+
     let mut t = existing.cloned().unwrap_or_else(|| {
         let mut t = TaskItem::new(new_id, title);
         // The web's required `reminder` flag, on by default for new work.
@@ -193,6 +212,8 @@ pub fn build(
     };
     t.notes = Some(draft.notes.trim().to_string()).filter(|n| !n.is_empty());
     t.subtasks = draft.subtasks.clone();
+    // Applied after kind and due, which decide whether it may repeat at all.
+    recurrence::set_repeat(&mut t, draft.repeat, repeat_until);
     Ok(t)
 }
 
@@ -284,5 +305,41 @@ mod tests {
         let again = TaskDraft::from_task(&t);
         let saved = build(&again, Some(&t), "ignored", today()).unwrap();
         assert_eq!(saved, t, "an untouched edit changes nothing");
+    }
+
+    #[test]
+    fn repeat_saves_with_the_web_form_rules() {
+        let mut d = TaskDraft::blank(TaskKind::Assignment, "", today());
+        d.title = "Problem set".into();
+        d.repeat = Some(Repeat::Weekly);
+        d.repeat_until = "2026-12-11".into();
+        let t = build(&d, None, "t1", today()).unwrap();
+        assert_eq!(recurrence::repeat_of(&t), Some(Repeat::Weekly));
+        assert_eq!(t.extra["repeatUntil"], "2026-12-11");
+        assert_eq!(TaskDraft::from_task(&t).repeat_until, "2026-12-11");
+
+        // An end before the due day (Nov 22) is dropped, not an error.
+        d.repeat_until = "2026-11-20".into();
+        assert!(
+            !build(&d, None, "t1", today())
+                .unwrap()
+                .extra
+                .contains_key("repeatUntil")
+        );
+        // Unreadable text is an error only while it repeats.
+        d.repeat_until = "someday".into();
+        assert!(build(&d, None, "t1", today()).is_err());
+        d.repeat = None;
+        let plain = build(&d, Some(&t), "x", today()).unwrap();
+        assert!(!plain.extra.contains_key("repeat") && !plain.extra.contains_key("repeatUntil"));
+
+        // Clearing the due date, or making it a reminder, ends the repeat.
+        d.repeat = Some(Repeat::Monthly);
+        d.repeat_until.clear();
+        d.due.clear();
+        assert_eq!(
+            recurrence::repeat_of(&build(&d, None, "x", today()).unwrap()),
+            None
+        );
     }
 }

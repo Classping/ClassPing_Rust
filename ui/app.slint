@@ -125,6 +125,7 @@ export component AppWindow inherits Window {
     in property <string> note-filter;
     in property <NoteStatus> note-status;
     in property <TaskEditorData> task-editor;
+    in property <bool> task-can-repeat;
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
@@ -623,6 +624,7 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
             data: root.task-editor;
+            can-repeat: root.task-can-repeat;
             dismiss => { root.close-sheet(); }
             field(f, t) => { root.task-field(f, t); }
             pick(f, id) => { root.task-pick(f, id); }
