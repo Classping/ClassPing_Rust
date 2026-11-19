@@ -13,10 +13,10 @@ import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, 
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
-import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView } from "grades.slint";
+import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -130,6 +130,7 @@ export component AppWindow inherits Window {
     in property <SettingsData> settings;
     in property <RestoreData> restore;
     in property <GradesData> grades;
+    in property <GradeEditorData> grade-editor;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -179,6 +180,14 @@ export component AppWindow inherits Window {
     callback grades-select(string);
     callback grades-goal(float);
     callback grades-delete(string);
+    callback grades-add();
+    callback edit-grade(string);
+    callback grade-field(string, string);
+    callback grade-kind(string);
+    callback grade-class(string);
+    callback grade-fill();
+    callback grade-save(bool);
+    callback grade-delete();
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
@@ -525,6 +534,8 @@ export component AppWindow inherits Window {
                     select(id) => { root.grades-select(id); }
                     set-goal(min) => { root.grades-goal(min); }
                     delete-grade(id) => { root.grades-delete(id); }
+                    edit-grade(id) => { root.edit-grade(id); }
+                    add-grade => { root.grades-add(); }
                     add-class => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.settings: SettingsScreen {
@@ -572,6 +583,19 @@ export component AppWindow inherits Window {
             remind(n) => { root.class-remind(n); }
             save => { root.class-save(); }
             delete => { root.class-delete(); }
+        }
+        if root.sheet == Sheet.grade-editor: GradeEditor {
+            width: root.width;
+            height: root.height;
+            data: root.grade-editor;
+            dismiss => { root.close-sheet(); }
+            field(f, t) => { root.grade-field(f, t); }
+            kind(k) => { root.grade-kind(k); }
+            class-pick(id) => { root.grade-class(id); }
+            fill => { root.grade-fill(); }
+            save(another) => { root.grade-save(another); }
+            delete => { root.grade-delete(); }
+            add-class => { root.menu-choose("class"); }
         }
         if root.sheet == Sheet.restore: RestoreSheet {
             width: root.width;

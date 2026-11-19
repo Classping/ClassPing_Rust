@@ -54,6 +54,7 @@ pub enum Sheet {
     NewMenu,
     ClassEditor,
     TaskEditor,
+    GradeEditor,
     /// The restore preview, after a backup file is picked.
     Restore,
 }
@@ -65,6 +66,7 @@ pub enum Command {
     OpenNewMenu,
     NewTask(TaskKind),
     NewClass,
+    NewGrade,
     /// Esc: close whatever is on top.
     Close,
 }
@@ -120,12 +122,13 @@ pub fn apply(screen: Screen, cmd: Command) -> (Screen, Sheet) {
         Command::OpenNewMenu => (screen, Sheet::NewMenu),
         Command::NewTask(_) => (screen, Sheet::TaskEditor),
         Command::NewClass => (screen, Sheet::ClassEditor),
+        Command::NewGrade => (screen, Sheet::GradeEditor),
         Command::Close => (screen, Sheet::None),
     }
 }
 
 /// The "+ New" menu's choices, everyday ones first (NewMenu.tsx). "More"
-/// reveals the rest. Note and Grade join when those screens land.
+/// reveals the rest. Note joins when the menu can open a new note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MenuChoice {
     pub label: &'static str,
@@ -151,6 +154,10 @@ pub fn new_menu(more: bool) -> Vec<MenuChoice> {
         items.push(MenuChoice {
             label: "Class",
             command: Command::NewClass,
+        });
+        items.push(MenuChoice {
+            label: "Grade",
+            command: Command::NewGrade,
         });
     }
     items
@@ -253,6 +260,10 @@ mod tests {
             (Screen::Notes, Sheet::ClassEditor)
         );
         assert_eq!(apply(Screen::Notes, Command::Close), (Screen::Notes, Sheet::None));
+        assert_eq!(
+            apply(Screen::Grades, Command::NewGrade),
+            (Screen::Grades, Sheet::GradeEditor)
+        );
     }
 
     #[test]
@@ -260,7 +271,7 @@ mod tests {
         let short: Vec<_> = new_menu(false).iter().map(|c| c.label).collect();
         assert_eq!(short, ["Assignment", "Exam", "Reminder"]);
         let long: Vec<_> = new_menu(true).iter().map(|c| c.label).collect();
-        assert_eq!(long, ["Assignment", "Exam", "Reminder", "Class"]);
+        assert_eq!(long, ["Assignment", "Exam", "Reminder", "Class", "Grade"]);
     }
 
     #[test]
