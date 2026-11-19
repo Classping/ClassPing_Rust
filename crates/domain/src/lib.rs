@@ -16,6 +16,7 @@ pub mod class_form;
 pub mod deadline;
 pub mod estimate;
 pub mod gpa;
+pub mod grade_view;
 pub mod initials;
 pub mod meetings;
 pub mod model;
