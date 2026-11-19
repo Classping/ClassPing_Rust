@@ -104,6 +104,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = Rc::new(RefCell::new(state));
 
     let window = AppWindow::new()?;
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
+    // Dev-only: open on another screen (0 Today … 4 About) for snapshots.
+    if let Some(n) = std::env::var("CLASSPING_SCREEN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        window.set_screen(n);
+    }
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
     wire_callbacks(&window, &state);

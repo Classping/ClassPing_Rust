@@ -4,6 +4,7 @@
 
 import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { GlassCard, Icon, IconName, Pressable } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
 
@@ -79,6 +80,39 @@ component ComingSoon inherits Rectangle {
     }
 }
 
+// Who made it and what it's built with. The "Made with Slint" credit is a
+// condition of Slint's royalty-free licence (decision R-1), so it must stay.
+component AboutScreen inherits Rectangle {
+    in property <string> version;
+    VerticalLayout {
+        padding: 48px;
+        alignment: start;
+        spacing: 16px;
+        Text { text: "About ClassPing"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+        GlassCard {
+            width: min(560px, root.width - 96px);
+            VerticalLayout {
+                padding: 24px;
+                spacing: 6px;
+                Text { text: "ClassPing for desktop, version " + root.version; font-size: 17px; font-weight: 600; color: Theme.ink; }
+                Text {
+                    text: "Your classes and deadlines, right on time. An early native build: Today works on this device; notes, tasks, grades, sign-in and sync arrive in later updates.";
+                    font-size: 15px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                Text { text: "Made by Kelvin Wilch · classping.space"; font-size: 15px; color: Theme.muted; }
+                Text { text: "Archivo typeface under the SIL Open Font Licence."; font-size: 13.5px; color: Theme.muted-2; }
+            }
+        }
+        GlassCard {
+            width: min(560px, root.width - 96px);
+            height: 200px;
+            AboutSlint { }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "ClassPing";
     icon: @image-url("../packaging/icon.png");
@@ -97,6 +131,7 @@ export component AppWindow inherits Window {
     in property <int> open-tasks;
     in-out property <int> screen: 0;
     in property <string> celebrating-id;
+    in property <string> app-version;
 
     callback select-day(int);
     callback step-week(int);
@@ -263,6 +298,21 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    Pressable {
+                        label: "About ClassPing";
+                        height: 36px;
+                        border-radius: 18px;
+                        focus-radius: 18px;
+                        accessible-item-selected: root.screen == 4;
+                        background: root.screen == 4 ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
+                        clicked => { root.screen = 4; }
+                        Text {
+                            text: root.expanded ? "About ClassPing" : "About";
+                            font-size: 13.5px;
+                            color: root.screen == 4 ? Theme.brand-ink : Theme.muted;
+                        }
+                    }
+
                     Rectangle { height: 8px; }
                     // Who is here, and whether their work is safe.
                     Rectangle {
@@ -346,6 +396,7 @@ export component AppWindow inherits Window {
                 title: "Tasks";
                 body: "The full task list with filters, recurrence, subtasks and Recently Deleted comes in phase 2. Ticking work off already works on Today.";
             }
+            if root.screen == 4: AboutScreen { version: root.app-version; }
             if root.screen == 3: ComingSoon {
                 title: "Grades";
                 body: "Grades, GPA with your scale, goals and the what-if calculator come in phase 2.";

@@ -39,6 +39,7 @@ Developer switches:
 |---|---|
 | `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
+| `CLASSPING_SCREEN=4` | Open on another screen (0 Today, 1 Notes, 2 Tasks, 3 Grades, 4 About) |
 | `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
 
 ## Checks
