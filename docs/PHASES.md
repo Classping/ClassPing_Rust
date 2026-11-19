@@ -28,14 +28,14 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **2a Notes** is merged (PR #1, `9bbbd27`). Still open from it: a
-   hands-on test of the `windows-preview` build on a PC.
-2. **2c Recurrence** is built on `feat/2c-recurrence` (not pushed): Kelvin
-   clicks through it, then push and open its PR.
-3. **2b Grades** is built on `feat/2b-grades` (not pushed): Kelvin clicks
-   through it (add, edit, Save & add another, goal chips, delete and Undo,
-   the custom scale), then push and open its PR. `docs/PHASES.md` will
-   conflict with 2c's copy; keep both sets of notes.
+1. **2a Notes** is merged (PR #1, `9bbbd27`). Still open from it: the
+   Windows check (exe, link opener, Ctrl keys).
+2. **2c Recurrence** (PR #2): logic, the tick spawn and the editor's Repeat
+   fields are done and checked on a scratch database. Next: Kelvin clicks
+   through it, then merge.
+3. **2b Grades** (PR #3): the screen, the grade sheet and the scale setting
+   are done. Next: Kelvin clicks through it (add, edit, Save & add another,
+   goal chips, delete and Undo, the custom scale), then merge.
 4. Then on through phase 2 in order.
 
 ---
