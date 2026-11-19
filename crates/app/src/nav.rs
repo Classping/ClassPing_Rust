@@ -24,6 +24,8 @@ pub enum Screen {
     About,
     /// Recently Deleted, reached from Settings and the class list.
     Trash,
+    /// `/week`: the full planner grid, reached from Today's week strip.
+    Week,
 }
 
 impl Screen {
@@ -41,6 +43,7 @@ impl Screen {
             "4" | "about" => Some(Self::About),
             "5" | "settings" => Some(Self::Settings),
             "trash" | "deleted" => Some(Self::Trash),
+            "week" | "planner" => Some(Self::Week),
             _ => None,
         }
     }
@@ -59,6 +62,8 @@ pub enum Sheet {
     Restore,
     /// The study timer, opened from a saved task's sheet.
     Study,
+    /// A class's details, opened from a block on the week grid.
+    ClassDetail,
 }
 
 /// Something the student asked for, by key or by menu.
@@ -168,6 +173,12 @@ pub fn new_menu(more: bool) -> Vec<MenuChoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_week_planner_has_a_dev_name() {
+        assert_eq!(Screen::parse("week"), Some(Screen::Week));
+        assert_eq!(Screen::parse("Planner"), Some(Screen::Week));
+    }
 
     fn key(text: &str) -> KeyPress<'_> {
         KeyPress {
@@ -283,6 +294,6 @@ mod tests {
         assert_eq!(Screen::parse("4"), Some(Screen::About));
         assert_eq!(Screen::parse("settings"), Some(Screen::Settings));
         assert_eq!(Screen::parse("trash"), Some(Screen::Trash));
-        assert_eq!(Screen::parse("week"), None);
+        assert_eq!(Screen::parse("month"), None);
     }
 }

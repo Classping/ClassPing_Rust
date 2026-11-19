@@ -1,0 +1,348 @@
+// The week planner (the web's app/(app)/week/page.tsx): seven columns of
+// class blocks on an hour grid, and a sheet with the full picture of a class.
+//
+// Layout only. Every position, label and colour index comes from Rust
+// (crates/domain/src/week.rs); this file draws it and reports taps.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+
+export struct WeekHead {
+    name: string,
+    date: string,
+    today: bool,
+}
+
+export struct WeekHour {
+    label: string,
+    y: length,
+}
+
+export struct WeekBlock {
+    key: string,
+    column: int,
+    short: string,
+    time: string,
+    top: length,
+    height: length,
+    color: int,
+    label: string,
+}
+
+export struct WeekChip {
+    id: string,
+    name: string,
+}
+
+export struct WeekData {
+    label: string,
+    range: string,
+    heads: [WeekHead],
+    hours: [WeekHour],
+    height: length,
+    blocks: [WeekBlock],
+    has-now: bool,
+    now-y: length,
+    out-of-term: string,
+    unscheduled: [WeekChip],
+    banner-title: string,
+    banner-detail: string,
+}
+
+export struct DetailLine {
+    label: string,
+    value: string,
+    hint: string,
+    muted: bool,
+}
+
+export struct ClassDetailData {
+    class-id: string,
+    name: string,
+    short: string,
+    color: int,
+    day-line: string,
+    rows: [DetailLine],
+    note: string,
+}
+
+component RoundArrow inherits Pressable {
+    in property <string> glyph;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    focus-radius: 22px;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    Text { text: root.glyph; font-size: 22px; color: Theme.brand-ink; }
+}
+
+export component WeekScreen inherits Rectangle {
+    in property <WeekData> data;
+    callback step(int);
+    callback open-block(string, int);
+    callback edit-class(string);
+    callback dismiss-banner();
+
+    // Width of the hour gutter at the left of the grid.
+    property <length> gutter: 40px;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: root.data.range; font-size: 13px; font-weight: 600; letter-spacing: 0.6px; color: Theme.muted-2; }
+                    Text { text: root.data.label; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+                }
+                RoundArrow { glyph: "‹"; label: "Previous week"; y: (parent.height - self.height) / 2; clicked => { root.step(-1); } }
+                RoundArrow { glyph: "›"; label: "Next week"; y: (parent.height - self.height) / 2; clicked => { root.step(1); } }
+            }
+
+            if root.data.banner-title != "": Pressable {
+                label: root.data.banner-title + ". Dismiss";
+                height: 64px;
+                border-radius: 20px;
+                focus-radius: 20px;
+                background: Theme.glass-bg-strong;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+                clicked => { root.dismiss-banner(); }
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 38px;
+                        border-radius: 11px;
+                        background: Theme.hero-grad;
+                        Text { text: "●"; font-size: 14px; color: Theme.on-brand; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: root.data.banner-title; font-size: 14px; font-weight: 600; color: Theme.ink; }
+                        Text { text: root.data.banner-detail; font-size: 13px; color: Theme.muted; }
+                    }
+                    Text { text: "now"; font-size: 12px; color: Theme.muted-2; vertical-alignment: center; }
+                }
+            }
+
+            if root.data.out-of-term != "": Rectangle {
+                height: oot.preferred-height + 20px;
+                border-radius: 16px;
+                background: Theme.glass-tint;
+                border-width: 1px;
+                border-color: Theme.brand-soft;
+                oot := Text {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    text: root.data.out-of-term;
+                    font-size: 13.5px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            GlassCard {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 8px;
+                    // Day header.
+                    HorizontalLayout {
+                        Rectangle { width: root.gutter; }
+                        for h in root.data.heads: VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            accessible-role: text;
+                            accessible-label: h.name + " " + h.date + (h.today ? ", today" : "");
+                            Text {
+                                text: h.name;
+                                font-size: 11.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                color: h.today ? Theme.brand-ink : Theme.muted-2;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    border-radius: 14px;
+                                    background: h.today ? Theme.hero-from : transparent;
+                                    Text {
+                                        text: h.date;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        color: h.today ? Theme.on-brand : Theme.muted;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The plot.
+                    plot := Rectangle {
+                        height: root.data.height + 12px;
+                        property <length> cols-x: root.gutter;
+                        property <length> col-w: (self.width - root.gutter) / 7;
+                        for h in root.data.hours: Rectangle {
+                            y: h.y + 6px;
+                            height: 1px;
+                            x: root.gutter;
+                            width: parent.width - root.gutter;
+                            background: Theme.line;
+                        }
+                        for h in root.data.hours: Text {
+                            y: h.y;
+                            x: 0px;
+                            width: root.gutter - 8px;
+                            height: 12px;
+                            text: h.label;
+                            font-size: 11px;
+                            color: Theme.muted-2;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        // Column dividers.
+                        for i in [1, 2, 3, 4, 5, 6]: Rectangle {
+                            x: plot.cols-x + plot.col-w * i;
+                            y: 6px;
+                            width: 1px;
+                            height: root.data.height;
+                            background: Theme.line;
+                        }
+                        for b in root.data.blocks: Pressable {
+                            x: plot.cols-x + plot.col-w * b.column + 2px;
+                            y: b.top + 6px;
+                            width: plot.col-w - 4px;
+                            height: b.height;
+                            label: b.label;
+                            border-radius: 8px;
+                            focus-radius: 8px;
+                            clip: true;
+                            background: Theme.subject-bg(b.color);
+                            clicked => { root.open-block(b.key, b.column); }
+                            Rectangle {
+                                x: 0px;
+                                width: 3px;
+                                background: Theme.subject-bar[b.color];
+                            }
+                            VerticalLayout {
+                                padding: 6px;
+                                padding-left: 9px;
+                                spacing: 2px;
+                                alignment: start;
+                                Text { text: b.short; font-size: 12px; font-weight: 700; color: Theme.subject-text(b.color); overflow: elide; }
+                                Text { text: b.time; font-size: 10.5px; font-weight: 600; color: Theme.subject-text(b.color).with-alpha(0.8); }
+                            }
+                        }
+                        if root.data.has-now: Rectangle {
+                            x: root.gutter;
+                            y: root.data.now-y + 5px;
+                            width: parent.width - root.gutter;
+                            height: 2px;
+                            background: Theme.now-line;
+                        }
+                        if root.data.has-now: Rectangle {
+                            x: root.gutter - 3px;
+                            y: root.data.now-y + 2.5px;
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: Theme.now-line;
+                        }
+                    }
+                }
+            }
+
+            if root.data.unscheduled.length > 0: Rectangle {
+                border-radius: 16px;
+                background: Theme.glass-tint;
+                border-width: 1px;
+                border-color: Theme.brand-soft;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text { text: "NOT YET SCHEDULED"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for c in root.data.unscheduled: PillButton {
+                            text: c.name;
+                            kind: PillKind.soft;
+                            height: 34px;
+                            font-size: 13.5px;
+                            label: "Add times for " + c.name;
+                            clicked => { root.edit-class(c.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Tapped a block: the full picture of that class (the web's ClassSheet).
+export component ClassDetailSheet inherits Rectangle {
+    in property <ClassDetailData> data;
+    callback dismiss();
+    callback edit(string);
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.data.name;
+        sheet-width: 520px;
+        dismiss => { root.dismiss(); }
+
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: max(44px, badge.preferred-width + 18px);
+                height: 44px;
+                border-radius: 12px;
+                background: Theme.subject-bg(root.data.color);
+                badge := Text { text: root.data.short; font-size: 12px; font-weight: 700; color: Theme.subject-text(root.data.color); }
+            }
+            Text {
+                text: root.data.day-line;
+                font-size: 14px;
+                color: Theme.muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            PillButton { text: "Edit class"; kind: PillKind.soft; clicked => { root.edit(root.data.class-id); } }
+        }
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.input;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                for r[i] in root.data.rows: HorizontalLayout {
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Text { text: r.label; width: 80px; font-size: 12.5px; font-weight: 600; color: Theme.muted-2; }
+                    Text { text: r.value; font-size: 14.5px; color: r.muted ? Theme.muted-2 : Theme.ink; horizontal-stretch: 1; wrap: word-wrap; }
+                    if r.hint != "": Text { text: r.hint; font-size: 12.5px; color: Theme.muted-2; }
+                }
+            }
+        }
+        if root.data.note != "": VerticalLayout {
+            spacing: 6px;
+            Text { text: "YOUR NOTE"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
+            Text { text: root.data.note; font-size: 14.5px; color: Theme.ink; wrap: word-wrap; }
+        }
+        PillButton { text: "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+    }
+}
