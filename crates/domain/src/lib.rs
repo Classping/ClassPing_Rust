@@ -15,6 +15,7 @@ pub mod backup;
 pub mod class_form;
 pub mod deadline;
 pub mod estimate;
+pub mod gpa;
 pub mod initials;
 pub mod meetings;
 pub mod model;
@@ -29,6 +30,6 @@ pub mod today;
 pub mod typed;
 
 pub use model::{
-    Accent, ClassItem, ClassMeeting, DayIndex, Extra, Profile, SubjectColor, Subtask, TaskItem, TaskKind,
-    Theme,
+    Accent, ClassItem, ClassMeeting, DayIndex, Extra, GradeItem, GradeKind, Profile, SubjectColor, Subtask,
+    TaskItem, TaskKind, Theme,
 };
