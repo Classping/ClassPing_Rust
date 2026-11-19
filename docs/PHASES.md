@@ -28,16 +28,10 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **2a Notes PR** (`feat/2a-notes` → `main`) is open. Before merging,
-   check: Kelvin tests the Mac build (`packaging/macos/package.sh <version>`
-   writes `dist/*.dmg`) and the `windows-preview` artifact from the PR's CI
-   run on a PC. Also retest that a ticked checkbox survives reopening a note.
-   Then merge, tick 2a, add the PR number to the Log below.
-2. **2c Recurrence** has started on `feat/2c-recurrence` (from `main`, not
-   pushed): `domain::recurrence::next_due` with one test. Still to do: the
-   rest of `setTaskDone` in the web's `lib/store.tsx` (spawn the next task on
-   completion, no duplicate spawn), its web tests, and the task editor's
-   repeat fields. Rebase it on `main` once 2a is merged.
+1. **2a Notes** is merged (PR #1, `9bbbd27`). Still open from it: a
+   hands-on test of the `windows-preview` build on a PC.
+2. **2c Recurrence** is built on `feat/2c-recurrence` (not pushed): Kelvin
+   clicks through it, then push and open its PR.
 3. **2b Grades** is in progress on `feat/2b-grades` (not pushed). Done:
    `domain::gpa` (port of `lib/gpa.ts` with its tests), schema v4 grade
    rows with recovery and backups, `domain::grade_view`, and the Grades
