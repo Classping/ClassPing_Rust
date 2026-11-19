@@ -798,6 +798,10 @@ dependencies = [
 [[package]]
 name = "classping-sync"
 version = "0.1.0"
+dependencies = [
+ "classping-domain",
+ "serde_json",
+]
 
 [[package]]
 name = "clipboard-win"

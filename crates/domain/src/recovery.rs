@@ -25,6 +25,14 @@ pub fn is_purgeable(deleted_at: i64, now_ms: i64) -> bool {
     now_ms - deleted_at >= RETENTION_MS
 }
 
+/// Has this device been away long enough that its cache may hold rows the
+/// server has already purged (`isCacheStale`)? `None` (never synced) is not
+/// stale: a device that never synced has nothing to reconcile against, and
+/// its local work is the only copy there is.
+pub fn is_cache_stale(last_synced_at: Option<i64>, now_ms: i64) -> bool {
+    last_synced_at.is_some_and(|at| now_ms - at > RETENTION_MS)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
     Class,
@@ -117,6 +125,13 @@ pub fn undo_expired(undo: &PendingUndo, now_ms: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cache_is_stale_only_after_the_retention_window() {
+        assert!(!is_cache_stale(None, 10 * RETENTION_MS));
+        assert!(!is_cache_stale(Some(0), RETENTION_MS));
+        assert!(is_cache_stale(Some(0), RETENTION_MS + 1));
+    }
 
     // Same cases as lib/recovery.test.ts.
     #[test]
