@@ -23,6 +23,7 @@ pub mod meetings;
 pub mod model;
 pub mod notes;
 pub mod online;
+pub mod pings;
 pub mod profile_form;
 pub mod recovery;
 pub mod recurrence;
