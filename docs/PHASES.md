@@ -24,6 +24,22 @@ database; use `CLASSPING_DB`.
 
 Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
+## Pick up here
+
+Updated 2026-11-19. Where the next session starts:
+
+1. **2a Notes PR** (`feat/2a-notes` → `main`) is open. Before merging,
+   check: Kelvin tests the Mac build (`packaging/macos/package.sh <version>`
+   writes `dist/*.dmg`) and the `windows-preview` artifact from the PR's CI
+   run on a PC. Also retest that a ticked checkbox survives reopening a note.
+   Then merge, tick 2a, add the PR number to the Log below.
+2. **2c Recurrence** has started on `feat/2c-recurrence` (from `main`, not
+   pushed): `domain::recurrence::next_due` with one test. Still to do: the
+   rest of `setTaskDone` in the web's `lib/store.tsx` (spawn the next task on
+   completion, no duplicate spawn), its web tests, and the task editor's
+   repeat fields. Rebase it on `main` once 2a is merged.
+3. Then 2b Grades and GPA, and on through phase 2 in order.
+
 ---
 
 ## Phase 1: local core (finish)
@@ -74,9 +90,11 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ☑ Editor pass (`notes/editor.rs`): toolbar for every web command except
     emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
   - ☐ Windows check: build, the `explorer` link opener, Ctrl shortcuts.
-  - ☐ Click-through check on a real window (ticking, links, toolbar keeping
-    the selection, Tab in tables). Only the logic is unit-tested and the
-    screens snapshot-rendered so far.
+    CI uploads `windows-preview` (`classping.exe`) on every branch run.
+  - ☑ Click-through on macOS (2026-11-19, scratch database): reader,
+    links, toolbar, shortcuts and tables reported working. Retest that a
+    ticked checkbox is still ticked after reopening; the scratch database
+    showed no saved tick afterwards.
   - Known gaps, not planned for 2a: a highlight is drawn in highlighter ink,
     not on a yellow field (Slint `StyledText` has no background); inline code
     has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
@@ -155,4 +173,6 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-19: 2a Notes PR opened (not merged): notes port, reader, editor;
+  216 tests; macOS click-through passed, Windows not yet checked.
 - 2026-11-19: Phase 1 start, Today screen, packaging, v0.1.0 released.
