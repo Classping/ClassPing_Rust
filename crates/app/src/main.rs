@@ -195,6 +195,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let window = AppWindow::new()?;
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
+    // Less motion if the OS asked for it (read once; a change applies on the
+    // next launch, as most desktop apps do).
+    window
+        .global::<Theme>()
+        .set_reduce_motion(classping_integrations::reduce_motion());
     // Dev-only: open on another screen ("tasks", or the old 0–4) for snapshots.
     if let Some(screen) = std::env::var("CLASSPING_SCREEN")
         .ok()

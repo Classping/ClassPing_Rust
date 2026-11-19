@@ -34,7 +34,7 @@ component NavItem inherits Pressable {
     label: text + (badge > 0 ? ", " + badge + " open" : "");
     accessible-item-selected: active;
     background: active ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.reduce-motion ? 0ms : 200ms; }
     HorizontalLayout {
         padding-left: root.expanded ? 16px : 0px;
         padding-right: root.expanded ? 12px : 0px;

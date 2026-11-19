@@ -33,7 +33,10 @@ Updated 2026-11-19. Where the next session starts:
    2b merged, so it needs a rebase onto `main`. Next: Kelvin clicks through
    it, then merge.
 2. Still open from 2a: the Windows check (exe, link opener, Ctrl keys).
-3. Then 2d Study timer and on through phase 2 in order.
+3. **2d–2g** are built and checked on stacked branches
+   (`feat/2d-study-timer` → `feat/2e-week-grid` → `feat/2f-pings-online`
+   → `feat/2g-accessibility`), each waiting for Kelvin's click-through and a
+   PR. Merge in that order.
 
 ---
 
@@ -150,9 +153,25 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     Checked on a scratch database with a Zoom link five minutes out.
   - ☐ Kelvin's click-through.
   - Not here: check-in reminders for self-paced classes go with 4a.
-- ☐ **2g. Accessibility pass.** Every control reachable by keyboard with a
+- ◐ **2g. Accessibility pass.** Every control reachable by keyboard with a
   visible focus ring, accessible names on all controls, reduced-motion
   respected, contrast tokens checked against `lib/contrast-tokens.test.ts`.
+  - ☑ `domain::contrast` (lib/contrast.ts) and a test that reads the real
+    `ui/theme.slint` and checks every text pair in all four theme/accent
+    combinations (AA 4.5:1), plus 3:1 for the focus ring and status dots.
+    It caught two: "Esc to close" on the light veil (1.95:1, now dark ink)
+    and an 80% subject ink on week blocks (now full strength).
+  - ☑ Reduced motion: `integrations::reduce_motion()` reads macOS Reduce
+    motion / Windows animation effects at launch (`CLASSPING_REDUCE_MOTION`
+    overrides); every `animate` drops to 0ms.
+  - ☑ Audit: every Pressable-based control is Tab-reachable with the focus
+    ring and has an accessible name; every text field has one; new rows
+    (pings, week blocks) say unread/live in words, not colour alone.
+  - ☐ Kelvin's check with VoiceOver / Narrator and the keyboard only.
+  - Known gaps: sheets don't trap focus (Tab can reach the screen behind;
+    Slint has no inert/modal for in-window overlays yet) and focus isn't
+    moved into a sheet when it opens; the notes toolbar buttons aren't Tab
+    stops on purpose (focus would drop the selection; their shortcuts work).
 
 ## Phase 3: sync and integrations
 

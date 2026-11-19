@@ -8,6 +8,10 @@
 export global Theme {
     in-out property <bool> dark: false;
     in-out property <bool> ocean: false;
+    // The OS asked for less motion (macOS Reduce motion, Windows animation
+    // effects off): every `animate` in the app drops to 0ms, like the web's
+    // prefers-reduced-motion. Set once at startup by main.rs.
+    in-out property <bool> reduce-motion: false;
 
     // ── brand (accent) ──────────────────────────────────────────────────
     out property <color> brand: ocean ? #3B82C4 : #E85D8A;

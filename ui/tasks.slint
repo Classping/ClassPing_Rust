@@ -318,7 +318,7 @@ component TaskLine inherits Pressable {
     border-radius: 18px;
     background: self.hovered ? Theme.glass-bg-strong : transparent;
     opacity: celebrating ? 0.4 : 1.0;
-    animate opacity { duration: 300ms; }
+    animate opacity { duration: Theme.reduce-motion ? 0ms : 300ms; }
     HorizontalLayout {
         padding-left: 6px;
         padding-right: 16px;

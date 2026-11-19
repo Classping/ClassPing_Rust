@@ -353,7 +353,7 @@ component AttentionHero inherits VerticalLayout {
     }
     if root.data.has-hero: HeroCard {
         opacity: root.celebrating ? 0.0 : 1.0;
-        animate opacity { duration: 350ms; delay: 250ms; }
+        animate opacity { duration: Theme.reduce-motion ? 0ms : 350ms; delay: Theme.reduce-motion ? 0ms : 250ms; }
         VerticalLayout {
             padding: 24px;
             spacing: 0px;

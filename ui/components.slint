@@ -50,7 +50,7 @@ export component Pressable inherits Rectangle {
     forward-focus: focus;
 
     transform-scale: touch.pressed ? 0.97 : 1.0;
-    animate transform-scale { duration: 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    animate transform-scale { duration: Theme.reduce-motion ? 0ms : 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
 
     focus := FocusScope {
         enabled: root.enabled;
@@ -176,7 +176,7 @@ export component TickBox inherits Pressable {
         border-width: checked ? 0px : 2px;
         border-color: Theme.control-edge;
         background: checked ? Theme.brand : transparent;
-        animate background { duration: 200ms; }
+        animate background { duration: Theme.reduce-motion ? 0ms : 200ms; }
         if checked: Path {
             width: 14px;
             height: 14px;
