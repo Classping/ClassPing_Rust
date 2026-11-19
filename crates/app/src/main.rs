@@ -11,6 +11,7 @@
 )]
 
 mod classes;
+mod grades;
 mod nav;
 mod note_view;
 mod sample;
@@ -71,6 +72,8 @@ struct State {
     task_filters: classping_domain::task_view::TaskFilters,
     settings: settings::Form,
     restore: Option<settings::PendingRestore>,
+    /// The class last picked on the Grades screen, kept while the app is open.
+    grade_pick: Option<String>,
 }
 
 impl State {
@@ -138,6 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         task_filters: Default::default(),
         settings: settings::Form::default(),
         restore: None,
+        grade_pick: None,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -248,6 +252,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_class_editor(window, state);
     wire_task_editor(window, state);
     wire_recovery(window, state);
+    wire_grades(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
     wire_notes(window, state);
@@ -1534,6 +1539,56 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
+/// The Grades screen: pick a class, tap a goal, bin a grade.
+fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_select(move |id| {
+            let mut s = st.borrow_mut();
+            s.grade_pick = Some(id.to_string());
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_goal(move |min| {
+            let mut s = st.borrow_mut();
+            let Some(c) = grades::selected_class(&s.classes, &s.grades, s.grade_pick.as_deref()) else {
+                return;
+            };
+            let saved = grades::after_goal_tap(&c, grades::chip_min(&s.profile, min));
+            report(s.db.upsert_class(&saved, now_ms()));
+            report(s.reload());
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_delete(move |id| {
+            let undo = {
+                let s = st.borrow();
+                let at = now_ms();
+                let label = grades::deleted_label(s.grades.iter().find(|g| g.id == id.as_str()));
+                report(s.db.delete_grade(&id, at));
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Grade),
+                    id: id.to_string(),
+                    label,
+                    at,
+                }
+            };
+            report(st.borrow_mut().reload());
+            if let Some(w) = weak.upgrade() {
+                offer_undo(&w, &st, undo);
+            }
+        });
+    }
+}
+
 /// A failed write must never pass silently; the UI shows it once sync status
 /// grows an error state for local failures (phase 1 follow-up).
 fn report<T>(r: Result<T, classping_storage::StorageError>) {
@@ -1602,6 +1657,12 @@ fn refresh(w: &AppWindow, s: &State) {
     }
     w.set_trash_rows(model(trash_rows));
     show_task_list(w, s);
+    w.set_grades(grades::data(
+        &s.classes,
+        &s.grades,
+        &s.profile,
+        s.grade_pick.as_deref(),
+    ));
     w.set_undo_message(
         s.undo
             .as_ref()
