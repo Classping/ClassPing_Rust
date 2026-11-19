@@ -1,10 +1,16 @@
 //! Online classes: the meeting link behind the Join button.
 //!
-//! Port of `normalizeMeetingUrl` and `meetingUrlError` from the web's
-//! `lib/online-class.ts`. The `url` crate implements the same WHATWG rules as
-//! the browser's `new URL()`, so a pasted link normalises to the same text.
+//! Port of the web's `lib/online-class.ts`: `normalizeMeetingUrl`,
+//! `meetingUrlError`, `meetingProvider`, `joinLabel` and the join window
+//! (`isJoinOpen`, `joinableNow`). The `url` crate implements the same WHATWG
+//! rules as the browser's `new URL()`, so a pasted link normalises to the
+//! same text. Check-in reminders for self-paced classes belong with the
+//! reminder scheduler (phase 4a).
 
 use url::Url;
+
+use crate::meetings::Meeting;
+use crate::model::DayIndex;
 
 pub const MAX_MEETING_URL: usize = 2048;
 
@@ -53,9 +59,110 @@ pub fn meeting_url_error(raw: &str) -> Option<&'static str> {
     Some("That doesn't look like a meeting link. Paste the full address, like https://zoom.us/j/123456.")
 }
 
+/// "Zoom", "Google Meet", "Teams", "Webex", or `None` for any other host.
+pub fn meeting_provider(url: &str) -> Option<&'static str> {
+    let host = Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
+    let is = |d: &str| host == d || host.ends_with(&format!(".{d}"));
+    if is("zoom.us") || is("zoom.com") {
+        Some("Zoom")
+    } else if is("meet.google.com") {
+        Some("Google Meet")
+    } else if is("teams.microsoft.com") || is("teams.live.com") {
+        Some("Teams")
+    } else if is("webex.com") {
+        Some("Webex")
+    } else {
+        None
+    }
+}
+
+/// "Join on Zoom", or plain "Join class" for an unrecognised host.
+pub fn join_label(url: &str) -> String {
+    meeting_provider(url).map_or_else(|| "Join class".into(), |p| format!("Join on {p}"))
+}
+
+/// Minutes before a meeting starts that "Join" appears.
+pub const JOIN_LEAD_MINUTES: i32 = 10;
+
+/// Is the meeting joinable at `mins` past midnight on `day`? From ten
+/// minutes before it starts until it ends: the moments a student actually
+/// reaches for the link.
+pub fn is_join_open(m: &Meeting<'_>, day: DayIndex, mins: i32) -> bool {
+    m.meets_on(day) && mins >= i32::from(m.start) - JOIN_LEAD_MINUTES && mins < i32::from(m.end)
+}
+
+/// The meeting to offer "Join" for right now, among classes with a link: the
+/// one in progress first (the latest to have started), else the soonest
+/// about to start.
+pub fn joinable_now<'a>(meetings: &[Meeting<'a>], day: DayIndex, mins: i32) -> Option<Meeting<'a>> {
+    let open: Vec<&Meeting<'a>> = meetings
+        .iter()
+        .filter(|m| m.class.meeting_url.is_some() && is_join_open(m, day, mins))
+        .collect();
+    let live = open
+        .iter()
+        .filter(|m| mins >= i32::from(m.start))
+        .max_by_key(|m| m.start);
+    live.or_else(|| open.iter().min_by_key(|m| m.start))
+        .map(|m| (*m).clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meetings::expand;
+    use crate::model::ClassItem;
+
+    #[test]
+    fn names_the_provider_on_the_button() {
+        assert_eq!(join_label("https://us02web.zoom.us/j/1"), "Join on Zoom");
+        assert_eq!(join_label("https://meet.google.com/x"), "Join on Google Meet");
+        assert_eq!(join_label("https://teams.microsoft.com/l/x"), "Join on Teams");
+        assert_eq!(join_label("https://school.edu/live"), "Join class");
+        // A look-alike host isn't the real thing.
+        assert_eq!(join_label("https://zoom.us.evil.com/j/1"), "Join class");
+    }
+
+    fn online(id: &str, start: u16, end: u16, url: Option<&str>) -> ClassItem {
+        ClassItem {
+            days: vec![DayIndex::MONDAY, DayIndex::new(2).unwrap()],
+            start,
+            end,
+            meeting_url: url.map(str::to_owned),
+            ..ClassItem::new(id, id)
+        }
+    }
+
+    #[test]
+    fn opens_ten_minutes_early_and_closes_when_the_class_ends() {
+        let c = online("m", 9 * 60, 10 * 60 + 15, Some("https://zoom.us/j/1"));
+        let m = &expand([&c])[0];
+        let mon = DayIndex::MONDAY;
+        assert!(!is_join_open(m, mon, 8 * 60 + 49));
+        assert!(is_join_open(m, mon, 8 * 60 + 50));
+        assert!(is_join_open(m, mon, 10 * 60 + 14));
+        assert!(!is_join_open(m, mon, 10 * 60 + 15));
+        assert!(!is_join_open(m, DayIndex::new(1).unwrap(), 9 * 60 + 30));
+    }
+
+    #[test]
+    fn prefers_the_class_in_progress_and_ignores_classes_without_a_link() {
+        let now_class = online("m", 9 * 60, 10 * 60 + 15, Some("https://zoom.us/j/1"));
+        let next = online("next", 10 * 60 + 20, 11 * 60, Some("https://zoom.us/j/2"));
+        let no_link = online("none", 9 * 60, 10 * 60 + 15, None);
+        let all = expand([&next, &now_class, &no_link]);
+        let mon = DayIndex::MONDAY;
+        assert_eq!(
+            joinable_now(&all, mon, 10 * 60 + 12).map(|m| m.class.id.clone()),
+            Some("m".into())
+        );
+        assert_eq!(joinable_now(&expand([&no_link]), mon, 9 * 60 + 30), None);
+        // Before either starts, the sooner one is offered.
+        assert_eq!(
+            joinable_now(&all, mon, 8 * 60 + 55).map(|m| m.class.id.clone()),
+            Some("m".into())
+        );
+    }
 
     // lib/online-class.test.ts
     #[test]
