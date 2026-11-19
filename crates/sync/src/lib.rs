@@ -11,9 +11,12 @@
 //! drive these functions; until then the desktop is "Saved on this device",
 //! which is true, since the SQLite commit already happened.
 
+pub mod columns;
 pub mod hash;
+pub mod map;
 pub mod merge;
 pub mod notes;
+pub mod planner;
 pub mod row;
 
 use classping_domain::recovery::is_cache_stale;

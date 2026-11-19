@@ -799,8 +799,11 @@ dependencies = [
 name = "classping-sync"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "classping-domain",
  "serde_json",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
