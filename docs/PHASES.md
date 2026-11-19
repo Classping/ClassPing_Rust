@@ -28,10 +28,11 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **Phase 2 is merged** (2a–2g: PRs #1–#7). Still open from it, both
-   hands-on: the Windows check (exe, link opener, Ctrl keys) and a
-   VoiceOver / Narrator plus keyboard-only pass (2g).
-2. Next: **3a Sync engine, offline**.
+1. **3a** is built on `feat/3a-sync-engine`, checked locally, not pushed
+   (Actions minutes are low: push everything at once when Kelvin says).
+2. Still open from phase 2, both hands-on: the Windows check and a
+   VoiceOver / Narrator plus keyboard-only pass.
+3. Next: **3b Supabase client**, starting with the row mappers.
 
 ---
 
@@ -170,10 +171,25 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 3: sync and integrations
 
-- ☐ **3a. Sync engine, offline.** Port `lib/merge.ts`, `lib/sync.ts`
+- ◐ **3a. Sync engine, offline.** Port `lib/merge.ts`, `lib/sync.ts`
   (three-way merge, conflict copies for notes, retry delays, `matchesBase`
   additive columns, initial-pull gate) as pure code, tested against fixtures.
   Store the acknowledged snapshot separately from local rows (migration).
+  - ☑ `sync::hash` (cyrb53, checked byte-for-byte against fixtures from the
+    web's own `hashRow`: `tests/fixtures/sync-hash-vectors.json`),
+    `sync::row` (ordered columns; whole numbers written bare so a server
+    `90` and a local `90.0` hash the same), `sync::merge` (`matchesBase`,
+    `mergeWithServer`, the post-pull snapshot, the push plan with purges,
+    the singleton rule; every `lib/merge.test.ts` case ported),
+    `sync::notes` (conflicted copies) and the status rules (`syncDetail`,
+    `relativeTime`, retry delays, error wording, the stale-device message,
+    the initial-pull gate). `recovery::is_cache_stale` added.
+  - ☑ Schema v6: `sync_snapshot` and `sync_state`, per account and apart
+    from the planner rows; replace after a pull, acknowledge after a push,
+    forget on sign-out. Upgrade checked on a v5 scratch database.
+  - Not pushed: built and checked locally (GitHub Actions minutes are low).
+  - Next in 3b: the row mappers (`lib/supabase/map.ts`, `columns.ts` with
+    `ADDITIVE_COLUMNS`) that give each planner type its `Syncable` row.
 - ☐ **3b. Supabase client.** `reqwest` + PostgREST using the column lists in
   the web's `lib/supabase/columns.ts`; bounded responses; tested against a
   local mock server. No service-role key ever.
