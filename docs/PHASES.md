@@ -28,15 +28,10 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **2c Recurrence** (PR #2): logic, the tick spawn and the editor's Repeat
-   fields are done and checked on a scratch database. It branched before
-   2b merged, so it needs a rebase onto `main`. Next: Kelvin clicks through
-   it, then merge.
-2. Still open from 2a: the Windows check (exe, link opener, Ctrl keys).
-3. **2d–2g** are built and checked on stacked branches
-   (`feat/2d-study-timer` → `feat/2e-week-grid` → `feat/2f-pings-online`
-   → `feat/2g-accessibility`), each waiting for Kelvin's click-through and a
-   PR. Merge in that order.
+1. **Phase 2 is merged** (2a–2g: PRs #1–#7). Still open from it, both
+   hands-on: the Windows check (exe, link opener, Ctrl keys) and a
+   VoiceOver / Narrator plus keyboard-only pass (2g).
+2. Next: **3a Sync engine, offline**.
 
 ---
 
@@ -106,13 +101,13 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ☑ Grades screen as data (`domain::grade_view`), goals, delete with Undo.
   - ☑ Grade sheet (add, edit, Save & add another) and the scale setting
     (standard, simple, custom editor) via `domain::grade_form`.
-- ◐ **2c. Recurrence.** (PR #2) Weekly/monthly repeat, spawn next on
+- ☑ **2c. Recurrence.** (PR #2) Weekly/monthly repeat, spawn next on
   completion, `repeatUntil`, no duplicate spawn. Web: `lib/store.tsx`
   (`setTaskDone`), tests.
   - ☑ `domain::recurrence`, the tick spawn in one transaction, the editor's
     Repeat and Repeat until fields.
-  - ☐ Rebase onto `main` (it predates 2b), Kelvin's click-through, merge.
-- ◐ **2d. Study timer.** Focus/break timer and study sessions. Web:
+  - ☑ Rebased onto `main` after 2b; Kelvin's click-through (2026-11-19).
+- ☑ **2d. Study timer.** (PR #4) Focus/break timer and study sessions. Web:
   `components/StudyTimer.tsx`, `lib/study.ts`, `lib/planning.ts`.
   - ☑ `domain::study`: plans and Pomodoro rules (every `lib/study.test.ts`
     case ported), `StudySession`, `normalizeStudySessions`, `studyMinutes`,
@@ -124,22 +119,22 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     Pomodoro, ring, round dots, Pause/Stop, focus mode, "Mark it done";
     the task sheet shows "Focused: 40 min recorded". Rendered in light and
     dark with `CLASSPING_SHEET=study|study-run|study-zen`.
-  - ☐ Kelvin's click-through.
+  - ☑ Kelvin's click-through (2026-11-19).
   - Known gaps: no ambient sounds (needs an audio crate), no OS notification
     when a block ends until 4a's notifier, no XP (gamification is off on
     desktop), no progress bar in focus mode.
-- ◐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
+- ☑ **2e. Week grid.** (PR #5) The full week planner. Web: `app/(app)/week`.
   - ☑ `domain::week`: week labels, a grid that hugs the timetable, blocks
     per column (term days only), the now line, "starts soon" banner,
     "Not yet scheduled", the out-of-term note and the class sheet's rows.
   - ☑ Week screen ("Planner" on Today's week strip; Today stays lit in the
     sidebar, as on the web) and the class sheet with Edit class. Rendered
     with `CLASSPING_SCREEN=week` and `CLASSPING_SHEET=class-detail`.
-  - ☐ Kelvin's click-through.
+  - ☑ Kelvin's click-through (2026-11-19).
   - Known gaps: the class editor has no Teacher or Note field yet, so the
     sheet shows them when a backup brought them but can't add them; the
     Join banner and live dot are 2f.
-- ◐ **2f. Recent pings and online classes.** `recentPings`, `pingsReadAt`,
+- ☑ **2f. Recent pings and online classes.** (PR #6) `recentPings`, `pingsReadAt`,
   Join button window (`lib/today.ts`, `lib/online-class.ts`).
   - ☑ `domain::pings` (recentPings, pingAge, the read marker: normalize,
     merge, the five-minute clamp) and the join window in `domain::online`
@@ -151,9 +146,9 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     block and the class sheet's Join or "Meeting link" line. Links are
     re-checked with `normalize_meeting_url` before the OS opens them.
     Checked on a scratch database with a Zoom link five minutes out.
-  - ☐ Kelvin's click-through.
+  - ☑ Kelvin's click-through (2026-11-19).
   - Not here: check-in reminders for self-paced classes go with 4a.
-- ◐ **2g. Accessibility pass.** Every control reachable by keyboard with a
+- ☑ **2g. Accessibility pass.** (PR #7) Every control reachable by keyboard with a
   visible focus ring, accessible names on all controls, reduced-motion
   respected, contrast tokens checked against `lib/contrast-tokens.test.ts`.
   - ☑ `domain::contrast` (lib/contrast.ts) and a test that reads the real
@@ -232,6 +227,16 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 ## Log
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
+
+- 2026-11-19: 2g Accessibility, PR #7: theme contrast test (all four
+  themes), reduced motion from the OS. Screen-reader pass still open.
+- 2026-11-19: 2f Recent pings and Join, PR #6: web tests ported; Join
+  checked on a scratch DB with a Zoom link five minutes out.
+- 2026-11-19: 2e Week grid, PR #5: snapshots light and dark.
+- 2026-11-19: 2d Study timer, PR #4: lib/study.ts tests ported, schema v5;
+  "Mark it done" spawns a repeating task's next copy.
+- 2026-11-19: 2c Recurrence merged, PR #2, after a rebase onto 2b.
+- All of 2c–2g: CI green on macOS and Windows; Kelvin's click-through.
 
 - 2026-11-19: 2b Grades merged, PR #3: GPA port with the web's tests,
   grade sheet, goals, custom scales.
