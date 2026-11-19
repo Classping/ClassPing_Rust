@@ -9,7 +9,9 @@
 //! - the "now" line and the "starts soon" banner only exist on this week;
 //! - classes without a timetable are listed under "Not yet scheduled".
 //!
-//! Joining online classes (the Join banner and the live dot) is phase 2f.
+//! An online class in its join window (`lib/online-class.ts`) takes over the
+//! banner with a Join button, gets a dot on its block, and its sheet offers
+//! Join instead of the plain link.
 
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, Timelike};
 use serde_json::Value;
@@ -17,6 +19,7 @@ use serde_json::Value;
 use crate::deadline::format_minutes;
 use crate::meetings::{Meeting, expand, is_unscheduled};
 use crate::model::{ClassItem, DayIndex, Profile, SubjectColor};
+use crate::online::{is_join_open, join_label, joinable_now};
 use crate::term::is_within_term;
 use crate::today::{week_of, week_range_label};
 
@@ -112,6 +115,20 @@ pub struct Block {
     pub color: SubjectColor,
     /// Screen readers: "Cell Biology, 9:00 AM".
     pub label: String,
+    /// Online and in its join window: a dot says "joinable".
+    pub live: bool,
+}
+
+/// The Join banner: an online class on today's column that's on now or
+/// starts within ten minutes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoinBanner {
+    pub name: String,
+    /// "Live now · online" or "Starts in 6 min · online".
+    pub status: String,
+    pub url: String,
+    /// "Join on Zoom".
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +159,8 @@ pub struct WeekGrid {
     /// (class id, name) of subjects added before their timetable.
     pub unscheduled: Vec<(String, String)>,
     pub banner: Option<Banner>,
+    /// Replaces `banner` when present.
+    pub join: Option<JoinBanner>,
 }
 
 /// "Nov 20 – Mar 14", "from Nov 20", "until Mar 14", or nothing
@@ -184,6 +203,27 @@ pub fn build(classes: &[ClassItem], profile: &Profile, now: NaiveDateTime, offse
     let (start_hour, end_hour) = grid_hours(&meetings);
     let y = |m: i32| y_of(m, start_hour);
 
+    // The joinable online meeting on today's column, if any.
+    let joinable = today_col
+        .filter(|c| in_term[*c])
+        .and_then(|c| DayIndex::new(u8::try_from(c).ok()?))
+        .and_then(|day| joinable_now(&meetings, day, now_min));
+    let join = joinable.as_ref().and_then(|m| {
+        let url = m.class.meeting_url.clone()?;
+        let start = i32::from(m.start);
+        Some(JoinBanner {
+            name: m.class.name.clone(),
+            status: if now_min >= start {
+                "Live now · online".into()
+            } else {
+                format!("Starts in {} min · online", start - now_min)
+            },
+            label: join_label(&url),
+            url,
+        })
+    });
+    let live_key = joinable.as_ref().map(Meeting::key);
+
     let mut blocks = Vec::new();
     // Columns are 0..7, so every one is a valid day.
     let columns = (0u8..7)
@@ -200,6 +240,7 @@ pub fn build(classes: &[ClassItem], profile: &Profile, now: NaiveDateTime, offse
                 top,
                 height: (bottom - top).max(MIN_BLOCK_PX),
                 color: m.class.color,
+                live: Some(col) == today_col && live_key.as_deref() == Some(m.key().as_str()),
                 label: format!("{}, {}", m.class.name, format_minutes(u32::from(m.start))),
             });
         }
@@ -261,6 +302,7 @@ pub fn build(classes: &[ClassItem], profile: &Profile, now: NaiveDateTime, offse
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect(),
         banner,
+        join,
     }
 }
 
@@ -287,6 +329,10 @@ pub struct ClassDetail {
     /// The note the student left on the class, if any.
     pub note: Option<String>,
     pub meeting_url: Option<String>,
+    /// The meeting is in its join window right now (today's column only).
+    pub join_open: bool,
+    /// "Join on Zoom".
+    pub join_label: String,
 }
 
 fn extra_text<'a>(c: &'a ClassItem, key: &str) -> Option<&'a str> {
@@ -297,12 +343,13 @@ fn extra_text<'a>(c: &'a ClassItem, key: &str) -> Option<&'a str> {
 }
 
 /// The class sheet for the meeting with `key`, opened from column `col` of a
-/// week whose dates are `dates`.
+/// week whose dates are `dates`. `now` decides whether Join is open.
 pub fn class_detail(
     classes: &[ClassItem],
     key: &str,
     col: usize,
     dates: &[NaiveDate; 7],
+    now: NaiveDateTime,
 ) -> Option<ClassDetail> {
     let meetings = expand(classes);
     let m = meetings.iter().find(|m| m.key() == key)?;
@@ -362,6 +409,10 @@ pub fn class_detail(
         day_line: format!("{}, {}", DAY_FULL[col], date.format("%b %-d")),
         rows,
         note: extra_text(c, "notes").map(str::to_owned),
+        join_open: c.meeting_url.is_some()
+            && *date == now.date()
+            && is_join_open(m, day, i32::try_from(now.hour() * 60 + now.minute()).unwrap_or(0)),
+        join_label: c.meeting_url.as_deref().map(join_label).unwrap_or_default(),
         meeting_url: c.meeting_url.clone(),
     })
 }
@@ -491,6 +542,61 @@ mod tests {
     }
 
     #[test]
+    fn an_online_class_in_its_window_takes_over_the_banner() {
+        let live = ClassItem {
+            meeting_url: Some("https://zoom.us/j/1".into()),
+            ..class("live", &[3], 9 * 60, 10 * 60)
+        };
+        let soon = build(
+            std::slice::from_ref(&live),
+            &Profile::default(),
+            at("2026-11-19", "08:54"),
+            0,
+        );
+        let j = soon.join.unwrap();
+        assert_eq!(
+            (j.status.as_str(), j.label.as_str()),
+            ("Starts in 6 min · online", "Join on Zoom")
+        );
+        assert!(soon.blocks[0].live);
+        let on = build(
+            std::slice::from_ref(&live),
+            &Profile::default(),
+            at("2026-11-19", "09:30"),
+            0,
+        );
+        assert_eq!(on.join.unwrap().status, "Live now · online");
+        let early = build(
+            std::slice::from_ref(&live),
+            &Profile::default(),
+            at("2026-11-19", "08:30"),
+            0,
+        );
+        assert_eq!(early.join, None);
+        assert!(!early.blocks[0].live);
+        assert!(early.banner.is_some(), "the plain banner still names it");
+
+        let dates = week_of(parse_date("2026-11-19").unwrap());
+        let d = class_detail(
+            std::slice::from_ref(&live),
+            "live",
+            3,
+            &dates,
+            at("2026-11-19", "09:30"),
+        )
+        .unwrap();
+        assert!(d.join_open);
+        assert_eq!(d.join_label, "Join on Zoom");
+        // The same class opened from next week's Thursday isn't joinable now.
+        let next = std::array::from_fn(|i| dates[i] + Days::new(7));
+        assert!(
+            !class_detail(&[live], "live", 3, &next, at("2026-11-19", "09:30"))
+                .unwrap()
+                .join_open
+        );
+    }
+
+    #[test]
     fn term_range_reads_like_the_web() {
         let d = parse_date;
         assert_eq!(
@@ -520,7 +626,14 @@ mod tests {
         bio.extra
             .insert("notes".into(), serde_json::json!("Office hours Tue 2pm"));
         let dates = week_of(parse_date("2026-11-19").unwrap());
-        let d = class_detail(std::slice::from_ref(&bio), "bio", 3, &dates).unwrap();
+        let d = class_detail(
+            std::slice::from_ref(&bio),
+            "bio",
+            3,
+            &dates,
+            at("2026-11-19", "08:00"),
+        )
+        .unwrap();
         assert_eq!(d.day_line, "Thursday, Nov 19");
         let rows: Vec<_> = d
             .rows
@@ -544,7 +657,14 @@ mod tests {
         bio.extra.insert("alarm".into(), serde_json::json!(false));
         bio.room = None;
         bio.extra.remove("instructor");
-        let d = class_detail(std::slice::from_ref(&bio), "bio", 0, &dates).unwrap();
+        let d = class_detail(
+            std::slice::from_ref(&bio),
+            "bio",
+            0,
+            &dates,
+            at("2026-11-19", "08:00"),
+        )
+        .unwrap();
         let find = |l: &str| d.rows.iter().find(|r| r.label == l).unwrap().clone();
         assert_eq!(
             (find("Room").value.as_str(), find("Room").muted),
@@ -556,6 +676,6 @@ mod tests {
             ("Off", true)
         );
         assert_eq!(find("Also on").value, "Wed · Thu");
-        assert!(class_detail(&[bio], "nope", 0, &dates).is_none());
+        assert!(class_detail(&[bio], "nope", 0, &dates, at("2026-11-19", "08:00")).is_none());
     }
 }

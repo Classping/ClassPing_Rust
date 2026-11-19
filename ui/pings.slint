@@ -1,0 +1,137 @@
+// Recent pings (the web's PingList on Today): what ClassPing nudged the
+// student about lately. On the desktop it opens from the bell as a sheet.
+//
+// Layout only. Rows come from crates/app/src/pings.rs.
+
+import { Theme } from "theme.slint";
+import { Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+
+export struct PingRowData {
+    id: string,
+    tag: string,
+    // The class's colour index, or -1 for Inbox work.
+    color: int,
+    title: string,
+    detail: string,
+    age: string,
+    unread: bool,
+    task-id: string,
+    class-id: string,
+}
+
+export component PingsSheet inherits Rectangle {
+    in property <[PingRowData]> rows;
+    in property <int> unread;
+    callback dismiss();
+    callback open(string, string);
+    callback mark-read();
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Recent pings";
+        sheet-width: 560px;
+        dismiss => { root.dismiss(); }
+
+        if root.rows.length == 0: HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: 16px;
+                background: Theme.brand-soft;
+                Icon { name: IconName.bell; size: 22px; tint: Theme.brand-ink; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: "All quiet"; font-size: 16px; font-weight: 600; color: Theme.ink; }
+                Text {
+                    text: "Pings about classes ending and work coming due will land here.";
+                    font-size: 14.5px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.rows.length > 0: Rectangle {
+            border-radius: 18px;
+            background: Theme.input;
+            clip: true;
+            VerticalLayout {
+                for p[i] in root.rows: Pressable {
+                    // Unread is said three ways (weight, dot and this name),
+                    // so it never relies on colour alone.
+                    label: p.title + " " + p.detail + (p.unread ? ", unread" : "") + ", " + p.age;
+                    min-height: 56px;
+                    border-radius: 0px;
+                    background: self.hovered ? Theme.glass-bg-strong : transparent;
+                    clicked => { root.open(p.task-id, p.class-id); }
+                    if i > 0: Rectangle { y: 0px; height: 1px; background: Theme.line; }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: max(52px, tag.preferred-width + 16px);
+                            height: 28px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 9px;
+                            background: p.color < 0 ? Theme.surface-2 : Theme.subject-bg(p.color);
+                            tag := Text {
+                                text: p.tag;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: p.color < 0 ? Theme.muted : Theme.subject-text(p.color);
+                            }
+                        }
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 5px;
+                            Text {
+                                text: p.title;
+                                font-size: 15px;
+                                font-weight: p.unread ? 700 : 500;
+                                color: Theme.ink;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: p.detail;
+                                font-size: 15px;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        if p.unread: Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: Theme.brand-ink;
+                        }
+                        Text {
+                            text: p.age;
+                            width: 40px;
+                            font-size: 14px;
+                            color: Theme.muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            if root.unread > 0: PillButton { text: "Mark all read"; kind: PillKind.soft; clicked => { root.mark-read(); } }
+            PillButton { text: "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+        }
+    }
+}

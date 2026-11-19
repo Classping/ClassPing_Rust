@@ -136,8 +136,20 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Known gaps: the class editor has no Teacher or Note field yet, so the
     sheet shows them when a backup brought them but can't add them; the
     Join banner and live dot are 2f.
-- ☐ **2f. Recent pings and online classes.** `recentPings`, `pingsReadAt`,
+- ◐ **2f. Recent pings and online classes.** `recentPings`, `pingsReadAt`,
   Join button window (`lib/today.ts`, `lib/online-class.ts`).
+  - ☑ `domain::pings` (recentPings, pingAge, the read marker: normalize,
+    merge, the five-minute clamp) and the join window in `domain::online`
+    (meetingProvider, joinLabel, isJoinOpen, joinableNow), web tests ported.
+  - ☑ Today: the bell shows an unread dot and opens Recent pings as a sheet
+    (a ping opens its task, or a new assignment for a class that ended);
+    "Mark all read" saves `pingsReadAt` on the profile (epoch ms, as synced).
+  - ☑ Join: the Next class card, the week's Join banner, the live dot on a
+    block and the class sheet's Join or "Meeting link" line. Links are
+    re-checked with `normalize_meeting_url` before the OS opens them.
+    Checked on a scratch database with a Zoom link five minutes out.
+  - ☐ Kelvin's click-through.
+  - Not here: check-in reminders for self-paced classes go with 4a.
 - ☐ **2g. Accessibility pass.** Every control reachable by keyboard with a
   visible focus ring, accessible names on all controls, reduced-motion
   respected, contrast tokens checked against `lib/contrast-tokens.test.ts`.
