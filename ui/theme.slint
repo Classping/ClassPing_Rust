@@ -1,0 +1,75 @@
+// ClassPing's design tokens, copied from the web's app/globals.css.
+//
+// The web reskins everything from two switches: `html.dark` (true black) and
+// `html[data-accent="ocean"]`. This global does the same with `dark` and
+// `ocean`, so no component ever names a raw brand hex. Change a value here and
+// every screen follows, exactly like editing a CSS variable.
+
+export global Theme {
+    in-out property <bool> dark: false;
+    in-out property <bool> ocean: false;
+
+    // ── brand (accent) ──────────────────────────────────────────────────
+    out property <color> brand: ocean ? #3B82C4 : #E85D8A;
+    out property <color> brand-bright: ocean ? #6BA8E0 : #FF8FB0;
+    out property <color> brand-deep: ocean ? #2A6BA8 : #C43D6E;
+    // Accent *text*: the raw hue is too light for small text on a pale card,
+    // so light mode uses a deeper ink (AA). On black the bright end reads best.
+    out property <color> brand-ink: dark ? brand-bright : (ocean ? #245E94 : #A82A5F);
+    out property <color> brand-soft: brand.with-alpha(dark ? 0.22 : 0.16);
+    // The white-text hero: deep enough that white passes AA at both ends.
+    out property <color> hero-from: ocean ? #2F73B3 : #C94374;
+    out property <color> hero-to: ocean ? #1D4E78 : #A82A5F;
+    out property <brush> hero-grad: @linear-gradient(135deg, hero-from 0%, hero-to 100%);
+    out property <brush> brand-grad: @linear-gradient(90deg, brand-bright 0%, brand-deep 100%);
+    out property <color> on-brand: #FFFFFF;
+
+    // ── surfaces: warm in light, true black at night ────────────────────
+    out property <color> canvas: dark ? #000000 : #EDEAE4;
+    out property <color> card: dark ? #0E0E10 : #F6F4F0;
+    out property <color> input: dark ? #161618 : #E6E2DB;
+    out property <color> surface-2: dark ? #1A1A1D : #E8E4DD;
+    out property <color> ink: dark ? #FFFFFF : #3A3530;
+    out property <color> muted: dark ? #C9C1BC : #514B42;
+    out property <color> muted-2: dark ? #B2A8A2 : #625B50;
+    out property <color> line: dark ? #FFFFFF17 : #DCD6CB;
+
+    // Glass panes: translucent fill + hairline. Light gets a soft drop shadow;
+    // on black a shadow is invisible, so dark relies on the border alone.
+    out property <color> glass-bg: dark ? #141316A8 : #FAF8F5A3;
+    out property <color> glass-bg-strong: dark ? #222025DB : #FDFCFADB;
+    out property <color> glass-border: dark ? #FFFFFF1F : #FFFFFFBF;
+    out property <color> glass-shadow: dark ? transparent : #3A353012;
+    out property <color> glass-tint: brand.with-alpha(dark ? 0.14 : 0.10);
+    out property <color> glass-glow: brand.with-alpha(dark ? 0.20 : 0.10);
+    out property <color> control-edge: dark ? #7A7680 : #847B6D;
+
+    // ── status ──────────────────────────────────────────────────────────
+    out property <color> good: dark ? #9FBB8A : #6F9C65;
+    out property <color> danger: dark ? #E88076 : #C9514D;
+    out property <color> danger-ink: dark ? #F0A79C : #A83632;
+    out property <color> warn-ink: dark ? #E2C28C : #7D5A1E;
+
+    // ── subject colours, in SubjectColor::ALL order ─────────────────────
+    // amber, indigo, coral, teal, pink, violet, mint, ocean, slate
+    out property <[color]> subject-bar: [#D9B36C, #8EA9C9, #C99C8D, #9FBB8A, #C99BAE, #A99BC7, #A4C1A0, #8BB6C6, #98A4B5];
+    property <[color]> subject-bg-light: [#EAE1CE, #DEE2E8, #EADFD8, #E0E5D8, #EADDE2, #E3DEEA, #DFE6DC, #DCE5E7, #E0E2E5];
+    property <[color]> subject-text-light: [#795B28, #465C77, #805B4D, #4C6540, #81546A, #655581, #4C6948, #426675, #505D70];
+    property <[color]> subject-text-dark: [#E8D1A7, #BBCBDF, #DFC4BB, #C5D6B9, #DFC3CE, #CBC3DD, #C8DAC6, #B9D3DD, #C1C8D3];
+
+    // A pastel block is a hole punched in a black page, so dark mode uses a
+    // low-alpha wash of the subject's own bar colour instead.
+    public pure function subject-bg(i: int) -> color {
+        dark ? subject-bar[i].with-alpha(0.18) : subject-bg-light[i]
+    }
+    public pure function subject-text(i: int) -> color {
+        dark ? subject-text-dark[i] : subject-text-light[i]
+    }
+
+    // ── type, shape, motion ─────────────────────────────────────────────
+    out property <length> radius-card: 24px;
+    out property <length> radius-hero: 26px;
+    out property <length> radius-control: 14px;
+    // The web's --ease-spring: overshoots a little, then settles.
+    out property <duration> spring-duration: 450ms;
+}

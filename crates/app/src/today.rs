@@ -1,0 +1,587 @@
+//! Today, as plain data: every string and flag the screen shows, worked out
+//! from the planner and the current moment.
+//!
+//! The web computes these inline in `app/(app)/home/page.tsx`. Here they live
+//! in one pure function so they can be tested without a window, and the Slint
+//! files stay layout only. `main.rs` copies this into Slint's generated types.
+
+use chrono::{Days, NaiveDate, NaiveDateTime, Timelike};
+use classping_domain::attention::{normalize_attention_days, split_attention};
+use classping_domain::deadline::{Deadline, days_until, due_label, format_minutes, short_due};
+use classping_domain::initials::class_initials;
+use classping_domain::meetings::{self, Meeting};
+use classping_domain::term::is_within_term;
+use classping_domain::today::{
+    countdown, day_caption, finals_progress, greeting, long_date, long_today, plan_heading, tonight_picks,
+    week_chip, week_of, week_range_label,
+};
+use classping_domain::{ClassItem, DayIndex, Profile, TaskItem};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayCell {
+    pub weekday: String,
+    pub date: u32,
+    pub caption: String,
+    pub has_classes: bool,
+    pub has_due: bool,
+    pub selected: bool,
+    pub is_today: bool,
+    /// Days from today, what selecting this cell sets the offset to.
+    pub offset: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassState {
+    Upcoming,
+    Now,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassRow {
+    pub key: String,
+    pub class_id: String,
+    /// "11:00", the big number.
+    pub start: String,
+    /// "12:40 PM", under it.
+    pub end: String,
+    pub name: String,
+    /// Room and course code.
+    pub detail: String,
+    pub initials: String,
+    pub color: usize,
+    pub state: ClassState,
+    pub bell: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskRow {
+    pub id: String,
+    pub title: String,
+    pub due_text: String,
+    pub urgent: bool,
+    /// "BIO · ~45 min" or "Exam · Wed, Dec 16".
+    pub meta: String,
+    pub color: usize,
+    pub show_start: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hero {
+    pub id: String,
+    pub title: String,
+    /// "Exam · Biology".
+    pub meta: String,
+    /// "Due tomorrow · Fri, Nov 20 · 11:30 PM".
+    pub due: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NextClass {
+    pub name: String,
+    pub slot: String,
+    /// "2h 05m", or `None` for "Now".
+    pub countdown: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finals {
+    /// The big number, or `None` for the "–" set-up card.
+    pub days: Option<i64>,
+    pub title: String,
+    pub subtitle: String,
+    pub progress: Option<f64>,
+}
+
+/// What sits under the week strip when there are no class cards.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DayNote {
+    /// Classes to show; no note.
+    None,
+    OutsideTerm,
+    /// "Saturday is free".
+    Free(String),
+    /// Today with nothing on: Tonight's subtitle already says so.
+    Quiet,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TodayView {
+    pub first_run: bool,
+    pub greeting: String,
+    pub today_line: String,
+    pub just_ended: Option<String>,
+    pub week_label: String,
+    pub week_chip: String,
+    pub days: Vec<DayCell>,
+    pub schedule_title: String,
+    pub schedule_aside: String,
+    pub classes: Vec<ClassRow>,
+    pub day_note: DayNote,
+    pub plan_heading: String,
+    pub plan_subtitle: String,
+    pub tonight: Vec<TaskRow>,
+    pub next_class: Option<NextClass>,
+    pub hero: Option<Hero>,
+    pub attention_days: u8,
+    pub coming_up: Vec<TaskRow>,
+    pub finals: Finals,
+    pub open_tasks: usize,
+}
+
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "es" })
+}
+
+/// "11:00": the 12-hour clock without AM/PM, for the class card's big number.
+fn clock(mins: u16) -> String {
+    let h = mins / 60;
+    let h12 = if h.is_multiple_of(12) { 12 } else { h % 12 };
+    format!("{h12}:{:02}", mins % 60)
+}
+
+fn minutes_of(now: NaiveDateTime) -> u16 {
+    (now.hour() * 60 + now.minute()) as u16
+}
+
+/// Build the whole screen. `offset` is the selected day, in days from today.
+pub fn build(
+    classes: &[ClassItem],
+    tasks: &[TaskItem],
+    profile: &Profile,
+    now: NaiveDateTime,
+    offset: i64,
+) -> TodayView {
+    let active: Vec<&ClassItem> = classes.iter().filter(|c| c.is_active()).collect();
+    let live: Vec<TaskItem> = tasks.iter().filter(|t| t.is_live()).cloned().collect();
+    let all_meetings = meetings::expand(active.iter().copied());
+    let today = now.date();
+    let selected = shift(today, offset);
+    let in_term = |d: NaiveDate| is_within_term(profile.term_start, profile.term_end, d);
+    let meetings_on = |d: NaiveDate| {
+        if in_term(d) {
+            meetings::meetings_on(&all_meetings, d)
+        } else {
+            Vec::new()
+        }
+    };
+    let now_min = minutes_of(now);
+    let todays = meetings_on(today);
+    let left_today = todays.iter().filter(|m| m.end > now_min).count();
+
+    let attention_days = normalize_attention_days(profile.attention_days);
+    let split = split_attention(&live, now, attention_days);
+    let lead = split.attention.first().copied();
+    let class_of = |id: &str| active.iter().find(|c| c.id == id).copied();
+
+    let first_name = profile.first_name();
+    let greet = if first_name.is_empty() {
+        greeting(now.hour()).to_string()
+    } else {
+        format!("{}, {first_name}", greeting(now.hour()))
+    };
+
+    let today_line = if active.is_empty() {
+        long_today(today)
+    } else if todays.is_empty() {
+        format!("{} · No classes today", long_today(today))
+    } else {
+        format!("{} · {} today", long_today(today), plural(todays.len(), "class"))
+    };
+
+    let week = week_of(selected);
+    let days = week
+        .iter()
+        .map(|&d| DayCell {
+            weekday: DayIndex::of(d).short_name().into(),
+            date: chrono::Datelike::day(&d),
+            caption: day_caption(meetings_on(d).len(), d, in_term(d)),
+            has_classes: !meetings_on(d).is_empty(),
+            has_due: live.iter().any(|t| !t.done && t.due == Some(d)),
+            selected: d == selected,
+            is_today: d == today,
+            offset: (d - today).num_days(),
+        })
+        .collect();
+
+    let day_classes = meetings_on(selected);
+    let class_rows: Vec<ClassRow> = day_classes
+        .iter()
+        .map(|m| class_row(m, if offset == 0 { Some(now_min) } else { None }, offset < 0))
+        .collect();
+    let day_note = if !in_term(selected) {
+        DayNote::OutsideTerm
+    } else if !class_rows.is_empty() {
+        DayNote::None
+    } else if offset != 0 {
+        DayNote::Free(format!("{} is free", DayIndex::of(selected).long_name()))
+    } else {
+        DayNote::Quiet
+    };
+
+    let picks = tonight_picks(
+        live.iter()
+            .filter(|t| Some(t.id.as_str()) != lead.map(|l| l.id.as_str())),
+        now,
+        3,
+        7,
+    );
+    let tonight = picks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let due = due_label(Deadline::of(t), now);
+            let cls = class_of(&t.class_id);
+            let tag = cls
+                .map(|c| {
+                    if c.short.is_empty() {
+                        c.name.clone()
+                    } else {
+                        c.short.clone()
+                    }
+                })
+                .unwrap_or_else(|| t.kind.label().into());
+            let meta = match t.estimate_minutes {
+                Some(m) => format!("{tag} · {}", format_estimate(m)),
+                None => tag,
+            };
+            TaskRow {
+                id: t.id.clone(),
+                title: t.title.clone(),
+                show_start: i == 0 && due.urgent,
+                due_text: due.text,
+                urgent: due.urgent,
+                meta,
+                color: cls.map_or(1, |c| c.color.index()),
+            }
+        })
+        .collect();
+
+    let next = meetings::next_meeting(&all_meetings, now, in_term).map(|(m, date)| {
+        let start = date
+            .and_hms_opt(u32::from(m.start / 60), u32::from(m.start % 60), 0)
+            .unwrap_or(now);
+        let room = m.room.map(|r| format!(" · {r}")).unwrap_or_default();
+        NextClass {
+            name: m.class.name.clone(),
+            slot: format!(
+                "{} {} – {}{room}",
+                DayIndex::of(date).short_name(),
+                format_minutes(u32::from(m.start)),
+                format_minutes(u32::from(m.end))
+            ),
+            countdown: countdown(now, start),
+        }
+    });
+
+    let hero = lead.map(|t| {
+        let cls = class_of(&t.class_id);
+        let due = due_label(Deadline::of(t), now);
+        Hero {
+            id: t.id.clone(),
+            title: t.title.clone(),
+            meta: format!(
+                "{} · {}",
+                t.kind.label(),
+                cls.map_or("Inbox", |c| c.name.as_str())
+            ),
+            due: if t.due.is_some() {
+                format!("{} · {}", due.text, short_due(Deadline::of(t)))
+            } else {
+                due.text
+            },
+        }
+    });
+
+    let coming_up = split
+        .attention
+        .iter()
+        .skip(1)
+        .chain(split.upcoming.iter())
+        .take(5)
+        .map(|t| {
+            let due = due_label(Deadline::of(t), now);
+            TaskRow {
+                id: t.id.clone(),
+                title: t.title.clone(),
+                meta: format!("{} · {}", t.kind.label(), short_due(Deadline::of(t))),
+                due_text: due.text,
+                urgent: due.urgent,
+                color: class_of(&t.class_id).map_or(1, |c| c.color.index()),
+                show_start: false,
+            }
+        })
+        .collect();
+
+    TodayView {
+        first_run: active.is_empty(),
+        greeting: greet,
+        today_line,
+        just_ended: meetings::just_ended(&meetings_on(today), now).map(|m| m.class.name.clone()),
+        week_label: week_range_label(&week),
+        week_chip: week_chip(selected, today),
+        days,
+        schedule_title: if offset == 0 {
+            "Today’s classes".into()
+        } else {
+            format!("{}’s classes", DayIndex::of(selected).long_name())
+        },
+        schedule_aside: plural(class_rows.len(), "class"),
+        classes: class_rows,
+        day_note,
+        plan_heading: plan_heading(now.hour()).into(),
+        plan_subtitle: if left_today == 0 {
+            "You’re free, here’s what’s worth an hour".into()
+        } else {
+            format!("{} left, then this", plural(left_today, "class"))
+        },
+        tonight,
+        next_class: next,
+        hero,
+        attention_days,
+        coming_up,
+        finals: finals(profile, now),
+        open_tasks: live.iter().filter(|t| !t.done).count(),
+    }
+}
+
+fn shift(day: NaiveDate, offset: i64) -> NaiveDate {
+    let n = Days::new(offset.unsigned_abs());
+    if offset >= 0 { day + n } else { day - n }
+}
+
+fn class_row(m: &Meeting<'_>, now_min: Option<u16>, past_day: bool) -> ClassRow {
+    let c = m.class;
+    let state = match now_min {
+        _ if past_day => ClassState::Done,
+        Some(n) if n >= m.start && n <= m.end => ClassState::Now,
+        Some(n) if n > m.end => ClassState::Done,
+        _ => ClassState::Upcoming,
+    };
+    let detail = [m.room.unwrap_or_default(), c.short.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    ClassRow {
+        key: m.key(),
+        class_id: c.id.clone(),
+        start: clock(m.start),
+        end: format_minutes(u32::from(m.end)),
+        name: c.name.clone(),
+        detail,
+        initials: class_initials(&c.name),
+        color: c.color.index(),
+        state,
+        bell: format_minutes(u32::from(m.start)),
+    }
+}
+
+/// "~45 min", "~1 h", "~1 h 05" (`formatEstimate` in the web's `lib/estimate.ts`).
+fn format_estimate(mins: u16) -> String {
+    match (mins / 60, mins % 60) {
+        (0, m) => format!("~{m} min"),
+        (h, 0) => format!("~{h} h"),
+        (h, m) => format!("~{h} h {m:02}"),
+    }
+}
+
+fn finals(profile: &Profile, now: NaiveDateTime) -> Finals {
+    let days = days_until(
+        Deadline {
+            date: profile.finals_date,
+            time: None,
+        },
+        now,
+    );
+    match (profile.finals_date, days) {
+        (Some(date), Some(n)) if n >= 0 => Finals {
+            days: Some(n),
+            title: if n == 0 {
+                "Finals start today".into()
+            } else {
+                format!("day{} to finals", if n == 1 { "" } else { "s" })
+            },
+            subtitle: if n == 0 {
+                "Good luck! 🍀".into()
+            } else {
+                format!("Begin {}", long_date(date))
+            },
+            progress: finals_progress(profile.term_start, profile.finals_date, now),
+        },
+        (finals, _) => Finals {
+            days: None,
+            title: "Days to finals".into(),
+            subtitle: if finals.is_some() {
+                "Finals are over. Set a date for next term.".into()
+            } else {
+                "Add your finals date to start a countdown.".into()
+            },
+            progress: None,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use classping_domain::deadline::{parse_date, parse_time};
+    use classping_domain::{SubjectColor, TaskKind};
+
+    fn at(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    fn day(i: u8) -> DayIndex {
+        DayIndex::new(i).unwrap()
+    }
+
+    fn bio() -> ClassItem {
+        ClassItem {
+            short: "BIO 110".into(),
+            color: SubjectColor::Teal,
+            days: vec![day(0), day(2)],
+            start: 9 * 60,
+            end: 10 * 60 + 15,
+            room: Some("Sci 204".into()),
+            ..ClassItem::new("bio", "Cell Biology")
+        }
+    }
+
+    fn task(id: &str, due: &str, time: Option<&str>) -> TaskItem {
+        TaskItem {
+            class_id: "bio".into(),
+            due: parse_date(due),
+            due_time: time.and_then(parse_time),
+            ..TaskItem::new(id, id)
+        }
+    }
+
+    fn profile() -> Profile {
+        Profile {
+            username: "kelvin.wilch".into(),
+            ..Profile::default()
+        }
+    }
+
+    #[test]
+    fn first_run_has_no_classes() {
+        let v = build(&[], &[], &Profile::default(), at("2026-11-16 09:30"), 0);
+        assert!(v.first_run);
+        assert_eq!(v.greeting, "Good morning");
+        assert_eq!(v.today_line, "Monday, November 16");
+    }
+
+    #[test]
+    fn today_shows_the_class_in_progress() {
+        // Monday 09:30: Biology is on now.
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 09:30"), 0);
+        assert_eq!(v.greeting, "Good morning, kelvin");
+        assert_eq!(v.today_line, "Monday, November 16 · 1 class today");
+        assert_eq!(v.classes.len(), 1);
+        let row = &v.classes[0];
+        assert_eq!(row.state, ClassState::Now);
+        assert_eq!(row.start, "9:00");
+        assert_eq!(row.end, "10:15 AM");
+        assert_eq!(row.detail, "Sci 204 · BIO 110");
+        assert_eq!(row.initials, "CB");
+        assert_eq!(v.plan_subtitle, "1 class left, then this");
+        // The next meeting is Wednesday's.
+        let next = v.next_class.unwrap();
+        assert_eq!(next.slot, "Wed 9:00 AM – 10:15 AM · Sci 204");
+        assert_eq!(next.countdown.as_deref(), Some("1d 23h"));
+    }
+
+    #[test]
+    fn week_strip_marks_classes_and_due_days() {
+        let tasks = [task("essay", "2026-11-18", None)];
+        let v = build(&[bio()], &tasks, &profile(), at("2026-11-16 12:00"), 0);
+        assert_eq!(v.week_label, "NOV 16 – 22");
+        assert_eq!(v.week_chip, "This week");
+        assert_eq!(v.days[0].caption, "1 class");
+        assert!(v.days[0].selected && v.days[0].is_today);
+        assert_eq!(v.days[1].caption, "Free");
+        assert!(v.days[2].has_due);
+        assert_eq!(v.days[5].caption, "–");
+        assert_eq!(v.days[6].offset, 6);
+    }
+
+    #[test]
+    fn hero_takes_the_most_urgent_and_tonight_skips_it() {
+        let mut exam = task("Midterm", "2026-11-17", Some("09:00"));
+        exam.kind = TaskKind::Exam;
+        let mut essay = task("Essay", "2026-11-19", None);
+        essay.estimate_minutes = Some(90);
+        let later = task("Lab report", "2026-11-30", None);
+        let v = build(
+            &[bio()],
+            &[exam, essay, later],
+            &profile(),
+            at("2026-11-16 18:00"),
+            0,
+        );
+
+        let hero = v.hero.unwrap();
+        assert_eq!(hero.title, "Midterm");
+        assert_eq!(hero.meta, "Exam · Cell Biology");
+        assert_eq!(hero.due, "Due tomorrow · Tue, Nov 17 · 9:00 AM");
+
+        assert_eq!(v.plan_heading, "Tonight");
+        let titles: Vec<&str> = v.tonight.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["Essay"]);
+        assert_eq!(v.tonight[0].meta, "BIO 110 · ~1 h 30");
+
+        let coming: Vec<&str> = v.coming_up.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(coming, ["Essay", "Lab report"]);
+        assert_eq!(v.open_tasks, 3);
+    }
+
+    #[test]
+    fn another_day_says_when_it_is_free() {
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 1);
+        assert_eq!(v.day_note, DayNote::Free("Tuesday is free".into()));
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 2);
+        assert_eq!(v.schedule_title, "Wednesday’s classes");
+        assert_eq!(v.classes[0].state, ClassState::Upcoming);
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), -7);
+        assert_eq!(v.classes[0].state, ClassState::Done);
+    }
+
+    #[test]
+    fn outside_the_term_nothing_is_plotted() {
+        let p = Profile {
+            term_end: parse_date("2026-11-01"),
+            ..profile()
+        };
+        let v = build(&[bio()], &[], &p, at("2026-11-16 08:00"), 0);
+        assert_eq!(v.day_note, DayNote::OutsideTerm);
+        assert!(v.classes.is_empty());
+        assert!(v.next_class.is_none());
+    }
+
+    #[test]
+    fn finals_card_counts_down_or_asks_for_a_date() {
+        let v = build(&[], &[], &profile(), at("2026-11-16 08:00"), 0);
+        assert_eq!(v.finals.days, None);
+        assert_eq!(v.finals.subtitle, "Add your finals date to start a countdown.");
+
+        let p = Profile {
+            finals_date: parse_date("2026-12-10"),
+            term_start: parse_date("2026-09-01"),
+            ..profile()
+        };
+        let v = build(&[], &[], &p, at("2026-11-16 08:00"), 0);
+        assert_eq!(v.finals.days, Some(24));
+        assert_eq!(v.finals.title, "days to finals");
+        assert_eq!(v.finals.subtitle, "Begin Thursday, Dec 10");
+        assert!(v.finals.progress.unwrap() > 0.7);
+    }
+
+    #[test]
+    fn estimates_read_like_the_web() {
+        assert_eq!(format_estimate(45), "~45 min");
+        assert_eq!(format_estimate(60), "~1 h");
+        assert_eq!(format_estimate(95), "~1 h 35");
+        assert_eq!(format_estimate(65), "~1 h 05");
+    }
+}

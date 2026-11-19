@@ -1,0 +1,257 @@
+// Building blocks shared by every screen: glass panes, the press spring, the
+// round icon button, the class badge and the icons. Each mirrors a class or
+// component in the web app so the two stay recognisably the same product.
+
+import { Theme } from "theme.slint";
+
+// The web's icons (components/icons.tsx), drawn from the same SVG paths on a
+// 24-unit box, so they match pixel for pixel at any size.
+export enum IconName { home, book, checklist, cap, plus, search, bell, clock, sun, moon }
+
+export component Icon inherits Path {
+    in property <IconName> name;
+    in property <color> tint: Theme.ink;
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: tint;
+    stroke-width: name == IconName.plus ? 2.4px : 1.8px;
+    stroke-line-cap: round;
+    commands: name == IconName.home ? "M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1H15v-5h-6v5H4a1 1 0 01-1-1V10.5z"
+        : name == IconName.book ? "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1V5.5zM12 6.5V20"
+        : name == IconName.checklist ? "M4 6.5l1.5 1.5L8 5.5M11 7h9M4 14.5l1.5 1.5L8 13.5M11 15h9"
+        : name == IconName.cap ? "M2.5 9.5L12 5l9.5 4.5L12 14 2.5 9.5zM6.5 11.5v4c1.5 1.5 3.5 2 5.5 2s4-.5 5.5-2v-4"
+        : name == IconName.plus ? "M12 5v14M5 12h14"
+        : name == IconName.search ? "M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4"
+        : name == IconName.bell ? "M12 3.5a5 5 0 00-5 5c0 4.5-2 6-2 6h14s-2-1.5-2-6a5 5 0 00-5-5zM10.3 19a2 2 0 003.4 0"
+        : name == IconName.clock ? "M12 5a8 8 0 110 16 8 8 0 010-16zM12 9v4l2.5 2M9 2h6"
+        : name == IconName.sun ? "M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+        : "M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z";
+}
+
+// Anything you can press. Dips to 97% and springs back (the web's `.press`),
+// is reachable with Tab, fires on Enter or Space, and tells screen readers it
+// is a button. Children go inside, so any card can be pressable.
+export component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> focus-radius: 12px;
+    callback clicked();
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> focused: focus.has-focus;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if enabled { clicked(); } }
+    forward-focus: focus;
+
+    transform-scale: touch.pressed ? 0.97 : 1.0;
+    animate transform-scale { duration: 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    @children
+    // Keyboard focus ring, in the accent, only when focused from the keyboard
+    // or a click (Slint has no :focus-visible yet).
+    if focus.has-focus: Rectangle {
+        border-radius: root.focus-radius;
+        border-width: 2px;
+        border-color: Theme.brand-ink;
+    }
+}
+
+// The in-flow glass pane (`.glass-card`): translucent fill, a hairline and a
+// soft shadow in light mode. `tinted` washes it with the accent (`.glass-tint`).
+export component GlassCard inherits Rectangle {
+    in property <bool> tinted: false;
+    border-radius: Theme.radius-card;
+    background: Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    drop-shadow-blur: 32px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: Theme.glass-shadow;
+    if tinted: Rectangle {
+        border-radius: parent.border-radius;
+        background: Theme.glass-tint;
+    }
+    @children
+}
+
+// The one loud card: white text on the deep accent gradient, with a faint
+// circle of light in the top-right corner (`.glass-hero`).
+export component HeroCard inherits Rectangle {
+    border-radius: Theme.radius-hero;
+    background: Theme.hero-grad;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 14px;
+    drop-shadow-color: Theme.dark ? transparent : Theme.brand.with-alpha(0.28);
+    clip: true;
+    Rectangle {
+        x: parent.width * 0.52;
+        y: -parent.width * 0.24;
+        width: parent.width * 0.6;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #FFFFFF0F;
+    }
+    @children
+}
+
+// A quiet round glass button for the header, with an optional unread dot.
+export component RoundButton inherits Pressable {
+    in property <IconName> icon;
+    in property <bool> dot: false;
+    width: 50px;
+    height: 50px;
+    border-radius: 25px;
+    focus-radius: 25px;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    Icon {
+        name: root.icon;
+        tint: Theme.ink;
+    }
+    if dot: Rectangle {
+        x: parent.width - 22px;
+        y: 12px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: Theme.brand-ink;
+        border-width: 2px;
+        border-color: Theme.glass-bg-strong;
+    }
+}
+
+// The class's two-letter badge on its own soft colour (ClassBadge.tsx).
+export component ClassBadge inherits Rectangle {
+    in property <string> initials;
+    in property <int> color-index;
+    in property <length> size: 50px;
+    width: size;
+    height: size;
+    border-radius: round(size / 1px * 0.28) * 1px;
+    background: Theme.subject-bg(color-index);
+    Text {
+        text: root.initials;
+        color: Theme.subject-text(color-index);
+        font-size: round(root.size / 1px * 0.36) * 1px;
+        font-weight: 750;
+        letter-spacing: -0.3px;
+    }
+}
+
+// A round tick box that draws its check when ticked (TickBox.tsx).
+export component TickBox inherits Pressable {
+    in property <bool> checked;
+    width: 44px;
+    height: 44px;
+    focus-radius: 22px;
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        border-width: checked ? 0px : 2px;
+        border-color: Theme.control-edge;
+        background: checked ? Theme.brand : transparent;
+        animate background { duration: 200ms; }
+        if checked: Path {
+            width: 14px;
+            height: 14px;
+            viewbox-width: 14;
+            viewbox-height: 14;
+            commands: "M3 7.4l2.6 2.6L11 4.4";
+            stroke: Theme.on-brand;
+            stroke-width: 2.2px;
+            stroke-line-cap: round;
+            fill: transparent;
+        }
+    }
+}
+
+// A section title with an optional quiet note or text action on the right.
+export component SectionHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> aside;
+    in property <string> action;
+    callback action-clicked();
+    min-height: 44px;
+    padding-left: 4px;
+    padding-right: 4px;
+    spacing: 12px;
+    Text {
+        text: root.title;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.48px;
+        color: Theme.ink;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    Text {
+        text: root.aside;
+        font-size: 15px;
+        color: Theme.muted;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+    if action != "": Pressable {
+        label: root.action;
+        clicked => { root.action-clicked(); }
+        Text {
+            text: root.action;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.brand-ink;
+        }
+    }
+}
+
+// A pill-shaped text button in one of three looks.
+export enum PillKind { brand, soft, white }
+
+export component PillButton inherits Pressable {
+    in property <string> text;
+    in property <PillKind> kind: PillKind.brand;
+    in property <length> font-size: 15px;
+    height: 44px;
+    border-radius: self.height / 2;
+    focus-radius: self.height / 2;
+    min-width: label-text.preferred-width + 40px;
+    label: text;
+    background: kind == PillKind.brand ? Theme.hero-grad
+        : kind == PillKind.white ? #FFFFFF
+        : Theme.brand-soft;
+    label-text := Text {
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: 600;
+        color: root.kind == PillKind.brand ? Theme.on-brand
+            : root.kind == PillKind.white ? Theme.hero-to
+            : Theme.brand-ink;
+    }
+}
