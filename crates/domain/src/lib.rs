@@ -32,6 +32,7 @@ pub mod task_view;
 pub mod term;
 pub mod today;
 pub mod typed;
+pub mod week;
 
 pub use model::{
     Accent, ClassItem, ClassMeeting, DayIndex, Extra, GradeItem, GradeKind, Profile, SubjectColor, Subtask,
