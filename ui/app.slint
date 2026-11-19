@@ -4,7 +4,6 @@
 
 import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
-import { AboutSlint } from "std-widgets.slint";
 import { GlassCard, Icon, IconName, Pressable } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
 
@@ -80,8 +79,8 @@ component ComingSoon inherits Rectangle {
     }
 }
 
-// Who made it and what it's built with. The "Made with Slint" credit is a
-// condition of Slint's royalty-free licence (decision R-1), so it must stay.
+// Who made it. Slint's licence credit lives on classping.space/download
+// instead of here (decision R-1, option b of the royalty-free licence).
 component AboutScreen inherits Rectangle {
     in property <string> version;
     VerticalLayout {
@@ -104,11 +103,6 @@ component AboutScreen inherits Rectangle {
                 Text { text: "Made by Kelvin Wilch · classping.space"; font-size: 15px; color: Theme.muted; }
                 Text { text: "Archivo typeface under the SIL Open Font Licence."; font-size: 13.5px; color: Theme.muted-2; }
             }
-        }
-        GlassCard {
-            width: min(560px, root.width - 96px);
-            height: 200px;
-            AboutSlint { }
         }
     }
 }

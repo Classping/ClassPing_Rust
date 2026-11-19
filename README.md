@@ -65,8 +65,8 @@ CI runs all four on macOS and Windows for every branch push.
 | `ui/` | The Slint interface: `theme.slint` holds every colour token |
 | `docs/` | RustPrep (the plan) and the architecture notes |
 
-Made with Slint (royalty-free licence, which asks for a credit in the app's
-About screen; see `docs/ARCHITECTURE.md`). Archivo is under the SIL Open Font
+Made with Slint, under its Royalty-free License 2.0. The required Slint badge
+is on classping.space/download (see decision R-1 in `docs/ARCHITECTURE.md`). Archivo is under the SIL Open Font
 Licence (`ui/fonts/OFL.txt`).
 
 Built by Kelvin Wilch.

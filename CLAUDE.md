@@ -11,4 +11,6 @@ Native macOS/Windows client for ClassPing. Read `README.md`,
 - Checks before a commit: `cargo fmt --all --check`, `cargo clippy --workspace
   --all-targets -- -D warnings`, `cargo test --workspace`, release build.
 - Test runs use `CLASSPING_DB` pointing at a scratch file, never the real one.
+- Slint licence (R-1): the Slint badge must stay on classping.space/download.
+  It is deliberately not in the app. Never remove one without adding the other.
 - Branches only; `main` is a release.
