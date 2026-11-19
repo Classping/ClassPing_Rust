@@ -13,9 +13,10 @@ import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, 
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
+import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -61,27 +62,6 @@ component NavItem inherits Pressable {
                 font-size: 12.5px;
                 font-weight: 700;
                 color: root.active ? Theme.on-brand : Theme.muted;
-            }
-        }
-    }
-}
-
-// Screens that aren't built yet say so plainly, with what's coming.
-component ComingSoon inherits Rectangle {
-    in property <string> title;
-    in property <string> body;
-    VerticalLayout {
-        padding: 48px;
-        alignment: start;
-        spacing: 16px;
-        Text { text: root.title; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
-        GlassCard {
-            width: min(560px, root.width - 96px);
-            VerticalLayout {
-                padding: 24px;
-                spacing: 6px;
-                Text { text: "Coming in a later phase"; font-size: 17px; font-weight: 600; color: Theme.ink; }
-                Text { text: root.body; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
             }
         }
     }
@@ -149,6 +129,7 @@ export component AppWindow inherits Window {
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
     in property <RestoreData> restore;
+    in property <GradesData> grades;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -193,6 +174,11 @@ export component AppWindow inherits Window {
     callback note-format(string, string, int, int) -> NoteEdit;
     callback note-table-tab(string, int, bool) -> NoteEdit;
     callback note-caret(string, int);
+
+    // The Grades screen (crates/domain/src/grade_view.rs).
+    callback grades-select(string);
+    callback grades-goal(float);
+    callback grades-delete(string);
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
@@ -534,9 +520,12 @@ export component AppWindow inherits Window {
                     open-trash => { root.go(Screen.trash); }
                 }
                 if root.screen == Screen.about: AboutScreen { version: root.app-version; }
-                if root.screen == Screen.grades: ComingSoon {
-                    title: "Grades";
-                    body: "Grades, GPA with your scale, goals and the what-if calculator come in phase 2.";
+                if root.screen == Screen.grades: GradesScreen {
+                    data: root.grades;
+                    select(id) => { root.grades-select(id); }
+                    set-goal(min) => { root.grades-goal(min); }
+                    delete-grade(id) => { root.grades-delete(id); }
+                    add-class => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;

@@ -249,6 +249,22 @@ pub fn toggled_goal(current: Option<f64>, chip_min: f64) -> Option<f64> {
     (current != Some(chip_min)).then_some(chip_min)
 }
 
+/// The class with its goal set or cleared, ready to save. The web's
+/// `updateClass(id, { goal })`: an unset goal is left out of the row entirely,
+/// so a backup doesn't carry `"goal": null`.
+pub fn with_goal(c: &ClassItem, goal: Option<f64>) -> ClassItem {
+    let mut out = c.clone();
+    match goal {
+        Some(g) => {
+            out.extra.insert("goal".into(), serde_json::json!(g));
+        }
+        None => {
+            out.extra.remove("goal");
+        }
+    }
+    out
+}
+
 /// What the goal block says under the chips (GoalBlock), as Markdown.
 pub fn goal_advice<'a>(
     grades: impl IntoIterator<Item = &'a GradeItem> + Clone,
@@ -606,6 +622,15 @@ mod tests {
         assert_eq!(toggled_goal(Some(93.0), 93.0), None);
         assert_eq!(toggled_goal(None, 93.0), Some(93.0));
         assert_eq!(letters(goal_chips(&simple_scale(), None)), ["A", "B", "C", "D"]);
+    }
+
+    #[test]
+    fn a_goal_is_saved_on_the_class_and_cleared_without_a_trace() {
+        let set = with_goal(&klass("c", "Chem"), Some(93.0));
+        assert_eq!(goal_of(&set), Some(93.0));
+        let cleared = with_goal(&set, None);
+        assert_eq!(goal_of(&cleared), None);
+        assert!(!cleared.extra.contains_key("goal"), "no `goal: null` left behind");
     }
 
     #[test]

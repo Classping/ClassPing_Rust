@@ -1,0 +1,410 @@
+// The Grades screen (the web's app/(app)/grades/page.tsx).
+//
+// Layout only: every number, letter and sentence is decided in Rust
+// (crates/domain/src/grade_view.rs) and arrives ready to draw.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, HeroCard, Pressable, ClassBadge, PillButton, PillKind } from "components.slint";
+import { Chip } from "forms.slint";
+
+export struct GradeClassLine {
+    id: string,
+    name: string,
+    initials: string,
+    color: int,
+    count: string,
+    average: string,
+    letter: string,
+    // How full the bar is, 0 to 100.
+    bar: float,
+    selected: bool,
+}
+
+export struct GoalChipRow {
+    letter: string,
+    min: float,
+    on: bool,
+}
+
+export struct GradeRowView {
+    id: string,
+    title: string,
+    kind: string,
+    detail: string,
+    score: string,
+    percent: string,
+}
+
+export struct PastClassRow {
+    id: string,
+    name: string,
+    initials: string,
+    color: int,
+    detail: string,
+    letter: string,
+    selected: bool,
+}
+
+export struct PastTermView {
+    term: string,
+    gpa: string,
+    classes: [PastClassRow],
+}
+
+export struct GradesData {
+    gpa: string,
+    caption: string,
+    // Empty until a class has a goal.
+    projected: string,
+    term: string,
+    lines: [GradeClassLine],
+    has-panel: bool,
+    panel-name: string,
+    panel-initials: string,
+    panel-color: int,
+    panel-sub: string,
+    panel-letter: string,
+    panel-points: string,
+    chips: [GoalChipRow],
+    advice: styled-text,
+    rows: [GradeRowView],
+    past: [PastTermView],
+}
+
+// The small uppercase heading on a card ("BY CLASS").
+component CardLabel inherits Text {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    color: Theme.muted-2;
+}
+
+// A bin icon button (the web's TrashIcon in a round button).
+component BinButton inherits Pressable {
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    focus-radius: 18px;
+    background: self.hovered ? Theme.surface-2 : transparent;
+    Path {
+        width: 17px;
+        height: 17px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+        fill: transparent;
+        stroke: root.hovered ? Theme.danger : Theme.muted;
+        stroke-width: 1.8px;
+        stroke-line-cap: round;
+    }
+}
+
+// One class in "By class": badge, name, count, average, letter, and a bar.
+component ClassLineView inherits Pressable {
+    in property <GradeClassLine> line;
+    label: line.name + ", " + line.average + (line.letter != "" ? " " + line.letter : "");
+    accessible-checked: line.selected;
+    border-radius: 18px;
+    focus-radius: 18px;
+    background: line.selected ? Theme.glass-bg-strong : (self.hovered ? Theme.surface-2 : transparent);
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            ClassBadge {
+                initials: root.line.initials;
+                color-index: root.line.color;
+                size: 44px;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: root.line.name; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; }
+                Text { text: root.line.count; font-size: 13px; color: Theme.muted; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.line.average; font-size: 16px; font-weight: 600; color: Theme.ink; horizontal-alignment: right; }
+                if root.line.letter != "": Text {
+                    text: root.line.letter;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.subject-text(root.line.color);
+                    horizontal-alignment: right;
+                }
+            }
+        }
+        Rectangle {
+            height: 5px;
+            border-radius: 2.5px;
+            background: Theme.surface-2;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.line.bar, 0, 100) / 100;
+                border-radius: 2.5px;
+                background: Theme.subject-bar[root.line.color];
+            }
+        }
+    }
+}
+
+// One logged grade in the class panel.
+component GradeLineView inherits HorizontalLayout {
+    in property <GradeRowView> grade;
+    callback remove();
+    padding-top: 14px;
+    padding-bottom: 14px;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 8px;
+            if root.grade.kind != "": Rectangle {
+                width: kind-text.preferred-width + 16px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.brand-soft;
+                kind-text := Text { text: root.grade.kind; font-size: 12px; font-weight: 700; color: Theme.brand-ink; }
+            }
+            Text { text: root.grade.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; horizontal-stretch: 1; }
+        }
+        Text { text: root.grade.detail; font-size: 13.5px; color: Theme.muted; }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.grade.score; font-size: 16px; font-weight: 600; color: Theme.ink; horizontal-alignment: right; }
+        Text { text: root.grade.percent; font-size: 12.5px; color: Theme.muted; horizontal-alignment: right; }
+    }
+    BinButton {
+        label: "Delete " + root.grade.title;
+        y: (parent.height - self.height) / 2;
+        clicked => { root.remove(); }
+    }
+}
+
+// A class from an archived term. Picking it opens its grades in the panel,
+// so a late or mistyped mark can still be put right (archiving isn't a lock).
+component PastClassView inherits Pressable {
+    in property <PastClassRow> item;
+    label: item.name + ", " + item.letter;
+    accessible-checked: item.selected;
+    border-radius: 14px;
+    focus-radius: 14px;
+    background: item.selected ? Theme.glass-bg-strong : (self.hovered ? Theme.surface-2 : transparent);
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        ClassBadge {
+            initials: root.item.initials;
+            color-index: root.item.color;
+            size: 36px;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.item.name; font-size: 14px; color: Theme.ink; overflow: elide; }
+            Text { text: root.item.detail; font-size: 12px; color: Theme.muted-2; }
+        }
+        Text {
+            text: root.item.letter;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component GradesScreen inherits Rectangle {
+    in property <GradesData> data;
+    callback select(string);
+    callback set-goal(float);
+    callback delete-grade(string);
+    callback add-class();
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 28px;
+            alignment: start;
+            Text { text: "Grades"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            HorizontalLayout {
+                spacing: 28px;
+                alignment: stretch;
+
+                // ── left: the term at a glance ──────────────────────────
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 300px;
+                    spacing: 20px;
+                    alignment: start;
+                    HeroCard {
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "OVERALL GPA"; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand.with-alpha(0.9); horizontal-stretch: 1; }
+                                Text { text: root.data.term; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand.with-alpha(0.9); overflow: elide; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text { text: root.data.gpa; font-size: 64px; font-weight: 700; letter-spacing: -1.9px; color: Theme.on-brand; }
+                                Text { text: "/ 4.0"; font-size: 18px; font-weight: 600; color: Theme.on-brand.with-alpha(0.85); vertical-alignment: bottom; }
+                            }
+                            Text { text: root.data.caption; font-size: 15px; color: Theme.on-brand.with-alpha(0.9); wrap: word-wrap; }
+                            if root.data.projected != "": Rectangle {
+                                border-radius: 14px;
+                                background: Theme.on-brand.with-alpha(0.15);
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    Text { text: "Projected if you hit every goal"; font-size: 13.5px; color: Theme.on-brand; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: root.data.projected; font-size: 20px; font-weight: 700; color: Theme.on-brand; }
+                                }
+                            }
+                        }
+                    }
+
+                    GlassCard {
+                        VerticalLayout {
+                            padding: 12px;
+                            padding-top: 20px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-bottom: 6px;
+                                CardLabel { text: "BY CLASS"; }
+                            }
+                            if root.data.lines.length == 0: VerticalLayout {
+                                padding: 12px;
+                                padding-top: 0;
+                                spacing: 8px;
+                                alignment: start;
+                                Text { text: "Add a class to your current term, then log grades for it."; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+                                Pressable {
+                                    label: "Add a class";
+                                    height: 32px;
+                                    width: add-text.preferred-width;
+                                    clicked => { root.add-class(); }
+                                    add-text := Text { text: "+ Add a class"; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
+                                }
+                            }
+                            for line in root.data.lines: ClassLineView {
+                                line: line;
+                                clicked => { root.select(line.id); }
+                            }
+                        }
+                    }
+
+                    // Past terms keep their own frozen GPA.
+                    for term in root.data.past: GlassCard {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                CardLabel { text: "PAST TERM"; }
+                            }
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                padding-right: 4px;
+                                spacing: 12px;
+                                Text { text: term.term; font-size: 15px; font-weight: 600; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; }
+                                Text { text: term.gpa; font-size: 13px; font-weight: 600; color: Theme.muted-2; }
+                            }
+                            for c in term.classes: PastClassView {
+                                item: c;
+                                clicked => { root.select(c.id); }
+                            }
+                        }
+                    }
+                }
+
+                // ── right: the selected class ───────────────────────────
+                VerticalLayout {
+                    horizontal-stretch: 1.3;
+                    min-width: 380px;
+                    alignment: start;
+                    if root.data.has-panel: GlassCard {
+                        VerticalLayout {
+                            padding: 28px;
+                            padding-top: 24px;
+                            spacing: 0;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                ClassBadge {
+                                    initials: root.data.panel-initials;
+                                    color-index: root.data.panel-color;
+                                    size: 56px;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: root.data.panel-name; font-size: 24px; font-weight: 700; letter-spacing: -0.24px; color: Theme.ink; overflow: elide; }
+                                    Text { text: root.data.panel-sub; font-size: 15px; color: Theme.muted; overflow: elide; }
+                                }
+                                if root.data.panel-letter != "": VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text { text: root.data.panel-letter; font-size: 40px; font-weight: 700; color: Theme.subject-text(root.data.panel-color); horizontal-alignment: right; }
+                                    Text { text: root.data.panel-points; font-size: 13px; color: Theme.muted; horizontal-alignment: right; }
+                                }
+                            }
+
+                            // The goal: "Aiming for" chips and what it takes.
+                            Rectangle { height: 24px; }
+                            Rectangle {
+                                border-radius: 20px;
+                                background: Theme.surface-2;
+                                VerticalLayout {
+                                    padding: 20px;
+                                    padding-top: 16px;
+                                    padding-bottom: 16px;
+                                    spacing: 12px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: "Aiming for"; font-size: 16px; font-weight: 600; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                                        for chip in root.data.chips: Chip {
+                                            text: chip.letter;
+                                            on: chip.on;
+                                            min-w: 44px;
+                                            clicked => { root.set-goal(chip.min); }
+                                        }
+                                    }
+                                    StyledText {
+                                        text: root.data.advice;
+                                        default-color: Theme.muted;
+                                        default-font-size: 14.5px;
+                                        link-color: Theme.brand-ink;
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 16px; }
+                            for row in root.data.rows: VerticalLayout {
+                                Rectangle { height: 1px; background: Theme.line; }
+                                GradeLineView {
+                                    grade: row;
+                                    remove => { root.delete-grade(row.id); }
+                                }
+                            }
+                            if root.data.rows.length > 0: Rectangle { height: 1px; background: Theme.line; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
