@@ -28,13 +28,15 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **3a** and **3b** are built on `feat/3a-sync-engine` →
-   `feat/3b-supabase-client`, checked locally, not pushed (Actions minutes
-   are low: push everything at once when Kelvin says).
+1. **3a**, **3b** and the unit-tested half of **3c** are built on
+   `feat/3a-sync-engine` → `feat/3b-supabase-client` → `feat/3c-sign-in`,
+   checked locally, not pushed (Actions minutes are low: push everything at
+   once when Kelvin says).
 2. Still open from phase 2, both hands-on: the Windows check and a
    VoiceOver / Narrator plus keyboard-only pass.
-3. Next: **3c Sign-in** (build and unit-test the flow; the live test is
-   blocked on Dashboard.md §5).
+3. Next: **3d Storage switch and account scoping**. The 3c live sign-in check
+   remains blocked on Dashboard.md §5 and the web PR described in
+   `docs/DESKTOP_AUTH.md`.
 
 ---
 
@@ -224,6 +226,25 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   (`keyring` crate). Blocked on Dashboard.md §5 for the live test; build and
   unit-test the flow first. **The web's `/desktop-auth` must accept the
   `classping-native` scheme**: open a PR on the web repo for that.
+  - ☑ `sync::auth` ports the web state/ticket shapes and the old shell's state
+    lifecycle: 256-bit OS randomness, strict callback parsing, constant-time
+    comparison, ten-minute expiry and single use. Every relevant
+    `lib/desktop-auth.test.ts` / `src-tauri/src/desktop_auth.rs` case is ported.
+  - ☑ Clerk's native Frontend API exchange is bounded and tested against a
+    scripted local server: ticket → rotating device credential → short-lived
+    session JWT; `sub`, `sid` and `exp` are validated and refresh starts 15
+    seconds early.
+  - ☑ `integrations::SystemSecretStore` uses `keyring` 4.2: Keychain on macOS,
+    Credential Manager on Windows. The rotating credential is saved there;
+    session JWTs stay in memory and nothing auth-related enters SQLite.
+  - ☑ Settings has an Account card with Sign in, the signed-in account and
+    Sign out. Until 4c registers the scheme, a clearly labelled development
+    field accepts the return URL. Ticket exchange runs off the UI thread.
+  - ☑ Exact web PR and compatibility work recorded in
+    `docs/DESKTOP_AUTH.md`; the web repo was not modified.
+  - ⛔ Not verified live: Dashboard.md §5, the web scheme PR, a real Clerk
+    account and automatic deep-link return. Windows Credential Manager is
+    compile-only until a Windows run.
 - ☐ **3d. Planner storage switch (C-8)** and account scoping (sign-out stops
   sync, separate data per account, anonymous → account adoption asks first).
 - ☐ **3e. Imports.** ICS file import and feeds (`lib/ics-import.ts`,
