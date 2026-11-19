@@ -8,6 +8,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Screen } from "nav.slint";
 import {
     ClassBadge, GlassCard, HeroCard, Icon, IconName, PillButton, PillKind, Pressable,
     RoundButton, SectionHeader, TickBox,
@@ -638,7 +639,7 @@ export component TodayScreen inherits Rectangle {
     callback tick(string);
     callback add-sample();
     callback toggle-theme();
-    callback navigate(int);
+    callback navigate(Screen);
 
     ScrollView {
         VerticalLayout {
@@ -818,7 +819,7 @@ export component TodayScreen inherits Rectangle {
                         SectionHeader { title: root.data.schedule-title; aside: root.data.schedule-aside; }
                         for c in root.data.classes: ClassCard {
                             item: c;
-                            clicked => { root.navigate(1); }
+                            clicked => { root.navigate(Screen.notes); }
                         }
                     }
                     VerticalLayout {
@@ -835,7 +836,7 @@ export component TodayScreen inherits Rectangle {
                                 min-width: 260px;
                                 picks: root.data.tonight;
                                 tick(id) => { root.tick(id); }
-                                add-task => { root.navigate(2); }
+                                add-task => { root.navigate(Screen.tasks); }
                             }
                             NextClassCard {
                                 horizontal-stretch: 1;
@@ -859,7 +860,7 @@ export component TodayScreen inherits Rectangle {
                     }
                     if root.data.coming-up.length > 0: ComingUpCard {
                         rows: root.data.coming-up;
-                        see-tasks => { root.navigate(2); }
+                        see-tasks => { root.navigate(Screen.tasks); }
                     }
                     FinalsCard { data: root.data; }
                 }
@@ -869,7 +870,7 @@ export component TodayScreen inherits Rectangle {
                 spacing: 16px;
                 if root.data.coming-up.length > 0: ComingUpCard {
                     rows: root.data.coming-up;
-                    see-tasks => { root.navigate(2); }
+                    see-tasks => { root.navigate(Screen.tasks); }
                 }
                 FinalsCard { data: root.data; }
             }

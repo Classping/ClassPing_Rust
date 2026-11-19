@@ -10,6 +10,7 @@
     windows_subsystem = "windows"
 )]
 
+mod nav;
 mod sample;
 mod snapshot;
 mod today;
@@ -35,6 +36,10 @@ struct State {
     profile: Profile,
     /// The day the week strip has selected, in days from today.
     offset: i64,
+    screen: nav::Screen,
+    sheet: nav::Sheet,
+    /// Whether the New menu's "More" has been opened.
+    menu_more: bool,
 }
 
 impl State {
@@ -78,6 +83,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tasks: Vec::new(),
         profile: Profile::default(),
         offset: 0,
+        screen: nav::Screen::Today,
+        sheet: nav::Sheet::None,
+        menu_more: false,
     };
     state.reload()?;
     // `--sample` fills an empty planner with the sample week, for demos and
@@ -105,13 +113,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let window = AppWindow::new()?;
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
-    // Dev-only: open on another screen (0 Today … 4 About) for snapshots.
-    if let Some(n) = std::env::var("CLASSPING_SCREEN")
+    // Dev-only: open on another screen ("tasks", or the old 0–4) for snapshots.
+    if let Some(screen) = std::env::var("CLASSPING_SCREEN")
         .ok()
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| nav::Screen::parse(&v))
     {
-        window.set_screen(n);
+        state.borrow_mut().screen = screen;
     }
+    show_place(&window, &state.borrow());
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
     wire_callbacks(&window, &state);
@@ -142,6 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    wire_navigation(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -184,7 +194,8 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
             eprintln!("sample week not saved: {e}");
         }
         report(s.reload());
-        w.set_screen(0);
+        s.screen = nav::Screen::Today;
+        show_place(w, s);
     }));
     window.on_toggle_theme(on(|w, s| {
         s.profile.theme = match s.profile.theme {
@@ -202,6 +213,143 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
         report(s.db.save_profile(&s.profile, now_ms()));
         apply_theme(w, &s.profile);
     }));
+}
+
+/// Clicks, menu choices and shortcuts all become a [`nav::Command`], so the
+/// three can never disagree about where a choice leads.
+fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let run = {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |cmd: nav::Command| {
+            if let Some(w) = weak.upgrade() {
+                let mut s = st.borrow_mut();
+                run_command(&w, &mut s, cmd);
+            }
+        }
+    };
+    {
+        let run = run.clone();
+        window.on_go(move |screen| run(nav::Command::Go(from_slint_screen(screen))));
+    }
+    {
+        let run = run.clone();
+        window.on_open_new_menu(move || run(nav::Command::OpenNewMenu));
+    }
+    {
+        let run = run.clone();
+        window.on_close_sheet(move || run(nav::Command::Close));
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        let run = run.clone();
+        window.on_menu_choose(move |id| {
+            if id == "more" {
+                st.borrow_mut().menu_more = true;
+                if let Some(w) = weak.upgrade() {
+                    show_place(&w, &st.borrow());
+                }
+                return;
+            }
+            let choice = nav::new_menu(true)
+                .into_iter()
+                .find(|c| menu_id(c.command) == id.as_str());
+            if let Some(c) = choice {
+                run(c.command);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_shortcut(move |text, control, meta, alt, shift| {
+            let Some(w) = weak.upgrade() else { return false };
+            let key = nav::KeyPress {
+                text: text.as_str(),
+                control,
+                meta,
+                alt,
+                shift,
+            };
+            let mut s = st.borrow_mut();
+            match nav::command_for(&key, s.sheet) {
+                Some(cmd) => {
+                    run_command(&w, &mut s, cmd);
+                    true
+                }
+                None => false,
+            }
+        });
+    }
+}
+
+fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
+    let (screen, sheet) = nav::apply(s.screen, cmd);
+    if sheet == nav::Sheet::NewMenu && s.sheet != nav::Sheet::NewMenu {
+        // Each time the menu opens it starts short again.
+        s.menu_more = false;
+    }
+    s.screen = screen;
+    s.sheet = sheet;
+    show_place(w, s);
+}
+
+/// The ids the Slint menu sends back; one place, so they can't drift.
+fn menu_id(cmd: nav::Command) -> &'static str {
+    use classping_domain::TaskKind;
+    match cmd {
+        nav::Command::NewTask(TaskKind::Assignment) => "task:assignment",
+        nav::Command::NewTask(TaskKind::Exam) => "task:exam",
+        nav::Command::NewTask(TaskKind::Quiz) => "task:quiz",
+        nav::Command::NewTask(TaskKind::Reminder) => "task:reminder",
+        nav::Command::NewClass => "class",
+        _ => "",
+    }
+}
+
+/// Copy where the window is (screen, sheet, menu) into Slint.
+fn show_place(w: &AppWindow, s: &State) {
+    w.set_screen(to_slint_screen(s.screen));
+    w.set_sheet(match s.sheet {
+        nav::Sheet::None => Sheet::None,
+        nav::Sheet::NewMenu => Sheet::NewMenu,
+        nav::Sheet::ClassEditor => Sheet::ClassEditor,
+        nav::Sheet::TaskEditor => Sheet::TaskEditor,
+    });
+    let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
+        .into_iter()
+        .map(|c| MenuEntry {
+            id: menu_id(c.command).into(),
+            label: c.label.into(),
+        })
+        .collect();
+    if !s.menu_more {
+        entries.push(MenuEntry {
+            id: "more".into(),
+            label: "More".into(),
+        });
+    }
+    w.set_menu_entries(model(entries));
+}
+
+fn to_slint_screen(s: nav::Screen) -> Screen {
+    match s {
+        nav::Screen::Today => Screen::Today,
+        nav::Screen::Notes => Screen::Notes,
+        nav::Screen::Tasks => Screen::Tasks,
+        nav::Screen::Grades => Screen::Grades,
+        nav::Screen::Settings => Screen::Settings,
+        nav::Screen::About => Screen::About,
+    }
+}
+
+fn from_slint_screen(s: Screen) -> nav::Screen {
+    match s {
+        Screen::Today => nav::Screen::Today,
+        Screen::Notes => nav::Screen::Notes,
+        Screen::Tasks => nav::Screen::Tasks,
+        Screen::Grades => nav::Screen::Grades,
+        Screen::Settings => nav::Screen::Settings,
+        Screen::About => nav::Screen::About,
+    }
 }
 
 /// Celebrate first, then complete: the button says "Done!" and the card fades,
@@ -235,6 +383,13 @@ fn apply_theme(w: &AppWindow, p: &Profile) {
     let theme = w.global::<Theme>();
     theme.set_dark(p.theme == ThemeMode::Dark);
     theme.set_ocean(p.accent == Accent::Ocean);
+    // The std widgets (text fields, pickers) follow the same light/dark switch.
+    w.global::<Palette>()
+        .set_color_scheme(if p.theme == ThemeMode::Dark {
+            slint::language::ColorScheme::Dark
+        } else {
+            slint::language::ColorScheme::Light
+        });
 }
 
 fn refresh(w: &AppWindow, s: &State) {

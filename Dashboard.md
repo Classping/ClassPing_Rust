@@ -10,11 +10,11 @@ Steps that need a dashboard login, a payment or a secret, so no agent can do
 them. Work top to bottom; each says why it matters and how to check it worked.
 Agents: add to this file whenever you hit one of these, never guess a secret.
 
-Status key: ☐ to do · ☑ done
+Status key: ☐ to do · ☑ done · ⏭ skipped for now
 
 ---
 
-## 1. ☐ Let Claude into your Vercel team (2 minutes)
+## 1. ☑ Let Claude into your Vercel team (2 minutes)
 
 **Why:** Claude's Vercel connection can't see the `kelvinmusiomi99-5155s-projects`
 team, so it can't check env vars, Blob stores or deploy logs for you.
@@ -28,6 +28,10 @@ team, so it can't check env vars, Blob stores or deploy logs for you.
 ---
 
 ## 2. ☐ Turn on the old desktop app's update channel (`/desktop/latest.json`)
+
+> **2026-11-19:** still open. `https://classping.space/desktop/latest.json`
+> returns 404, so the check below has not passed yet. If steps 1–5 are done,
+> step 6 (publish `desktop-v2.1.0`) is what is left.
 
 **Why:** `https://classping.space/desktop/latest.json` returns 404 because the
 Tauri app's release pipeline was never set up: the file store and two settings
@@ -58,7 +62,7 @@ move to the new native app). The signing keys already exist as GitHub secrets.
 
 ---
 
-## 3. ☐ Mac: remove the "unidentified developer" warning (Apple, $99/year)
+## 3. ⏭ Skipped for now · Mac: remove the "unidentified developer" warning (Apple, $99/year)
 
 **Why:** the Mac app is only ad-hoc signed, so macOS blocks the first launch
 until the student right-clicks → Open. Notarisation removes that. This Mac only
@@ -88,7 +92,7 @@ ad-hoc signs as now.)
 
 ---
 
-## 4. ☐ Windows: remove the SmartScreen warning (optional, paid)
+## 4. ⏭ Skipped for now · Windows: remove the SmartScreen warning (optional, paid)
 
 **Why:** unsigned installers show "Windows protected your PC". The cheapest
 route is **Azure Trusted Signing** (about $10/month; requires identity checks

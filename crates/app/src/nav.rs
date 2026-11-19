@@ -1,0 +1,269 @@
+//! Where the window is, and what a key press or menu choice does.
+//!
+//! Mirrors the web's `components/Sidebar.tsx` (four destinations, Profile at
+//! the foot) and `components/NewMenu.tsx` (the "+ New" choices, Esc closes).
+//! Kept as plain Rust with no Slint types so every rule is tested without a
+//! window; `main.rs` converts to and from the generated Slint enums.
+
+use classping_domain::TaskKind;
+
+/// The screens, in sidebar order. The web's routes are in brackets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Screen {
+    /// `/home`
+    #[default]
+    Today,
+    /// `/classes`
+    Notes,
+    /// `/tasks`
+    Tasks,
+    /// `/grades`
+    Grades,
+    /// `/settings`, reached from your name at the foot of the column.
+    Settings,
+    About,
+}
+
+impl Screen {
+    /// The four sidebar destinations, the ones ⌘/Ctrl+1–4 reach.
+    pub const NAV: [Self; 4] = [Self::Today, Self::Notes, Self::Tasks, Self::Grades];
+
+    /// For the `CLASSPING_SCREEN` dev switch: a name ("tasks") or the old
+    /// number (0 Today … 4 About), so existing screenshot scripts keep working.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "0" | "today" => Some(Self::Today),
+            "1" | "notes" => Some(Self::Notes),
+            "2" | "tasks" => Some(Self::Tasks),
+            "3" | "grades" => Some(Self::Grades),
+            "4" | "about" => Some(Self::About),
+            "5" | "settings" => Some(Self::Settings),
+            _ => None,
+        }
+    }
+}
+
+/// What floats above the current screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sheet {
+    #[default]
+    None,
+    NewMenu,
+    ClassEditor,
+    TaskEditor,
+}
+
+/// Something the student asked for, by key or by menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Go(Screen),
+    OpenNewMenu,
+    NewTask(TaskKind),
+    NewClass,
+    /// Esc: close whatever is on top.
+    Close,
+}
+
+/// One key press, as Slint reports it.
+#[derive(Debug, Clone, Default)]
+pub struct KeyPress<'a> {
+    pub text: &'a str,
+    pub control: bool,
+    pub meta: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+/// Slint's text for the Escape key (`Key.Escape`).
+pub const ESCAPE: &str = "\u{1b}";
+
+/// The shortcut a key press means, if any.
+///
+/// "Primary" is ⌘ on a Mac and Ctrl on Windows. Rather than guess which flag
+/// the toolkit sets for ⌘ on each OS, either one counts, but never with Alt:
+/// on Windows Ctrl+Alt is AltGr, which types characters such as `@`.
+pub fn command_for(key: &KeyPress<'_>, sheet: Sheet) -> Option<Command> {
+    if key.text == ESCAPE {
+        return (sheet != Sheet::None).then_some(Command::Close);
+    }
+    let primary = (key.control || key.meta) && !key.alt;
+    if !primary {
+        return None;
+    }
+    match key.text.to_ascii_lowercase().as_str() {
+        // ⌘N makes a task, like the web's default New choice (Assignment).
+        "n" if !key.shift => Some(Command::NewTask(TaskKind::Assignment)),
+        // ⇧⌘N for a class: the second most common thing to add.
+        "n" => Some(Command::NewClass),
+        "," => Some(Command::Go(Screen::Settings)),
+        digit => digit
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| Screen::NAV.get(i).copied())
+            .map(Command::Go),
+    }
+}
+
+/// Where the window ends up after a command: (screen, sheet).
+///
+/// Going to a screen closes any sheet, so a shortcut never leaves an editor
+/// floating over a screen it doesn't belong to.
+pub fn apply(screen: Screen, cmd: Command) -> (Screen, Sheet) {
+    match cmd {
+        Command::Go(to) => (to, Sheet::None),
+        Command::OpenNewMenu => (screen, Sheet::NewMenu),
+        Command::NewTask(_) => (screen, Sheet::TaskEditor),
+        Command::NewClass => (screen, Sheet::ClassEditor),
+        Command::Close => (screen, Sheet::None),
+    }
+}
+
+/// The "+ New" menu's choices, everyday ones first (NewMenu.tsx). "More"
+/// reveals the rest. Note and Grade join when those screens land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuChoice {
+    pub label: &'static str,
+    pub command: Command,
+}
+
+pub fn new_menu(more: bool) -> Vec<MenuChoice> {
+    let mut items = vec![
+        MenuChoice {
+            label: "Assignment",
+            command: Command::NewTask(TaskKind::Assignment),
+        },
+        MenuChoice {
+            label: "Exam",
+            command: Command::NewTask(TaskKind::Exam),
+        },
+        MenuChoice {
+            label: "Reminder",
+            command: Command::NewTask(TaskKind::Reminder),
+        },
+    ];
+    if more {
+        items.push(MenuChoice {
+            label: "Class",
+            command: Command::NewClass,
+        });
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &str) -> KeyPress<'_> {
+        KeyPress {
+            text,
+            ..KeyPress::default()
+        }
+    }
+
+    fn primary(text: &str) -> KeyPress<'_> {
+        KeyPress {
+            text,
+            control: true,
+            ..KeyPress::default()
+        }
+    }
+
+    #[test]
+    fn number_shortcuts_reach_the_four_destinations() {
+        assert_eq!(
+            command_for(&primary("1"), Sheet::None),
+            Some(Command::Go(Screen::Today))
+        );
+        assert_eq!(
+            command_for(&primary("2"), Sheet::None),
+            Some(Command::Go(Screen::Notes))
+        );
+        assert_eq!(
+            command_for(&primary("3"), Sheet::None),
+            Some(Command::Go(Screen::Tasks))
+        );
+        assert_eq!(
+            command_for(&primary("4"), Sheet::None),
+            Some(Command::Go(Screen::Grades))
+        );
+        assert_eq!(command_for(&primary("5"), Sheet::None), None);
+        assert_eq!(command_for(&primary("0"), Sheet::None), None);
+    }
+
+    #[test]
+    fn command_or_control_both_count_as_primary() {
+        let mac = KeyPress {
+            text: "n",
+            meta: true,
+            ..KeyPress::default()
+        };
+        assert_eq!(
+            command_for(&mac, Sheet::None),
+            Some(Command::NewTask(TaskKind::Assignment))
+        );
+        assert_eq!(
+            command_for(&primary("N"), Sheet::None),
+            Some(Command::NewTask(TaskKind::Assignment))
+        );
+    }
+
+    #[test]
+    fn shift_n_makes_a_class() {
+        let k = KeyPress {
+            shift: true,
+            ..primary("N")
+        };
+        assert_eq!(command_for(&k, Sheet::None), Some(Command::NewClass));
+    }
+
+    #[test]
+    fn plain_keys_and_altgr_are_left_alone() {
+        assert_eq!(command_for(&key("n"), Sheet::None), None);
+        assert_eq!(command_for(&key("1"), Sheet::None), None);
+        // Ctrl+Alt is AltGr on Windows: typing, not a shortcut.
+        let altgr = KeyPress {
+            alt: true,
+            ..primary("2")
+        };
+        assert_eq!(command_for(&altgr, Sheet::None), None);
+    }
+
+    #[test]
+    fn escape_closes_only_when_something_is_open() {
+        assert_eq!(command_for(&key(ESCAPE), Sheet::None), None);
+        assert_eq!(command_for(&key(ESCAPE), Sheet::NewMenu), Some(Command::Close));
+        assert_eq!(command_for(&key(ESCAPE), Sheet::TaskEditor), Some(Command::Close));
+    }
+
+    #[test]
+    fn going_somewhere_closes_the_sheet() {
+        assert_eq!(
+            apply(Screen::Today, Command::Go(Screen::Tasks)),
+            (Screen::Tasks, Sheet::None)
+        );
+        assert_eq!(
+            apply(Screen::Notes, Command::NewClass),
+            (Screen::Notes, Sheet::ClassEditor)
+        );
+        assert_eq!(apply(Screen::Notes, Command::Close), (Screen::Notes, Sheet::None));
+    }
+
+    #[test]
+    fn menu_shows_everyday_choices_first_and_class_behind_more() {
+        let short: Vec<_> = new_menu(false).iter().map(|c| c.label).collect();
+        assert_eq!(short, ["Assignment", "Exam", "Reminder"]);
+        let long: Vec<_> = new_menu(true).iter().map(|c| c.label).collect();
+        assert_eq!(long, ["Assignment", "Exam", "Reminder", "Class"]);
+    }
+
+    #[test]
+    fn screen_parses_names_and_old_numbers() {
+        assert_eq!(Screen::parse("tasks"), Some(Screen::Tasks));
+        assert_eq!(Screen::parse(" About "), Some(Screen::About));
+        assert_eq!(Screen::parse("4"), Some(Screen::About));
+        assert_eq!(Screen::parse("settings"), Some(Screen::Settings));
+        assert_eq!(Screen::parse("week"), None);
+    }
+}

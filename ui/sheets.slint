@@ -1,0 +1,149 @@
+// Things that float above a screen: the "+ New" menu and the editor sheets.
+//
+// Layout only. Which sheet is open, and what each choice does, is decided in
+// Rust (crates/app/src/nav.rs); these components just draw it and report
+// clicks back.
+
+import { Theme } from "theme.slint";
+import { GlassCard, Icon, IconName, Pressable } from "components.slint";
+
+export struct MenuEntry {
+    // Stable id Rust understands ("task:exam", "class", "more").
+    id: string,
+    label: string,
+}
+
+// The app behind goes soft (the web's `.menu-backdrop`); clicking it closes.
+export component Backdrop inherits Rectangle {
+    callback dismiss();
+    background: Theme.backdrop;
+    TouchArea {
+        clicked => { root.dismiss(); }
+    }
+}
+
+// One choice in the New menu: a pill with the accent icon disc.
+component MenuPill inherits Pressable {
+    in property <string> text;
+    height: 58px;
+    width: pill-row.preferred-width + 36px;
+    border-radius: 29px;
+    focus-radius: 29px;
+    label: text;
+    accessible-role: button;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.card;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.glass-shadow;
+    pill-row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 28px;
+        spacing: 14px;
+        Rectangle {
+            width: 42px;
+            height: 42px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 21px;
+            background: Theme.brand-soft;
+            Icon { name: IconName.plus; size: 18px; tint: Theme.brand-ink; }
+        }
+        Text {
+            text: root.text;
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The "+ New" menu: a stack of pills dropping out of the button
+// (components/NewMenu.tsx), with a quiet "Esc to close" under it.
+export component NewMenu inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    // Where the stack starts, so it hangs from the New button.
+    in property <length> top: 150px;
+    in property <length> left: 26px;
+    callback choose(string);
+    callback dismiss();
+
+    Backdrop { dismiss => { root.dismiss(); } }
+    VerticalLayout {
+        x: root.left;
+        y: root.top;
+        width: 320px;
+        height: self.preferred-height;
+        spacing: 12px;
+        alignment: start;
+        accessible-role: list;
+        accessible-label: "New";
+        for e[i] in root.entries: HorizontalLayout {
+            alignment: start;
+            MenuPill {
+                text: e.label;
+                clicked => { root.choose(e.id); }
+            }
+        }
+        Text {
+            text: "Esc to close";
+            font-size: 12.5px;
+            font-weight: 500;
+            color: Theme.on-backdrop;
+        }
+    }
+}
+
+// A centred glass sheet with a title, a close button and room for a form.
+export component SheetFrame inherits Rectangle {
+    in property <string> title;
+    in property <length> sheet-width: 620px;
+    callback dismiss();
+
+    Backdrop { dismiss => { root.dismiss(); } }
+    card := GlassCard {
+        width: min(root.sheet-width, root.width - 48px);
+        height: min(body.preferred-height, root.height - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.card;
+        // Swallow clicks so a click on the sheet doesn't reach the backdrop.
+        TouchArea { }
+        body := VerticalLayout {
+            padding: 28px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: root.title;
+                    font-size: 26px;
+                    font-weight: 700;
+                    letter-spacing: -0.5px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                }
+                Pressable {
+                    label: "Close";
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    focus-radius: 20px;
+                    background: self.hovered ? Theme.surface-2 : transparent;
+                    clicked => { root.dismiss(); }
+                    Path {
+                        width: 16px;
+                        height: 16px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M5 5l14 14M19 5L5 19";
+                        stroke: Theme.muted;
+                        stroke-width: 2.2px;
+                        stroke-line-cap: round;
+                    }
+                }
+            }
+            @children
+        }
+    }
+}

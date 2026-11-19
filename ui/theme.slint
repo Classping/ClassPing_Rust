@@ -23,6 +23,9 @@ export global Theme {
     out property <brush> hero-grad: @linear-gradient(135deg, hero-from 0%, hero-to 100%);
     out property <brush> brand-grad: @linear-gradient(90deg, brand-bright 0%, brand-deep 100%);
     out property <color> on-brand: #FFFFFF;
+    // The two accent swatches on the switch: always their own colour.
+    out property <color> swatch-pink: #E85D8A;
+    out property <color> swatch-ocean: #3B82C4;
 
     // ── surfaces: warm in light, true black at night ────────────────────
     out property <color> canvas: dark ? #000000 : #EDEAE4;
@@ -43,6 +46,11 @@ export global Theme {
     out property <color> glass-tint: brand.with-alpha(dark ? 0.14 : 0.10);
     out property <color> glass-glow: brand.with-alpha(dark ? 0.20 : 0.10);
     out property <color> control-edge: dark ? #7A7680 : #847B6D;
+
+    // The soft veil behind a menu or sheet (the web's `.menu-backdrop`), and
+    // the text drawn straight on it.
+    out property <color> backdrop: dark ? #000000A6 : #3A35304D;
+    out property <color> on-backdrop: #FFFFFFE6;
 
     // ── status ──────────────────────────────────────────────────────────
     out property <color> good: dark ? #9FBB8A : #6F9C65;

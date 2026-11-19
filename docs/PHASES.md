@@ -30,7 +30,7 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
-- ☐ **1a. Navigation and screen shell.** A screen enum in Rust instead of the
+- ☑ **1a. Navigation and screen shell.** A screen enum in Rust instead of the
   integer; sidebar New menu (New class / New task); keyboard shortcuts
   (⌘/Ctrl+N new task, ⌘/Ctrl+1–4 screens, Esc closes sheets). Web: `components/Sidebar.tsx`,
   `components/NewMenu.tsx`.
