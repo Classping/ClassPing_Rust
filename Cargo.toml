@@ -45,6 +45,10 @@ uuid = { version = "1", features = ["v4"] }
 # Native Open/Save dialogs for backups (NSOpenPanel on macOS, the common
 # item dialog on Windows), no web view.
 rfd = "0.15"
+# Browser sign-in state comes from the OS CSPRNG. Session credentials live in
+# Keychain on macOS and Credential Manager on Windows, never SQLite.
+getrandom = "0.3"
+keyring = "4.2"
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,
