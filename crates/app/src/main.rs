@@ -1204,6 +1204,20 @@ fn from_slint_screen(s: Screen) -> nav::Screen {
     }
 }
 
+/// Mark a task done, and for a repeating one add its next occurrence (web
+/// toggleTask). Undo only un-ticks; the copy stays, and the "no live copy"
+/// rule stops the next tick spawning a second one. Used by the tick and by
+/// the study timer's "Mark it done", so both follow the same rule.
+fn complete_task_now(s: &mut State, id: &str) {
+    let next = s
+        .tasks
+        .iter()
+        .find(|t| t.id == id)
+        .and_then(|t| recurrence::next_occurrence(t, &s.tasks, new_id()));
+    report(s.db.complete_task(id, next.as_ref(), now_ms()).map(|_| ()));
+    report(s.reload());
+}
+
 /// Celebrate first, then complete: the button says "Done!" and the card fades,
 /// and only then is the task saved as done (the web's useTickCelebration).
 fn tick(weak: &slint::Weak<AppWindow>, state: &Rc<RefCell<State>>, id: String) {
@@ -1213,16 +1227,7 @@ fn tick(weak: &slint::Weak<AppWindow>, state: &Rc<RefCell<State>>, id: String) {
     Timer::single_shot(Duration::from_millis(650), move || {
         let undo = {
             let mut s = st.borrow_mut();
-            // A repeating task brings its next occurrence with it (web
-            // toggleTask). Undo only un-ticks; the copy stays, and the "no
-            // live copy" rule stops the next tick spawning a second one.
-            let next = s
-                .tasks
-                .iter()
-                .find(|t| t.id == id)
-                .and_then(|t| recurrence::next_occurrence(t, &s.tasks, new_id()));
-            report(s.db.complete_task(&id, next.as_ref(), now_ms()).map(|_| ()));
-            report(s.reload());
+            complete_task_now(&mut s, &id);
             let title = s.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone());
             PendingUndo {
                 action: UndoAction::Complete,
@@ -2065,8 +2070,7 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let mut s = st.borrow_mut();
                 let Some(run) = s.study.take() else { return };
                 sync_study_clock(&s);
-                report(s.db.set_task_done(&run.task_id, true, now_ms()).map(|_| ()));
-                report(s.reload());
+                complete_task_now(&mut s, &run.task_id);
                 s.sheet = nav::Sheet::None;
                 show_place(&w, &s);
                 PendingUndo {
