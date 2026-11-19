@@ -48,6 +48,7 @@ Developer switches:
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
 | `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
 | `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task` |
+| `CLASSPING_NOTE=read` | Open the newest note in the reader (`read`) or its source (`edit`) |
 | `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
 
 ## Checks

@@ -16,6 +16,7 @@
 //! the one deliberate difference.
 
 pub mod markdown;
+pub mod reader;
 
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::{Deserialize, Serialize};

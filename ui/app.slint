@@ -9,13 +9,13 @@ import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint"
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
-import { NotesScreen, NoteRow, NoteEditorData } from "notes.slint";
+import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -186,6 +186,9 @@ export component AppWindow inherits Window {
     callback note-class(string);
     callback note-save();
     callback note-delete();
+    callback note-mode(bool);
+    callback note-toggle-check(int);
+    callback note-open-link(string);
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
@@ -499,6 +502,9 @@ export component AppWindow inherits Window {
                     class-pick(id) => { root.note-class(id); }
                     save => { root.note-save(); }
                     remove => { root.note-delete(); }
+                    mode(reading) => { root.note-mode(reading); }
+                    toggle-check(line) => { root.note-toggle-check(line); }
+                    open-link(u) => { root.note-open-link(u); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
                 }
