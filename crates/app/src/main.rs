@@ -25,7 +25,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
-use classping_domain::notes::{MAX_NOTES, Note, fits_budget, matches_search, note_preview, note_title};
+use classping_domain::notes::{
+    MAX_NOTES, Note, PREVIEW_CHARS, fits_budget, js_len, matches_search, note_preview, note_title,
+};
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::{Accent, ClassItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_storage::Database;
@@ -753,7 +755,7 @@ fn show_notes(w: &AppWindow, s: &State) {
                 id: n.id.clone().into(),
                 title: note_title(n).into(),
                 detail: format!("{} · {}", class, n.date).into(),
-                preview: note_preview(n).into(),
+                preview: note_preview(&n.body, PREVIEW_CHARS).into(),
             }
         })
         .collect();
@@ -868,7 +870,7 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             "Enter a real date as YYYY-MM-DD.".into()
         } else if note.title.chars().count() > 200 {
             "Keep the title under 200 characters.".into()
-        } else if !fits_budget(&note.body) {
+        } else if !fits_budget(&s.notes, &note.id, js_len(&note.body)) {
             "A note can hold up to 20,000 characters.".into()
         } else if s.notes.len() >= MAX_NOTES && !s.notes.iter().any(|n| n.id == note.id) {
             "This planner has reached 400 notes.".into()
