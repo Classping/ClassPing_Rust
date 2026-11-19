@@ -27,3 +27,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --release -p classping-app
+      # A Windows preview to download from the run's Summary page, so a branch
+      # can be tried on a PC before it's released. The exe runs without the
+      # installer; it uses the same planner database as the installed app.
+      - if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-preview
+          path: target/release/classping.exe
+          retention-days: 14
