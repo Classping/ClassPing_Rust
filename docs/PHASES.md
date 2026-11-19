@@ -56,11 +56,32 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 2: planner parity
 
-- ◐ **2a. Notes.** Searchable class-filtered notes, Markdown source editor,
-  SQLite rows, recovery and backup round trips are in progress. Remaining:
-  rich formatting/reader parity with the web, the web's full note test cases,
-  and an interactive editor pass. Web: `lib/notes.ts`,
-  `components/NoteEditor.tsx`, `components/NoteReader.tsx`.
+- ◐ **2a. Notes.** Web: `lib/notes.ts`, `components/NoteEditor.tsx`,
+  `components/NoteReader.tsx`.
+  - ☑ SQLite rows (schema v3), class filters and search, recovery, 30-day
+    purge and backup v4 round trips.
+  - ☑ All of `lib/notes.ts` except the DOM-only `htmlToMd`/`noteColorOf`,
+    in `crates/domain/src/notes/` (`mod.rs`, `markdown.rs`): typed block and
+    inline parser, `safeHref`, tables, columns, pens, budget, normalize,
+    merge, day labels, plain-text projections. Every non-DOM test in
+    `lib/notes.test.ts` is ported (the `mdToHtml` ones through a test-only
+    HTML oracle, so the web's expected strings match verbatim); the
+    `htmlToMd` tests are skipped because they need a DOM.
+  - ☑ Reader (`notes/reader.rs`, `ui/notes.slint`): headings, lists,
+    checklists that tick and save, quotes, code, columns, tables, links
+    (re-checked with `safe_href`, opened by the OS), pen inks from theme
+    tokens. Rendered in light and dark with `CLASSPING_SNAPSHOT`.
+  - ☑ Editor pass (`notes/editor.rs`): toolbar for every web command except
+    emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
+  - ☐ Windows check: build, the `explorer` link opener, Ctrl shortcuts.
+  - ☐ Click-through check on a real window (ticking, links, toolbar keeping
+    the selection, Tab in tables). Only the logic is unit-tested and the
+    screens snapshot-rendered so far.
+  - Known gaps, not planned for 2a: a highlight is drawn in highlighter ink,
+    not on a yellow field (Slint `StyledText` has no background); inline code
+    has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
+    phone-style highlight bar in the reader, "New page" button, emoji menu,
+    table row/column delete, or print/export.
 - ☐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
   simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests, `app/(app)/grades`.
 - ☐ **2c. Recurrence.** Weekly/monthly repeat, spawn next on completion,
