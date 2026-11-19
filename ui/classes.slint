@@ -1,0 +1,328 @@
+// Classes: the list (the web's /classes, reached from Notes) and the
+// Add/Edit class sheet (components/ClassForm.tsx, MeetingFields.tsx).
+//
+// Layout only. Rust holds the draft (crates/domain/src/class_form.rs decides
+// what's valid); this file shows it and reports every change.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { ClassBadge, GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, Field, FormError, Swatches, Toggle } from "forms.slint";
+
+export struct MeetingRow {
+    // "When does this class meet?" or "Meeting 2".
+    title: string,
+    // Extra meetings only: they have a label and can be removed.
+    extra: bool,
+    label: string,
+    days: [bool],
+    start: string,
+    end: string,
+    room: string,
+}
+
+export struct ClassEditorData {
+    title: string,
+    editing: bool,
+    name: string,
+    short: string,
+    short-hint: string,
+    color: int,
+    unscheduled: bool,
+    async-online: bool,
+    meeting-url: string,
+    meetings: [MeetingRow],
+    can-add-meeting: bool,
+    remind: int,
+    remind-choices: [int],
+    archived: bool,
+    error: string,
+}
+
+export struct ClassCard {
+    id: string,
+    name: string,
+    initials: string,
+    color: int,
+    summary: string,
+    archived: bool,
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    Text { text: root.title; font-size: 15px; font-weight: 700; color: Theme.ink; }
+    @children
+}
+
+component MeetingEditor inherits Rectangle {
+    in property <MeetingRow> meeting;
+    in property <int> index;
+    callback text(int, string, string);
+    callback day(int, int);
+    callback remove(int);
+    property <[string]> names: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    min-height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.meeting.title;
+                font-size: 14.5px;
+                font-weight: 700;
+                color: Theme.ink;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if root.meeting.extra: Pressable {
+                label: "Remove " + root.meeting.title;
+                height: 32px;
+                width: rm.preferred-width + 20px;
+                border-radius: 16px;
+                background: self.hovered ? Theme.brand-soft : transparent;
+                clicked => { root.remove(root.index); }
+                rm := Text { text: "Remove"; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
+            }
+        }
+        if root.meeting.extra: Field {
+            label: "Label (optional)";
+            placeholder: "e.g. Lab";
+            text: root.meeting.label;
+            edited(t) => { root.text(root.index, "label", t); }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            accessible-role: groupbox;
+            accessible-label: root.meeting.title + " days";
+            for name[d] in root.names: Chip {
+                text: name;
+                min-w: 48px;
+                on: root.meeting.days[d];
+                clicked => { root.day(root.index, d); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: "Starts";
+                placeholder: "09:00";
+                text: root.meeting.start;
+                edited(t) => { root.text(root.index, "start", t); }
+            }
+            Field {
+                label: "Ends";
+                placeholder: "10:15";
+                text: root.meeting.end;
+                edited(t) => { root.text(root.index, "end", t); }
+            }
+            Field {
+                label: "Room (optional)";
+                placeholder: "Sci 204";
+                text: root.meeting.room;
+                edited(t) => { root.text(root.index, "room", t); }
+            }
+        }
+    }
+}
+
+// The Add/Edit class sheet.
+export component ClassEditor inherits Rectangle {
+    in property <ClassEditorData> data;
+    callback dismiss();
+    callback field(string, string);
+    callback toggle(string);
+    callback meeting-text(int, string, string);
+    callback meeting-day(int, int);
+    callback add-meeting();
+    callback remove-meeting(int);
+    callback pick-color(int);
+    callback remind(int);
+    callback save();
+    callback delete();
+
+    SheetFrame {
+    width: root.width;
+    height: root.height;
+    title: root.data.title;
+    sheet-width: 720px;
+    dismiss => { root.dismiss(); }
+
+    ScrollView {
+        preferred-height: min(form.preferred-height, root.height - 220px);
+        min-height: 200px;
+        form := VerticalLayout {
+            padding-right: 14px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 12px;
+                Field {
+                    horizontal-stretch: 3;
+                    label: "Class name";
+                    placeholder: "e.g. Cell Biology";
+                    text: root.data.name;
+                    edited(t) => { root.field("name", t); }
+                }
+                Field {
+                    horizontal-stretch: 1;
+                    label: "Badge";
+                    placeholder: root.data.short-hint;
+                    text: root.data.short;
+                    edited(t) => { root.field("short", t); }
+                }
+            }
+            Section {
+                title: "Colour";
+                Swatches { selected: root.data.color; choose(i) => { root.pick-color(i); } }
+            }
+            Section {
+                title: "Online class · optional";
+                Field {
+                    label: "Meeting link";
+                    placeholder: "https://zoom.us/j/123456";
+                    text: root.data.meeting-url;
+                    edited(t) => { root.field("meeting-url", t); }
+                }
+                Toggle {
+                    text: "Fully online, no live meetings";
+                    hint: "Self-paced: it won't appear on the timetable.";
+                    on: root.data.async-online;
+                    clicked => { root.toggle("async-online"); }
+                }
+            }
+            if !root.data.async-online: Toggle {
+                text: "Schedule not known yet";
+                hint: "Save the class now and add its times later.";
+                on: root.data.unscheduled;
+                clicked => { root.toggle("unscheduled"); }
+            }
+            if !root.data.async-online && !root.data.unscheduled: VerticalLayout {
+                spacing: 12px;
+                for m[i] in root.data.meetings: MeetingEditor {
+                    meeting: m;
+                    index: i;
+                    text(i, f, t) => { root.meeting-text(i, f, t); }
+                    day(i, d) => { root.meeting-day(i, d); }
+                    remove(i) => { root.remove-meeting(i); }
+                }
+                if root.data.can-add-meeting: HorizontalLayout {
+                    alignment: start;
+                    PillButton {
+                        text: "Add another meeting time";
+                        kind: PillKind.soft;
+                        clicked => { root.add-meeting(); }
+                    }
+                }
+            }
+            if !root.data.async-online: Section {
+                title: "Remind me before class";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for n in root.data.remind-choices: Chip {
+                        text: n + " min";
+                        on: n == root.data.remind;
+                        clicked => { root.remind(n); }
+                    }
+                }
+            }
+            if root.data.editing: Toggle {
+                text: "Archived";
+                hint: "Off Today and the week, but its record stays.";
+                on: root.data.archived;
+                clicked => { root.toggle("archived"); }
+            }
+        }
+    }
+    FormError { message: root.data.error; }
+    HorizontalLayout {
+        spacing: 10px;
+        if root.data.editing: PillButton {
+            text: "Delete class";
+            kind: PillKind.soft;
+            clicked => { root.delete(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PillButton {
+            text: "Cancel";
+            kind: PillKind.soft;
+            clicked => { root.dismiss(); }
+        }
+        PillButton {
+            text: root.data.editing ? "Save changes" : "Add class";
+            clicked => { root.save(); }
+        }
+    }
+    }
+}
+
+component ClassTile inherits Pressable {
+    in property <ClassCard> card;
+    label: "Edit " + card.name + ", " + card.summary;
+    min-height: 76px;
+    border-radius: Theme.radius-card;
+    focus-radius: Theme.radius-card;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    opacity: card.archived ? 0.7 : 1.0;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 14px;
+        ClassBadge { initials: root.card.initials; color-index: root.card.color; size: 48px; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.card.name; font-size: 17px; font-weight: 650; color: Theme.ink; overflow: elide; }
+            Text { text: root.card.summary; font-size: 14px; color: Theme.muted; overflow: elide; }
+        }
+    }
+}
+
+// Notes, for now: the class list, ready for phase 2's notes under each class.
+export component ClassListScreen inherits Rectangle {
+    in property <[ClassCard]> active;
+    in property <[ClassCard]> archived;
+    callback edit(string);
+    callback add();
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 16px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Classes"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
+                PillButton { text: "Add class"; clicked => { root.add(); } }
+            }
+            Text {
+                text: "Notes for each class arrive in phase 2. Click a class to edit its times, colour or reminder.";
+                font-size: 15px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            if root.active.length == 0 && root.archived.length == 0: GlassCard {
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 6px;
+                    Text { text: "No classes yet"; font-size: 17px; font-weight: 600; color: Theme.ink; }
+                    Text { text: "Add your first class, or press ⇧⌘N (Shift+Ctrl+N on Windows) from anywhere."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+                }
+            }
+            for c in root.active: ClassTile { card: c; clicked => { root.edit(c.id); } }
+            if root.archived.length > 0: Text {
+                text: "Archived";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.ink;
+            }
+            for c in root.archived: ClassTile { card: c; clicked => { root.edit(c.id); } }
+        }
+    }
+}

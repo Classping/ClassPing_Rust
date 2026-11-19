@@ -5,8 +5,15 @@
 //! features that need them, keeping the same names so backups and sync rows
 //! map one to one.
 
+use std::collections::BTreeMap;
+
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
+
+/// Web fields the desktop doesn't use yet (instructor, credits, repeat, …),
+/// kept exactly as they arrived so a backup restored here and exported again
+/// loses nothing. Keys are the web's camelCase names.
+pub type Extra = BTreeMap<String, serde_json::Value>;
 
 /// A weekday, Monday = 0 through Sunday = 6: the app's one day convention.
 ///
@@ -136,6 +143,9 @@ pub struct ClassMeeting {
     pub start: u16,
     pub end: u16,
     pub room: Option<String>,
+    /// "Lab", "Tutorial": optional, extra meetings only, up to 80 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +169,7 @@ pub struct ClassItem {
     pub async_online: bool,
     /// Epoch ms when moved to Recently Deleted; `None` while live.
     pub deleted_at: Option<i64>,
+    pub extra: Extra,
 }
 
 impl ClassItem {
@@ -179,6 +190,7 @@ impl ClassItem {
             meeting_url: None,
             async_online: false,
             deleted_at: None,
+            extra: Extra::new(),
         }
     }
 
@@ -229,6 +241,14 @@ impl TaskKind {
     }
 }
 
+/// One line of a task's small checklist (`TaskSubtask` on the web).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subtask {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskItem {
     pub id: String,
@@ -243,7 +263,11 @@ pub struct TaskItem {
     pub kind: TaskKind,
     /// Rough effort in whole minutes, 1..=1440.
     pub estimate_minutes: Option<u16>,
+    /// The brief, what to bring, a page range.
+    pub notes: Option<String>,
+    pub subtasks: Vec<Subtask>,
     pub deleted_at: Option<i64>,
+    pub extra: Extra,
 }
 
 impl TaskItem {
@@ -257,7 +281,10 @@ impl TaskItem {
             done: false,
             kind: TaskKind::default(),
             estimate_minutes: None,
+            notes: None,
+            subtasks: Vec::new(),
             deleted_at: None,
+            extra: Extra::new(),
         }
     }
 
@@ -293,6 +320,10 @@ pub struct Profile {
     pub term_start: Option<NaiveDate>,
     pub term_end: Option<NaiveDate>,
     pub finals_date: Option<NaiveDate>,
+    /// Portable web profile keys the desktop doesn't edit yet (termName,
+    /// gradeScale, …), carried through backups untouched.
+    #[serde(default)]
+    pub extra: Extra,
 }
 
 impl Default for Profile {
@@ -305,6 +336,7 @@ impl Default for Profile {
             term_start: None,
             term_end: None,
             finals_date: None,
+            extra: Extra::new(),
         }
     }
 }

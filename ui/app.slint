@@ -8,9 +8,10 @@ import { GlassCard, Icon, IconName, Pressable } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
+import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -131,6 +132,9 @@ export component AppWindow inherits Window {
     in property <[MenuEntry]> menu-entries;
     in property <string> celebrating-id;
     in property <string> app-version;
+    in property <ClassEditorData> class-editor;
+    in property <[ClassCard]> classes-active;
+    in property <[ClassCard]> classes-archived;
 
     callback select-day(int);
     callback step-week(int);
@@ -146,6 +150,19 @@ export component AppWindow inherits Window {
     // A key press nobody else wanted: (text, control, meta, alt, shift).
     // Rust returns true when it was a shortcut.
     callback shortcut(string, bool, bool, bool, bool) -> bool;
+
+    // The class editor (Rust holds the draft, crates/app/src/editors.rs).
+    callback edit-class(string);
+    callback class-field(string, string);
+    callback class-toggle(string);
+    callback class-meeting-text(int, string, string);
+    callback class-meeting-day(int, int);
+    callback class-add-meeting();
+    callback class-remove-meeting(int);
+    callback class-color(int);
+    callback class-remind(int);
+    callback class-save();
+    callback class-delete();
 
     forward-focus: keys;
 
@@ -414,9 +431,11 @@ export component AppWindow inherits Window {
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
                 }
-                if root.screen == Screen.notes: ComingSoon {
-                    title: "Notes";
-                    body: "Notes for every class, the reader and search come in phase 2, ported from the web's notes and the iOS reader.";
+                if root.screen == Screen.notes: ClassListScreen {
+                    active: root.classes-active;
+                    archived: root.classes-archived;
+                    edit(id) => { root.edit-class(id); }
+                    add => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.tasks: ComingSoon {
                     title: "Tasks";
@@ -442,12 +461,21 @@ export component AppWindow inherits Window {
             choose(id) => { root.menu-choose(id); }
             dismiss => { root.close-sheet(); }
         }
-        if root.sheet == Sheet.class-editor: SheetFrame {
+        if root.sheet == Sheet.class-editor: ClassEditor {
             width: root.width;
             height: root.height;
-            title: "New class";
+            data: root.class-editor;
             dismiss => { root.close-sheet(); }
-            Text { text: "The class editor is on its way."; color: Theme.muted; font-size: 15px; }
+            field(f, t) => { root.class-field(f, t); }
+            toggle(f) => { root.class-toggle(f); }
+            meeting-text(i, f, t) => { root.class-meeting-text(i, f, t); }
+            meeting-day(i, d) => { root.class-meeting-day(i, d); }
+            add-meeting => { root.class-add-meeting(); }
+            remove-meeting(i) => { root.class-remove-meeting(i); }
+            pick-color(i) => { root.class-color(i); }
+            remind(n) => { root.class-remind(n); }
+            save => { root.class-save(); }
+            delete => { root.class-delete(); }
         }
         if root.sheet == Sheet.task-editor: SheetFrame {
             width: root.width;

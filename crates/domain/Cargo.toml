@@ -11,9 +11,12 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
+# JSON values for the web fields the desktop carries but doesn't model yet,
+# and for reading and writing backup files (lib/backup.ts).
 serde_json.workspace = true
+# WHATWG URL parsing, the same rules as the browser's `new URL()`, so a
+# meeting link normalises exactly as it does on the web (lib/online-class.ts).
+url.workspace = true
 
 [lints]
 workspace = true

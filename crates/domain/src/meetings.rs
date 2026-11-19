@@ -50,11 +50,12 @@ pub fn valid_meeting(m: &ClassMeeting) -> bool {
         && m.end < 1440
         && m.end > m.start
         && m.room.as_ref().is_none_or(|r| r.chars().count() <= 200)
+        && m.label.as_ref().is_none_or(|l| l.chars().count() <= 80)
 }
 
 /// Extra meetings are used only when *all* of them are valid, as on the web:
-/// one corrupt row must not half-apply.
-fn valid_extras(extras: &[ClassMeeting]) -> bool {
+/// one corrupt row must not half-apply (`validAdditionalMeetings`).
+pub fn valid_extras(extras: &[ClassMeeting]) -> bool {
     let mut ids: Vec<&str> = extras.iter().map(|m| m.id.as_str()).collect();
     ids.sort_unstable();
     ids.dedup();
@@ -96,6 +97,54 @@ pub fn expand<'a>(classes: impl IntoIterator<Item = &'a ClassItem>) -> Vec<Meeti
 /// A subject added before its timetable was known: no meeting has days.
 pub fn is_unscheduled(c: &ClassItem) -> bool {
     class_meetings(c).iter().all(|m| m.days.is_empty())
+}
+
+/// The class form's message for a meeting list that won't do (`meetingError`).
+/// `meetings` is primary first, as the form holds them.
+pub fn meeting_error(meetings: &[ClassMeeting]) -> Option<String> {
+    if meetings.is_empty() || meetings.len() > MAX_MEETINGS {
+        return Some(format!("Add between 1 and {MAX_MEETINGS} meeting times."));
+    }
+    if let Some(i) = meetings.iter().position(|m| !valid_meeting(m)) {
+        return Some(format!(
+            "Meeting {}: choose at least one day and an end time after the start time.",
+            i + 1
+        ));
+    }
+    let mut ids: Vec<&str> = meetings.iter().map(|m| m.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    (ids.len() != meetings.len()).then(|| "Meeting identifiers must be unique.".to_string())
+}
+
+/// "Mon/Wed 09:00–10:15 · Sci 204; Lab: Thu 13:00–15:00" (`meetingSummary`).
+pub fn meeting_summary(c: &ClassItem) -> String {
+    // A fully online class has no meetings on purpose, it isn't "unscheduled".
+    if c.async_online {
+        return "Online, self-paced".into();
+    }
+    if is_unscheduled(c) {
+        return "No set schedule yet".into();
+    }
+    let hm = |n: u16| format!("{:02}:{:02}", n / 60, n % 60);
+    let label_of = |id: &str| {
+        c.additional_meetings
+            .iter()
+            .find(|m| m.id == id)
+            .and_then(|m| m.label.as_deref())
+    };
+    class_meetings(c)
+        .iter()
+        .map(|m| {
+            let days: Vec<&str> = m.days.iter().map(|d| d.short_name()).collect();
+            let label = label_of(m.meeting_id)
+                .map(|l| format!("{l}: "))
+                .unwrap_or_default();
+            let room = m.room.map(|r| format!(" · {r}")).unwrap_or_default();
+            format!("{label}{} {}–{}{room}", days.join("/"), hm(m.start), hm(m.end))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// The meetings on one calendar day, earliest first.
@@ -168,6 +217,7 @@ mod tests {
             start: 780,
             end: 900,
             room: Some("Lab 2".into()),
+            label: None,
         }];
         let ms = class_meetings(&c);
         assert_eq!(ms.len(), 2);
@@ -177,6 +227,106 @@ mod tests {
         // A duplicate day makes the whole extra list invalid.
         c.additional_meetings[0].days = vec![d(3), d(3)];
         assert_eq!(class_meetings(&c).len(), 1);
+    }
+
+    /// The web test's subject: Mondays 9:00, a lab Mon/Sun 14:00.
+    fn subject() -> ClassItem {
+        let mut c = class("subject", &[0], 540, 600);
+        c.room = Some("Lecture hall".into());
+        c.additional_meetings = vec![lab()];
+        c
+    }
+
+    fn lab() -> ClassMeeting {
+        ClassMeeting {
+            id: "lab".into(),
+            days: vec![d(0), d(6)],
+            start: 840,
+            end: 960,
+            room: Some("Lab 3".into()),
+            label: None,
+        }
+    }
+
+    // lib/class-meetings.test.ts: "rejects duplicate/reserved ids, unsafe
+    // times, invalid days and excessive slots".
+    #[test]
+    fn rejects_bad_extra_meetings() {
+        assert!(valid_extras(&[lab()]));
+        assert!(!valid_extras(&[lab(), lab()]));
+        let patches: [fn(&mut ClassMeeting); 5] = [
+            |m| m.id = "primary".into(),
+            |m| m.id = "bad:id".into(),
+            |m| m.days = vec![d(0), d(0)],
+            |m| m.end = 1440,
+            |m| m.end = 840,
+        ];
+        for patch in patches {
+            let mut m = lab();
+            patch(&mut m);
+            assert!(!valid_extras(&[m]));
+        }
+        let many: Vec<_> = (0..20)
+            .map(|i| ClassMeeting {
+                id: format!("slot-{i}"),
+                ..lab()
+            })
+            .collect();
+        assert!(!valid_extras(&many));
+        // Day 7 can't even be built: DayIndex refuses it.
+        assert!(DayIndex::new(7).is_none());
+    }
+
+    #[test]
+    fn meeting_error_messages_match_the_web() {
+        let primary = ClassMeeting {
+            id: "primary".into(),
+            ..lab()
+        };
+        assert_eq!(meeting_error(&[primary.clone(), lab()]), None);
+        assert_eq!(
+            meeting_error(&[]).as_deref(),
+            Some("Add between 1 and 20 meeting times.")
+        );
+        let no_days = ClassMeeting {
+            days: vec![],
+            ..lab()
+        };
+        assert_eq!(
+            meeting_error(&[primary.clone(), no_days]).as_deref(),
+            Some("Meeting 2: choose at least one day and an end time after the start time.")
+        );
+        assert_eq!(
+            meeting_error(&[lab(), lab()]).as_deref(),
+            Some("Meeting identifiers must be unique.")
+        );
+    }
+
+    #[test]
+    fn summary_reads_like_the_web() {
+        assert_eq!(
+            meeting_summary(&subject()),
+            "Mon 09:00–10:00 · Lecture hall; Mon/Sun 14:00–16:00 · Lab 3"
+        );
+        let mut labelled = subject();
+        labelled.additional_meetings[0].label = Some("Lab".into());
+        assert!(meeting_summary(&labelled).ends_with("; Lab: Mon/Sun 14:00–16:00 · Lab 3"));
+        let mut pending = subject();
+        pending.days.clear();
+        pending.additional_meetings.clear();
+        assert_eq!(meeting_summary(&pending), "No set schedule yet");
+        pending.async_online = true;
+        assert_eq!(meeting_summary(&pending), "Online, self-paced");
+    }
+
+    #[test]
+    fn same_day_meetings_keep_the_subject_but_get_distinct_keys() {
+        let s = subject();
+        let keys: Vec<_> = class_meetings(&s).iter().map(Meeting::key).collect();
+        assert_eq!(keys, ["subject", "subject:lab"]);
+        let mut extra_day = s.clone();
+        extra_day.days.clear();
+        assert!(!is_unscheduled(&extra_day));
     }
 
     #[test]

@@ -11,9 +11,14 @@
 
 use std::path::Path;
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveTime;
 use classping_domain::deadline::{parse_date, parse_time};
-use classping_domain::{ClassItem, ClassMeeting, DayIndex, Profile, SubjectColor, TaskItem, TaskKind};
+use classping_domain::recovery::RETENTION_MS;
+use classping_domain::{
+    ClassItem, ClassMeeting, DayIndex, Extra, Profile, SubjectColor, Subtask, TaskItem, TaskKind,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 #[derive(Debug, thiserror::Error)]
@@ -29,7 +34,22 @@ pub enum StorageError {
 pub type Result<T> = std::result::Result<T, StorageError>;
 
 /// Every migration, in order. Index + 1 is the schema version it produces.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_planner.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_planner.sql"),
+    include_str!("../migrations/0002_phase1.sql"),
+];
+
+/// Backup collections kept whole until the desktop has screens for them.
+pub type Kept = BTreeMap<String, serde_json::Value>;
+
+/// Everything a restore writes, applied in one transaction.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub classes: Vec<ClassItem>,
+    pub tasks: Vec<TaskItem>,
+    pub profile: Option<Profile>,
+    pub kept: Kept,
+}
 
 pub struct Database {
     conn: Connection,
@@ -82,7 +102,7 @@ impl Database {
     pub fn classes(&self) -> Result<Vec<ClassItem>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, short, color, days, additional_meetings, start_min, end_min,
-                    remind_before, room, archived, meeting_url, async_online, deleted_at
+                    remind_before, room, archived, meeting_url, async_online, deleted_at, extra
              FROM classes ORDER BY name COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], class_from_row)?;
@@ -97,11 +117,12 @@ impl Database {
 
     pub fn tasks(&self) -> Result<Vec<TaskItem>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, class_id, title, due, due_time, done, kind, estimate_minutes, deleted_at
+            "SELECT id, class_id, title, due, due_time, done, kind, estimate_minutes, deleted_at,
+                    notes, subtasks, extra
              FROM tasks",
         )?;
         let rows = stmt.query_map([], task_from_row)?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        rows.map(|r| r?).collect()
     }
 
     pub fn upsert_task(&self, t: &TaskItem, now_ms: i64) -> Result<()> {
@@ -115,6 +136,142 @@ impl Database {
             params![id, done, now_ms],
         )?;
         Ok(changed == 1)
+    }
+
+    // ── Recently Deleted (web lib/recovery.ts, store deleteClass) ──────────
+
+    /// Move a task to Recently Deleted. An already-deleted task keeps its
+    /// original stamp, so the 30 days are counted from the first delete.
+    pub fn delete_task(&self, id: &str, at_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Move a class and its live tasks to Recently Deleted with one stamp.
+    /// The shared stamp is how restore knows which tasks went *with* it.
+    pub fn delete_class(&mut self, id: &str, at_ms: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE classes SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
+        tx.execute(
+            "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE class_id = ?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn restore_task(&self, id: &str, now_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Bring a class back with exactly the tasks deleted alongside it; a task
+    /// deleted on its own earlier stays in Recently Deleted.
+    pub fn restore_class(&mut self, id: &str, now_ms: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let stamp: Option<i64> = tx
+            .query_row("SELECT deleted_at FROM classes WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        if let Some(stamp) = stamp {
+            tx.execute(
+                "UPDATE tasks SET deleted_at = NULL, updated_at = ?3
+                 WHERE class_id = ?1 AND deleted_at = ?2",
+                params![id, stamp, now_ms],
+            )?;
+        }
+        tx.execute(
+            "UPDATE classes SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn purge_task(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// A class can't outlive its tasks, so they go first, in the same commit.
+    pub fn purge_class(&mut self, id: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM tasks WHERE class_id = ?1", [id])?;
+        tx.execute("DELETE FROM classes WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Destroy everything that has sat in Recently Deleted for 30 days.
+    /// Returns how many rows went.
+    pub fn purge_expired(&mut self, now_ms: i64) -> Result<usize> {
+        let cutoff = now_ms - RETENTION_MS;
+        let tx = self.conn.transaction()?;
+        let mut gone = tx.execute(
+            "DELETE FROM tasks WHERE class_id IN
+                 (SELECT id FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1)",
+            [cutoff],
+        )?;
+        gone += tx.execute(
+            "DELETE FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
+            [cutoff],
+        )?;
+        gone += tx.execute(
+            "DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
+            [cutoff],
+        )?;
+        tx.commit()?;
+        Ok(gone)
+    }
+
+    // ── kept backup collections ─────────────────────────────────────────
+
+    pub fn kept(&self) -> Result<Kept> {
+        let mut stmt = self.conn.prepare("SELECT key, data FROM kept")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Kept::new();
+        for row in rows {
+            let (key, data) = row?;
+            out.insert(key, serde_json::from_str(&data)?);
+        }
+        Ok(out)
+    }
+
+    /// Apply a restore: every row lands, or none does. `replace` first clears
+    /// what's here (the web's explicit "replace" mode); otherwise the file's
+    /// rows win on a matching id and everything else stays.
+    pub fn restore(&mut self, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        if replace {
+            tx.execute_batch("DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
+        }
+        for c in &snap.classes {
+            write_class(&tx, c, now_ms)?;
+        }
+        for t in &snap.tasks {
+            write_task(&tx, t, now_ms)?;
+        }
+        for (key, value) in &snap.kept {
+            tx.execute(
+                "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                params![key, serde_json::to_string(value)?, now_ms],
+            )?;
+        }
+        if let Some(p) = &snap.profile {
+            write_profile(&tx, p, now_ms)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ── profile ────────────────────────────────────────────────────────────
@@ -132,12 +289,7 @@ impl Database {
     }
 
     pub fn save_profile(&self, p: &Profile, now_ms: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO profile (id, data, updated_at) VALUES (1, ?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-            params![serde_json::to_string(p)?, now_ms],
-        )?;
-        Ok(())
+        write_profile(&self.conn, p, now_ms)
     }
 
     /// Write many rows as one transaction: all of them land, or none do.
@@ -157,11 +309,21 @@ impl Database {
 
 // The SQL for each write lives once, in free functions over any connection.
 
+fn write_profile(conn: &Connection, p: &Profile, now_ms: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO profile (id, data, updated_at) VALUES (1, ?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        params![serde_json::to_string(p)?, now_ms],
+    )?;
+    Ok(())
+}
+
 fn write_class(conn: &Connection, c: &ClassItem, now_ms: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO classes (id, name, short, color, days, additional_meetings, start_min,
-             end_min, remind_before, room, archived, meeting_url, async_online, deleted_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             end_min, remind_before, room, archived, meeting_url, async_online, deleted_at, updated_at,
+             extra)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (id) DO UPDATE SET
              name = excluded.name, short = excluded.short, color = excluded.color,
              days = excluded.days, additional_meetings = excluded.additional_meetings,
@@ -169,7 +331,7 @@ fn write_class(conn: &Connection, c: &ClassItem, now_ms: i64) -> Result<()> {
              remind_before = excluded.remind_before, room = excluded.room,
              archived = excluded.archived, meeting_url = excluded.meeting_url,
              async_online = excluded.async_online, deleted_at = excluded.deleted_at,
-             updated_at = excluded.updated_at",
+             updated_at = excluded.updated_at, extra = excluded.extra",
         params![
             c.id,
             c.name,
@@ -186,6 +348,7 @@ fn write_class(conn: &Connection, c: &ClassItem, now_ms: i64) -> Result<()> {
             c.async_online,
             c.deleted_at,
             now_ms,
+            serde_json::to_string(&c.extra)?,
         ],
     )?;
     Ok(())
@@ -194,13 +357,14 @@ fn write_class(conn: &Connection, c: &ClassItem, now_ms: i64) -> Result<()> {
 fn write_task(conn: &Connection, t: &TaskItem, now_ms: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO tasks (id, class_id, title, due, due_time, done, kind,
-             estimate_minutes, deleted_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             estimate_minutes, deleted_at, updated_at, notes, subtasks, extra)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT (id) DO UPDATE SET
              class_id = excluded.class_id, title = excluded.title, due = excluded.due,
              due_time = excluded.due_time, done = excluded.done, kind = excluded.kind,
              estimate_minutes = excluded.estimate_minutes, deleted_at = excluded.deleted_at,
-             updated_at = excluded.updated_at",
+             updated_at = excluded.updated_at, notes = excluded.notes,
+             subtasks = excluded.subtasks, extra = excluded.extra",
         params![
             t.id,
             t.class_id,
@@ -212,6 +376,9 @@ fn write_task(conn: &Connection, t: &TaskItem, now_ms: i64) -> Result<()> {
             t.estimate_minutes,
             t.deleted_at,
             now_ms,
+            t.notes,
+            serde_json::to_string(&t.subtasks)?,
+            serde_json::to_string(&t.extra)?,
         ],
     )?;
     Ok(())
@@ -225,6 +392,7 @@ fn class_from_row(r: &Row<'_>) -> rusqlite::Result<Result<ClassItem>> {
     let days: String = r.get(4)?;
     let extras: String = r.get(5)?;
     let color: String = r.get(3)?;
+    let extra: String = r.get(14)?;
     let build = || -> Result<ClassItem> {
         Ok(ClassItem {
             id: r.get(0)?,
@@ -241,28 +409,37 @@ fn class_from_row(r: &Row<'_>) -> rusqlite::Result<Result<ClassItem>> {
             meeting_url: r.get(11)?,
             async_online: r.get(12)?,
             deleted_at: r.get(13)?,
+            extra: serde_json::from_str::<Extra>(&extra)?,
         })
     };
     Ok(build())
 }
 
-fn task_from_row(r: &Row<'_>) -> rusqlite::Result<TaskItem> {
+fn task_from_row(r: &Row<'_>) -> rusqlite::Result<Result<TaskItem>> {
     let due: Option<String> = r.get(3)?;
     let due_time: Option<String> = r.get(4)?;
     let kind: String = r.get(6)?;
-    Ok(TaskItem {
-        id: r.get(0)?,
-        class_id: r.get(1)?,
-        title: r.get(2)?,
-        // Re-validated on the way out: a malformed day reads as undated
-        // rather than as a wrong date, the same rule as the web.
-        due: due.as_deref().and_then(parse_date),
-        due_time: due_time.as_deref().and_then(parse_time),
-        done: r.get(5)?,
-        kind: TaskKind::parse(&kind),
-        estimate_minutes: r.get(7)?,
-        deleted_at: r.get(8)?,
-    })
+    let subtasks: String = r.get(10)?;
+    let extra: String = r.get(11)?;
+    let build = || -> Result<TaskItem> {
+        Ok(TaskItem {
+            id: r.get(0)?,
+            class_id: r.get(1)?,
+            title: r.get(2)?,
+            // Re-validated on the way out: a malformed day reads as undated
+            // rather than as a wrong date, the same rule as the web.
+            due: due.as_deref().and_then(parse_date),
+            due_time: due_time.as_deref().and_then(parse_time),
+            done: r.get(5)?,
+            kind: TaskKind::parse(&kind),
+            estimate_minutes: r.get(7)?,
+            deleted_at: r.get(8)?,
+            notes: r.get(9)?,
+            subtasks: serde_json::from_str::<Vec<Subtask>>(&subtasks)?,
+            extra: serde_json::from_str::<Extra>(&extra)?,
+        })
+    };
+    Ok(build())
 }
 
 #[cfg(test)]
@@ -283,7 +460,9 @@ mod tests {
                 start: 780,
                 end: 900,
                 room: None,
+                label: Some("Lab".into()),
             }],
+            extra: Extra::from([("instructor".to_string(), serde_json::json!("Dr. Okafor"))]),
             ..ClassItem::new(id, "Biology")
         }
     }
@@ -295,6 +474,12 @@ mod tests {
             due_time: parse_time("23:30"),
             kind: TaskKind::Exam,
             estimate_minutes: Some(45),
+            notes: Some("Chapters 1-4".into()),
+            subtasks: vec![Subtask {
+                id: "s1".into(),
+                title: "Flashcards".into(),
+                done: true,
+            }],
             ..TaskItem::new(id, "Midterm")
         }
     }
@@ -353,6 +538,92 @@ mod tests {
         assert!(err.is_err());
         assert!(db.classes().unwrap().is_empty());
         assert!(db.tasks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_class_takes_its_tasks_and_restore_brings_back_only_those() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        db.upsert_task(&task("own"), 1).unwrap();
+        db.upsert_task(&task("with"), 1).unwrap();
+        // Deleted on its own first, so it must stay deleted after the restore.
+        db.delete_task("own", 50).unwrap();
+        db.delete_class("bio", 100).unwrap();
+
+        let tasks = db.tasks().unwrap();
+        let stamp = |id: &str| tasks.iter().find(|t| t.id == id).unwrap().deleted_at;
+        assert_eq!(stamp("own"), Some(50));
+        assert_eq!(stamp("with"), Some(100));
+
+        db.restore_class("bio", 200).unwrap();
+        let tasks = db.tasks().unwrap();
+        let stamp = |id: &str| tasks.iter().find(|t| t.id == id).unwrap().deleted_at;
+        assert_eq!(stamp("with"), None);
+        assert_eq!(stamp("own"), Some(50));
+        assert_eq!(db.classes().unwrap()[0].deleted_at, None);
+    }
+
+    #[test]
+    fn purge_waits_thirty_days_and_takes_children_first() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        db.upsert_task(&task("t1"), 1).unwrap();
+        db.delete_class("bio", 0).unwrap();
+        assert_eq!(db.purge_expired(RETENTION_MS - 1).unwrap(), 0);
+        assert_eq!(db.purge_expired(RETENTION_MS).unwrap(), 2);
+        assert!(db.classes().unwrap().is_empty());
+        assert!(db.tasks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_is_all_or_nothing_and_replace_clears_first() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_task(&task("here"), 1).unwrap();
+        let mut bad = task("bad");
+        bad.estimate_minutes = Some(5000);
+        let snap = Snapshot {
+            classes: vec![class("bio")],
+            tasks: vec![task("t1"), bad],
+            ..Snapshot::default()
+        };
+        assert!(db.restore(&snap, true, 2).is_err());
+        assert_eq!(db.tasks().unwrap().len(), 1, "a failed restore changes nothing");
+
+        let snap = Snapshot {
+            classes: vec![class("bio")],
+            tasks: vec![task("t1")],
+            profile: None,
+            kept: Kept::from([("grades".to_string(), serde_json::json!([{"id": "g1"}]))]),
+        };
+        db.restore(&snap, false, 3).unwrap();
+        assert_eq!(db.tasks().unwrap().len(), 2, "merge keeps what was here");
+        assert_eq!(db.kept().unwrap()["grades"][0]["id"], "g1");
+        db.restore(&snap, true, 4).unwrap();
+        assert_eq!(db.tasks().unwrap().len(), 1, "replace keeps only the file");
+    }
+
+    #[test]
+    fn a_v1_database_upgrades_and_keeps_its_rows() {
+        let dir = std::env::temp_dir().join(format!("classping-v1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v1.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute(
+                "INSERT INTO tasks (id, title, updated_at) VALUES ('old', 'Essay', 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 2);
+        let t = &db.tasks().unwrap()[0];
+        assert_eq!(t.title, "Essay");
+        assert!(t.subtasks.is_empty() && t.extra.is_empty() && t.notes.is_none());
+        drop(db);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,0 +1,134 @@
+// Form pieces shared by the editors: a labelled text field, a pill toggle,
+// a row of choice chips and the colour swatches.
+//
+// Layout only. Every value comes from Rust and every change goes back to it
+// (crates/app/src/editors.rs); nothing here decides what is valid.
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable } from "components.slint";
+
+// A label over a text field. `edited` fires on every keystroke; Rust keeps the
+// draft and never writes the text back while typing, so the cursor stays put.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    callback edited(string);
+    spacing: 6px;
+    Text {
+        text: root.label;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: Theme.muted;
+    }
+    LineEdit {
+        text: root.text;
+        placeholder-text: root.placeholder;
+        enabled: root.enabled;
+        accessible-label: root.label;
+        font-size: 15px;
+        edited(t) => { root.edited(t); }
+    }
+}
+
+// A pill that is on or off: day buttons, filters, kinds.
+export component Chip inherits Pressable {
+    in property <string> text;
+    in property <bool> on;
+    in property <length> min-w: 0px;
+    height: 36px;
+    min-width: max(root.min-w, chip-text.preferred-width + 28px);
+    border-radius: 18px;
+    focus-radius: 18px;
+    label: text;
+    accessible-checked: on;
+    background: on ? Theme.brand : (self.hovered ? Theme.surface-2 : Theme.input);
+    animate background { duration: 150ms; }
+    chip-text := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.on ? Theme.on-brand : Theme.ink;
+    }
+}
+
+// A labelled on/off switch row ("Schedule not known yet").
+export component Toggle inherits Pressable {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> on;
+    label: text;
+    accessible-checked: on;
+    min-height: row.preferred-height;
+    border-radius: 14px;
+    background: self.hovered ? Theme.surface-2.with-alpha(0.6) : transparent;
+    row := HorizontalLayout {
+        padding: 6px;
+        spacing: 12px;
+        Rectangle {
+            width: 40px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: root.on ? Theme.brand : Theme.control-edge.with-alpha(0.45);
+            animate background { duration: 150ms; }
+            Rectangle {
+                x: root.on ? parent.width - self.width - 3px : 3px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: #FFFFFF;
+                animate x { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.text; font-size: 15px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
+            if root.hint != "": Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+}
+
+// The nine subject colours, in SubjectColor::ALL order.
+export component Swatches inherits HorizontalLayout {
+    in property <int> selected;
+    callback choose(int);
+    property <[string]> names: ["Amber", "Indigo", "Coral", "Teal", "Pink", "Violet", "Mint", "Ocean", "Slate"];
+    spacing: 10px;
+    alignment: start;
+    for name[i] in root.names: Pressable {
+        label: name + " colour";
+        accessible-checked: i == root.selected;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        focus-radius: 17px;
+        background: Theme.subject-bar[i];
+        border-width: i == root.selected ? 3px : 0px;
+        border-color: Theme.ink;
+        clicked => { root.choose(i); }
+    }
+}
+
+// The red line that says what to fix, or nothing.
+export component FormError inherits Rectangle {
+    in property <string> message;
+    visible: message != "";
+    height: message == "" ? 0px : msg.preferred-height + 20px;
+    border-radius: 12px;
+    background: Theme.danger.with-alpha(0.12);
+    accessible-role: AccessibleRole.text;
+    accessible-label: message;
+    msg := Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: root.message;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.danger-ink;
+        wrap: word-wrap;
+    }
+}

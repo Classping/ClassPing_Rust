@@ -10,6 +10,7 @@
     windows_subsystem = "windows"
 )]
 
+mod classes;
 mod nav;
 mod sample;
 mod snapshot;
@@ -40,6 +41,7 @@ struct State {
     sheet: nav::Sheet,
     /// Whether the New menu's "More" has been opened.
     menu_more: bool,
+    class_editor: classes::Editor,
 }
 
 impl State {
@@ -57,6 +59,11 @@ fn now() -> NaiveDateTime {
 
 fn now_ms() -> i64 {
     Local::now().timestamp_millis()
+}
+
+/// A new row id, the same shape as the web's `crypto.randomUUID()`.
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// `~/Library/Application Support/space.classping.ClassPing` on macOS,
@@ -86,6 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         screen: nav::Screen::Today,
         sheet: nav::Sheet::None,
         menu_more: false,
+        class_editor: classes::Editor::new_class(),
     };
     state.reload()?;
     // `--sample` fills an empty planner with the sample week, for demos and
@@ -120,6 +128,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         state.borrow_mut().screen = screen;
     }
+    // Dev-only: open with a sheet up ("class", "task", "edit-class") for snapshots.
+    if let Ok(sheet) = std::env::var("CLASSPING_SHEET") {
+        let mut s = state.borrow_mut();
+        match sheet.as_str() {
+            "class" => run_command(&window, &mut s, nav::Command::NewClass),
+            "edit-class" => {
+                if let Some(c) = s.classes.first().cloned() {
+                    s.class_editor = classes::Editor::edit(&c);
+                    show_class_editor(&window, &s);
+                    s.sheet = nav::Sheet::ClassEditor;
+                }
+            }
+            "task" => run_command(
+                &window,
+                &mut s,
+                nav::Command::NewTask(classping_domain::TaskKind::Assignment),
+            ),
+            _ => {}
+        }
+    }
     show_place(&window, &state.borrow());
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
@@ -152,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
+    wire_class_editor(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -282,6 +311,10 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
 }
 
 fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
+    if cmd == nav::Command::NewClass {
+        s.class_editor = classes::Editor::new_class();
+        show_class_editor(w, s);
+    }
     let (screen, sheet) = nav::apply(s.screen, cmd);
     if sheet == nav::Sheet::NewMenu && s.sheet != nav::Sheet::NewMenu {
         // Each time the menu opens it starts short again.
@@ -290,6 +323,191 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     s.screen = screen;
     s.sheet = sheet;
     show_place(w, s);
+}
+
+/// The class sheet. Typing only updates the draft (the field already shows
+/// the text); taps that change the form's shape redraw it.
+fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    // `f` changes the editor; `redraw` says whether the sheet must be redrawn.
+    let edit = |redraw: bool, f: Box<dyn Fn(&mut classes::Editor)>| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move || {
+            let mut s = st.borrow_mut();
+            f(&mut s.class_editor);
+            if redraw && let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        }
+    };
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_edit_class(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(c) = s.classes.iter().find(|c| c.id == id.as_str()).cloned() else {
+                return;
+            };
+            s.class_editor = classes::Editor::edit(&c);
+            show_class_editor(&w, &s);
+            s.sheet = nav::Sheet::ClassEditor;
+            show_place(&w, &s);
+        });
+    }
+    {
+        let st = Rc::clone(state);
+        window.on_class_field(move |f, t| st.borrow_mut().class_editor.set_text(&f, &t));
+    }
+    {
+        let st = Rc::clone(state);
+        window.on_class_meeting_text(move |i, f, t| {
+            st.borrow_mut().class_editor.set_meeting_text(i as usize, &f, &t);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_toggle(move |f| {
+            let mut s = st.borrow_mut();
+            s.class_editor.toggle(&f);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_meeting_day(move |i, d| {
+            let mut s = st.borrow_mut();
+            s.class_editor.toggle_day(i as usize, d as usize);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    window.on_class_add_meeting(edit(true, Box::new(|e| e.draft.add_meeting(new_id()))));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_remove_meeting(move |i| {
+            let mut s = st.borrow_mut();
+            s.class_editor.draft.remove_meeting(i as usize);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_color(move |i| {
+            let mut s = st.borrow_mut();
+            s.class_editor.set_color(i as usize);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_remind(move |n| {
+            let mut s = st.borrow_mut();
+            s.class_editor.draft.remind_before = u16::try_from(n).unwrap_or(15);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_save(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            save_class(&w, &mut s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_delete(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(id) = s.class_editor.editing.clone() else {
+                return;
+            };
+            report(s.db.delete_class(&id, now_ms()));
+            report(s.reload());
+            s.sheet = nav::Sheet::None;
+            show_place(&w, &s);
+            refresh(&w, &s);
+        });
+    }
+}
+
+fn save_class(w: &AppWindow, s: &mut State) {
+    let existing = s
+        .class_editor
+        .editing
+        .as_ref()
+        .and_then(|id| s.classes.iter().find(|c| &c.id == id));
+    match classping_domain::class_form::build(&s.class_editor.draft, existing, &new_id()) {
+        Err(problem) => {
+            s.class_editor.error = problem;
+            show_class_editor(w, s);
+        }
+        Ok(class) => match s.db.upsert_class(&class, now_ms()) {
+            Err(e) => {
+                s.class_editor.error = format!("Could not save this class: {e}");
+                show_class_editor(w, s);
+            }
+            Ok(()) => {
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(w, s);
+                refresh(w, s);
+            }
+        },
+    }
+}
+
+fn show_class_editor(w: &AppWindow, s: &State) {
+    let v = s.class_editor.view();
+    w.set_class_editor(ClassEditorData {
+        title: v.title.into(),
+        editing: v.editing,
+        name: v.name.into(),
+        short: v.short.into(),
+        short_hint: v.short_hint.into(),
+        color: v.color as i32,
+        unscheduled: v.unscheduled,
+        async_online: v.async_online,
+        meeting_url: v.meeting_url.into(),
+        meetings: model(
+            v.meetings
+                .into_iter()
+                .map(|m| MeetingRow {
+                    title: m.title.into(),
+                    extra: m.extra,
+                    label: m.label.into(),
+                    days: model(m.days.to_vec()),
+                    start: m.start.into(),
+                    end: m.end.into(),
+                    room: m.room.into(),
+                })
+                .collect(),
+        ),
+        can_add_meeting: v.can_add_meeting,
+        remind: i32::from(v.remind),
+        remind_choices: model(v.remind_choices.into_iter().map(i32::from).collect()),
+        archived: v.archived,
+        error: v.error.into(),
+    });
+}
+
+fn class_card(c: classes::Card) -> ClassCard {
+    ClassCard {
+        id: c.id.into(),
+        name: c.name.into(),
+        initials: c.initials.into(),
+        color: c.color as i32,
+        summary: c.summary.into(),
+        archived: c.archived,
+    }
 }
 
 /// The ids the Slint menu sends back; one place, so they can't drift.
@@ -407,6 +625,9 @@ fn refresh(w: &AppWindow, s: &State) {
         .into(),
     );
     w.set_today(to_slint(view, &s.profile));
+    let (active, archived) = classes::cards(&s.classes);
+    w.set_classes_active(model(active.into_iter().map(class_card).collect()));
+    w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {

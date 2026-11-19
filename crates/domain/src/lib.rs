@@ -11,13 +11,18 @@
 //! crate has a bug.
 
 pub mod attention;
+pub mod class_form;
 pub mod deadline;
 pub mod initials;
 pub mod meetings;
 pub mod model;
+pub mod online;
+pub mod recovery;
 pub mod term;
 pub mod today;
+pub mod typed;
 
 pub use model::{
-    Accent, ClassItem, ClassMeeting, DayIndex, Profile, SubjectColor, TaskItem, TaskKind, Theme,
+    Accent, ClassItem, ClassMeeting, DayIndex, Extra, Profile, SubjectColor, Subtask, TaskItem, TaskKind,
+    Theme,
 };

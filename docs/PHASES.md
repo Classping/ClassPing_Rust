@@ -34,7 +34,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   integer; sidebar New menu (New class / New task); keyboard shortcuts
   (⌘/Ctrl+N new task, ⌘/Ctrl+1–4 screens, Esc closes sheets). Web: `components/Sidebar.tsx`,
   `components/NewMenu.tsx`.
-- ☐ **1b. Class editor.** Add/edit a class: name, short code, colour (the 9
+- ☑ **1b. Class editor.** Add/edit a class: name, short code, colour (the 9
   subject colours), days, start/end, room, extra meetings, reminder lead,
   archived. Validation identical to `lib/class-meetings.ts` (`meetingError`).
   Web: `components/ClassForm.tsx`, `components/MeetingFields.tsx`.

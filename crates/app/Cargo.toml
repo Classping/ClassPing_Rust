@@ -20,6 +20,7 @@ classping-sync.workspace = true
 chrono.workspace = true
 directories.workspace = true
 slint.workspace = true
+uuid.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
