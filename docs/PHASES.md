@@ -38,7 +38,15 @@ Updated 2026-11-19. Where the next session starts:
    rest of `setTaskDone` in the web's `lib/store.tsx` (spawn the next task on
    completion, no duplicate spawn), its web tests, and the task editor's
    repeat fields. Rebase it on `main` once 2a is merged.
-3. Then 2b Grades and GPA, and on through phase 2 in order.
+3. **2b Grades** is in progress on `feat/2b-grades` (not pushed). Done:
+   `domain::gpa` (port of `lib/gpa.ts` with its tests), schema v4 grade
+   rows with recovery and backups, `domain::grade_view`, and the Grades
+   screen (GPA card, By class, past terms, class panel, goal chips, delete
+   with Undo). Still to do: the grade editor sheet (add/edit, quick edit of
+   score/max/weight/kind, `GradeFields.tsx`), "Grade" in the New menu and
+   an Add grade button, the scale setting (`GradeScaleEditor.tsx`), then
+   update the About text, which still says grades come later.
+4. Then on through phase 2 in order.
 
 ---
 
@@ -100,7 +108,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
     phone-style highlight bar in the reader, "New page" button, emoji menu,
     table row/column delete, or print/export.
-- ☐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
+- ◐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
   simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests, `app/(app)/grades`.
 - ☐ **2c. Recurrence.** Weekly/monthly repeat, spawn next on completion,
   `repeatUntil`, no duplicate spawn. Web: `lib/store.tsx` (`setTaskDone`), tests.
