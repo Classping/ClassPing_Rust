@@ -10,16 +10,23 @@ dark mode, Archivo font). The plan it follows is [docs/RustPrep.md](docs/RustPre
 
 ## Where it stands
 
-**Phase 1 started: the Today screen works, locally.**
+**Phase 1 done: the local core works, on this device only.**
 
 - Today, ported from the web: greeting, the week strip, the day's classes,
   Needs attention, Tonight, Next class with a live countdown, Coming up and
   Days to finals.
-- Ticking work off saves to an on-device SQLite database.
-- Light and true-black dark mode, and the Pink/Ocean accent switch, saved.
-- A "Try a sample week" button on first launch.
-- Notes, Tasks and Grades are placeholders. Sign-in, sync, reminders, imports
-  and installers come in later phases (see RustPrep).
+- Navigation with the + New menu and shortcuts: ⌘/Ctrl+N new task,
+  ⇧⌘/Ctrl+N new class, ⌘/Ctrl+1–4 screens, ⌘/Ctrl+, settings, Esc closes.
+- Add and edit classes (any number of meetings, colour, meeting link,
+  reminder, archive) and tasks (due shortcuts, time, estimate, notes,
+  checklist). Notes lists your classes for now.
+- Tasks: Overdue, Today, Next 7 days, Later and No deadline, with tabs and
+  filters. Ticking off offers Undo.
+- Deleting goes to Recently Deleted for 30 days, with Undo and Restore.
+- Settings: name, term dates, finals, attention window, look, and backups
+  in the web's format (export, and restore with a preview).
+- Everything saves to an on-device SQLite database. Notes, grades, sign-in,
+  sync and reminders come in later phases (see [docs/PHASES.md](docs/PHASES.md)).
 
 ## Run it
 
@@ -39,7 +46,8 @@ Developer switches:
 |---|---|
 | `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
-| `CLASSPING_SCREEN=4` | Open on another screen (0 Today, 1 Notes, 2 Tasks, 3 Grades, 4 About) |
+| `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
+| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task` |
 | `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
 
 ## Checks
