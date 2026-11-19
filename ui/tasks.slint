@@ -5,7 +5,7 @@
 
 import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Pressable, PillButton, PillKind, TickBox } from "components.slint";
+import { GlassCard, Pressable, PillButton, PillKind, TickBox } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -229,6 +229,167 @@ export component TaskEditor inherits Rectangle {
             PillButton {
                 text: root.data.editing ? "Save changes" : "Add";
                 clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// ── the Tasks screen (the web's app/(app)/tasks/page.tsx) ────────────────
+
+export struct TaskListRow {
+    id: string,
+    title: string,
+    meta: string,
+    due: string,
+    urgent: bool,
+    color: int,
+    done: bool,
+}
+
+export struct TaskGroupView {
+    label: string,
+    rows: [TaskListRow],
+}
+
+export struct TaskListData {
+    groups: [TaskGroupView],
+    tab: string,
+    subject: string,
+    subjects: [Choice],
+    kind: string,
+    kinds: [Choice],
+    include-archived: bool,
+    filter-count: int,
+    empty: string,
+}
+
+component TaskLine inherits Pressable {
+    in property <TaskListRow> item;
+    in property <bool> celebrating;
+    callback tick();
+    label: "Edit " + item.title + ", " + item.due;
+    min-height: 68px;
+    border-radius: 18px;
+    background: self.hovered ? Theme.glass-bg-strong : transparent;
+    opacity: celebrating ? 0.4 : 1.0;
+    animate opacity { duration: 300ms; }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 16px;
+        spacing: 8px;
+        TickBox {
+            label: (root.item.done ? "Mark not done: " : "Mark done: ") + root.item.title;
+            checked: root.item.done || root.celebrating;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.tick(); }
+        }
+        Rectangle {
+            width: 4px;
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2px;
+            background: Theme.subject-bar[root.item.color];
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            padding-left: 6px;
+            spacing: 2px;
+            Text {
+                text: root.item.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: root.item.done ? Theme.muted : Theme.ink;
+                overflow: elide;
+            }
+            Text { text: root.item.meta; font-size: 13.5px; color: Theme.muted; overflow: elide; }
+        }
+        Text {
+            text: root.item.due;
+            font-size: 14px;
+            font-weight: root.item.urgent ? 700 : 500;
+            color: root.item.urgent ? Theme.danger-ink : Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component TasksScreen inherits Rectangle {
+    in property <TaskListData> data;
+    in property <string> celebrating-id;
+    callback set-tab(string);
+    callback filter(string, string);
+    callback tick(string);
+    callback untick(string);
+    callback edit(string);
+    callback add();
+    callback open-trash();
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 16px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Tasks"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
+                PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+                PillButton { text: "Add task"; clicked => { root.add(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                accessible-role: tab-list;
+                Chip { text: "Open"; on: root.data.tab == "open"; clicked => { root.set-tab("open"); } }
+                Chip { text: "Completed"; on: root.data.tab == "done"; clicked => { root.set-tab("done"); } }
+                Chip { text: "All"; on: root.data.tab == "all"; clicked => { root.set-tab("all"); } }
+            }
+            ChoiceRow {
+                items: root.data.subjects;
+                selected: root.data.subject;
+                choose(id) => { root.filter("subject", id); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ChoiceRow {
+                    horizontal-stretch: 1;
+                    items: root.data.kinds;
+                    selected: root.data.kind;
+                    choose(id) => { root.filter("kind", id); }
+                }
+                Chip {
+                    text: root.data.include-archived ? "Hide archived classes" : "Show archived classes";
+                    on: !root.data.include-archived;
+                    clicked => { root.filter("archived", ""); }
+                }
+            }
+            if root.data.groups.length == 0: GlassCard {
+                VerticalLayout {
+                    padding: 24px;
+                    Text { text: root.data.empty; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+                }
+            }
+            for g in root.data.groups: VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: g.label;
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Theme.ink;
+                    accessible-role: AccessibleRole.text;
+                }
+                GlassCard {
+                    VerticalLayout {
+                        padding: 6px;
+                        for r in g.rows: TaskLine {
+                            item: r;
+                            celebrating: r.id == root.celebrating-id;
+                            clicked => { root.edit(r.id); }
+                            tick => {
+                                if r.done { root.untick(r.id); } else { root.tick(r.id); }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

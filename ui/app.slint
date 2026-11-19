@@ -9,11 +9,11 @@ import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint"
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
-import { TaskEditor, TaskEditorData, Choice, SubtaskRow } from "tasks.slint";
+import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -139,6 +139,7 @@ export component AppWindow inherits Window {
     in property <[ClassCard]> classes-archived;
     in property <TaskEditorData> task-editor;
     in property <[TrashRow]> trash-rows;
+    in property <TaskListData> task-list;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -182,6 +183,9 @@ export component AppWindow inherits Window {
     callback task-delete();
 
     // Recently Deleted and Undo (crates/app/src/trash.rs).
+    callback tasks-tab(string);
+    callback tasks-filter(string, string);
+    callback untick(string);
     callback trash-restore(string);
     callback trash-purge(string);
     callback trash-empty();
@@ -468,9 +472,16 @@ export component AppWindow inherits Window {
                     purge(k) => { root.trash-purge(k); }
                     empty => { root.trash-empty(); }
                 }
-                if root.screen == Screen.tasks: ComingSoon {
-                    title: "Tasks";
-                    body: "The full task list with filters, recurrence, subtasks and Recently Deleted comes in phase 2. Ticking work off already works on Today.";
+                if root.screen == Screen.tasks: TasksScreen {
+                    data: root.task-list;
+                    celebrating-id: root.celebrating-id;
+                    set-tab(t) => { root.tasks-tab(t); }
+                    filter(f, id) => { root.tasks-filter(f, id); }
+                    tick(id) => { root.tick(id); }
+                    untick(id) => { root.untick(id); }
+                    edit(id) => { root.edit-task(id); }
+                    add => { root.menu-choose("task:assignment"); }
+                    open-trash => { root.go(Screen.trash); }
                 }
                 if root.screen == Screen.about: AboutScreen { version: root.app-version; }
                 if root.screen == Screen.grades: ComingSoon {

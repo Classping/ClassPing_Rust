@@ -195,3 +195,193 @@ mod tests {
         assert_eq!(e.view(&[], today()).due, "");
     }
 }
+
+// ── the Tasks screen ─────────────────────────────────────────────────────
+
+use chrono::NaiveDateTime;
+use classping_domain::deadline::{Deadline, due_label, short_due};
+use classping_domain::task_view::{Tab, TaskFilters, task_list};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRow {
+    pub id: String,
+    pub title: String,
+    /// "Exam · Cell Biology · Fri, Nov 20 · 9:00 AM · ~45 min".
+    pub meta: String,
+    /// "Due tomorrow", "Overdue".
+    pub due: String,
+    pub urgent: bool,
+    pub color: usize,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListGroup {
+    pub label: String,
+    pub rows: Vec<ListRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListView {
+    pub groups: Vec<ListGroup>,
+    pub tab: String,
+    pub subject: String,
+    /// Classes that have tasks, plus "All classes" first.
+    pub subjects: Vec<Choice>,
+    pub kind: String,
+    pub kinds: Vec<Choice>,
+    pub include_archived: bool,
+    pub filter_count: usize,
+    /// What an empty list says, by tab.
+    pub empty: String,
+}
+
+fn plural(k: TaskKind) -> &'static str {
+    match k {
+        TaskKind::Assignment => "Assignments",
+        TaskKind::Quiz => "Quizzes",
+        TaskKind::Exam => "Exams",
+        TaskKind::Reminder => "Reminders",
+    }
+}
+
+pub fn tab_id(tab: Tab) -> &'static str {
+    match tab {
+        Tab::Open => "open",
+        Tab::Done => "done",
+        Tab::All => "all",
+    }
+}
+
+pub fn parse_tab(s: &str) -> Tab {
+    match s {
+        "done" => Tab::Done,
+        "all" => Tab::All,
+        _ => Tab::Open,
+    }
+}
+
+pub fn list_view(
+    tasks: &[TaskItem],
+    classes: &[ClassItem],
+    tab: Tab,
+    filters: &TaskFilters,
+    now: NaiveDateTime,
+) -> ListView {
+    let class_of = |id: &str| classes.iter().find(|c| c.id == id);
+    let archived = |id: &str| class_of(id).is_some_and(|c| c.archived);
+    let groups = task_list(tasks, tab, filters, archived, now)
+        .into_iter()
+        .map(|g| ListGroup {
+            label: g.label.into(),
+            rows: g
+                .tasks
+                .into_iter()
+                .map(|t| {
+                    let d = Deadline::of(t);
+                    let class = class_of(&t.class_id);
+                    let mut meta = vec![t.kind.label().to_string()];
+                    meta.push(class.map_or_else(|| "Inbox".to_string(), |c| c.name.clone()));
+                    if d.date.is_some() {
+                        meta.push(short_due(d));
+                    }
+                    meta.extend(t.estimate_minutes.and_then(format_estimate));
+                    if !t.subtasks.is_empty() {
+                        let done = t.subtasks.iter().filter(|s| s.done).count();
+                        meta.push(format!("{done}/{} steps", t.subtasks.len()));
+                    }
+                    let label = due_label(d, now);
+                    ListRow {
+                        id: t.id.clone(),
+                        title: t.title.clone(),
+                        meta: meta.join(" · "),
+                        due: if t.done { "Done".into() } else { label.text },
+                        urgent: !t.done && label.urgent,
+                        color: class.map_or(1, |c| c.color.index()),
+                        done: t.done,
+                    }
+                })
+                .collect(),
+        })
+        .collect();
+    let mut subjects: Vec<Choice> = vec![(String::new(), "All classes".into())];
+    subjects.extend(
+        classes
+            .iter()
+            .filter(|c| c.deleted_at.is_none() && tasks.iter().any(|t| t.is_live() && t.class_id == c.id))
+            .map(|c| (c.id.clone(), c.name.clone())),
+    );
+    let mut kinds: Vec<Choice> = vec![(String::new(), "All types".into())];
+    kinds.extend(
+        KINDS
+            .iter()
+            .map(|k| (k.as_str().to_string(), plural(*k).to_string())),
+    );
+    ListView {
+        groups,
+        tab: tab_id(tab).into(),
+        subject: filters.subject.clone().unwrap_or_default(),
+        subjects,
+        kind: filters.kind.map(|k| k.as_str().to_string()).unwrap_or_default(),
+        kinds,
+        include_archived: filters.include_archived,
+        filter_count: filters.active_count(),
+        empty: match (tab, filters.active_count()) {
+            (_, n) if n > 0 => "Nothing matches these filters.".into(),
+            (Tab::Open, _) => "All clear. Press ⌘N (Ctrl+N on Windows) to add a task.".into(),
+            (Tab::Done, _) => "Nothing ticked off yet.".into(),
+            (Tab::All, _) => "No tasks yet.".into(),
+        },
+    }
+}
+
+/// A filter chip tap: "subject", "kind" (empty id clears) or "archived".
+pub fn set_filter(f: &mut TaskFilters, field: &str, id: &str) {
+    match field {
+        "subject" => f.subject = (!id.is_empty()).then(|| id.to_string()),
+        "kind" => f.kind = (!id.is_empty()).then(|| TaskKind::parse(id)),
+        "archived" => f.include_archived = !f.include_archived,
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    fn now() -> NaiveDateTime {
+        NaiveDateTime::parse_from_str("2026-11-19 10:00", "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    #[test]
+    fn rows_name_their_class_or_the_inbox() {
+        let bio = ClassItem::new("bio", "Biology");
+        let mut exam = TaskItem::new("t1", "Midterm");
+        exam.class_id = "bio".into();
+        exam.kind = TaskKind::Exam;
+        exam.due = NaiveDate::from_ymd_opt(2026, 11, 20);
+        exam.estimate_minutes = Some(90);
+        let inbox = TaskItem::new("t2", "Buy pens");
+        let v = list_view(&[exam, inbox], &[bio], Tab::Open, &TaskFilters::default(), now());
+        assert_eq!(v.groups[0].label, "Next 7 days");
+        assert_eq!(v.groups[0].rows[0].meta, "Exam · Biology · Fri, Nov 20 · ~1 h 30");
+        assert_eq!(v.groups[0].rows[0].due, "Due tomorrow");
+        assert_eq!(v.groups[1].label, "No deadline");
+        assert_eq!(v.groups[1].rows[0].meta, "Assignment · Inbox");
+        assert_eq!(v.subjects.len(), 2);
+    }
+
+    #[test]
+    fn filter_chips_set_and_clear() {
+        let mut f = TaskFilters::default();
+        set_filter(&mut f, "subject", "bio");
+        set_filter(&mut f, "kind", "exam");
+        set_filter(&mut f, "archived", "");
+        assert_eq!(f.active_count(), 3);
+        set_filter(&mut f, "subject", "");
+        set_filter(&mut f, "kind", "");
+        assert_eq!(f.active_count(), 1);
+        let v = list_view(&[], &[], Tab::Open, &f, now());
+        assert_eq!(v.empty, "Nothing matches these filters.");
+    }
+}

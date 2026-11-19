@@ -44,7 +44,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 - ☑ **1d. Soft delete and Recently Deleted.** Delete moves to Recently Deleted
   (`deleted_at`), restore, purge after 30 days. Web: `lib/recovery.ts` + tests.
   Migration 0002 if columns are needed.
-- ☐ **1e. Tasks screen.** Open / Done / Reminders tabs, buckets Overdue /
+- ☑ **1e. Tasks screen.** Open / Done / Reminders tabs, buckets Overdue /
   Today / Upcoming / No deadline, filter by class, tick with Undo. Web:
   `app/(app)/tasks/page.tsx`, `components/TaskFilterBar.tsx`.
 - ☐ **1f. Backup import/export (format v4).** Read and write the web's backup

@@ -20,6 +20,7 @@ pub mod model;
 pub mod online;
 pub mod recovery;
 pub mod task_form;
+pub mod task_view;
 pub mod term;
 pub mod today;
 pub mod typed;

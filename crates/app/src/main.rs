@@ -48,6 +48,9 @@ struct State {
     task_editor: tasks::Editor,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
+    /// The Tasks screen's tab and filters, kept while the app is open.
+    task_tab: classping_domain::task_view::Tab,
+    task_filters: classping_domain::task_view::TaskFilters,
 }
 
 impl State {
@@ -102,6 +105,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
         undo: None,
+        task_tab: Default::default(),
+        task_filters: Default::default(),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -193,6 +198,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_class_editor(window, state);
     wire_task_editor(window, state);
     wire_recovery(window, state);
+    wire_task_list(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -803,6 +809,77 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
     });
 }
 
+/// The Tasks screen: tab, filters and un-ticking completed work.
+fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_tasks_tab(move |t| {
+            let mut s = st.borrow_mut();
+            s.task_tab = tasks::parse_tab(&t);
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_tasks_filter(move |f, id| {
+            let mut s = st.borrow_mut();
+            tasks::set_filter(&mut s.task_filters, &f, &id);
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_untick(move |id| {
+            let mut s = st.borrow_mut();
+            report(s.db.set_task_done(&id, false, now_ms()).map(|_| ()));
+            report(s.reload());
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        });
+    }
+}
+
+fn show_task_list(w: &AppWindow, s: &State) {
+    let v = tasks::list_view(&s.tasks, &s.classes, s.task_tab, &s.task_filters, now());
+    w.set_task_list(TaskListData {
+        groups: model(
+            v.groups
+                .into_iter()
+                .map(|g| TaskGroupView {
+                    label: g.label.into(),
+                    rows: model(
+                        g.rows
+                            .into_iter()
+                            .map(|r| TaskListRow {
+                                id: r.id.into(),
+                                title: r.title.into(),
+                                meta: r.meta.into(),
+                                due: r.due.into(),
+                                urgent: r.urgent,
+                                color: r.color as i32,
+                                done: r.done,
+                            })
+                            .collect(),
+                    ),
+                })
+                .collect(),
+        ),
+        tab: v.tab.into(),
+        subject: v.subject.into(),
+        subjects: choices(v.subjects),
+        kind: v.kind.into(),
+        kinds: choices(v.kinds),
+        include_archived: v.include_archived,
+        filter_count: v.filter_count as i32,
+        empty: v.empty.into(),
+    });
+}
+
 /// Undo, Restore, Delete now and Delete all now.
 fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let act = |f: fn(&mut State, &str)| {
@@ -913,6 +990,7 @@ fn refresh(w: &AppWindow, s: &State) {
             })
             .collect(),
     ));
+    show_task_list(w, s);
     w.set_undo_message(
         s.undo
             .as_ref()
