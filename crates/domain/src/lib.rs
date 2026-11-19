@@ -25,6 +25,7 @@ pub mod notes;
 pub mod online;
 pub mod profile_form;
 pub mod recovery;
+pub mod recurrence;
 pub mod task_form;
 pub mod task_view;
 pub mod term;
