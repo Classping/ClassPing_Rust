@@ -27,6 +27,14 @@ export struct SettingsData {
     scale: string,
     // The line under a built-in scale.
     scale-note: string,
+    signed-in: bool,
+    account-title: string,
+    account-detail: string,
+    auth-action: string,
+    auth-waiting: bool,
+    auth-busy: bool,
+    auth-return-url: string,
+    auth-error: string,
 }
 
 // One band of a custom grading scale, as typed.
@@ -200,12 +208,66 @@ export component SettingsScreen inherits Rectangle {
     callback export();
     callback import();
     callback open-trash();
+    callback sign-in();
+    callback auth-return(string);
+    callback finish-sign-in();
+    callback sign-out();
     ScrollView {
         VerticalLayout {
             padding: 48px;
             spacing: 18px;
             alignment: start;
             Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            Card {
+                title: "Account";
+                hint: root.data.account-detail;
+                Text {
+                    text: root.data.account-title;
+                    font-size: 17px;
+                    font-weight: 650;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+                if !root.data.signed-in: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton {
+                        text: root.data.auth-action;
+                        enabled: !root.data.auth-busy;
+                        clicked => { root.sign-in(); }
+                    }
+                }
+                if root.data.auth-waiting && !root.data.signed-in: VerticalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "Temporary development return: after the browser finishes, paste the classping-native:// link here. Automatic deep links arrive with installer work in phase 4c.";
+                        font-size: 13.5px;
+                        color: Theme.muted-2;
+                        wrap: word-wrap;
+                    }
+                    Field {
+                        label: "Return URL";
+                        placeholder: "classping-native://auth?ticket=…&state=…";
+                        text: root.data.auth-return-url;
+                        edited(t) => { root.auth-return(t); }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            text: root.data.auth-busy ? "Signing in…" : "Finish sign-in";
+                            enabled: !root.data.auth-busy && root.data.auth-return-url != "";
+                            clicked => { root.finish-sign-in(); }
+                        }
+                    }
+                }
+                if root.data.signed-in: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton { text: "Sign out"; kind: PillKind.soft; clicked => { root.sign-out(); } }
+                }
+                FormError { message: root.data.auth-error; }
+            }
             Card {
                 title: "You and the term";
                 hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";

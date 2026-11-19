@@ -249,6 +249,10 @@ export component AppWindow inherits Window {
     callback settings-accent(bool);
     callback export-backup();
     callback import-backup();
+    callback account-sign-in();
+    callback account-auth-return(string);
+    callback account-finish-sign-in();
+    callback account-sign-out();
     callback restore-mode(bool);
     callback restore-confirm();
     callback trash-restore(string);
@@ -603,6 +607,10 @@ export component AppWindow inherits Window {
                     export => { root.export-backup(); }
                     import => { root.import-backup(); }
                     open-trash => { root.go(Screen.trash); }
+                    sign-in => { root.account-sign-in(); }
+                    auth-return(url) => { root.account-auth-return(url); }
+                    finish-sign-in => { root.account-finish-sign-in(); }
+                    sign-out => { root.account-sign-out(); }
                 }
             }
         }
