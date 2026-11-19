@@ -33,7 +33,7 @@ use classping_domain::notes::{
     MAX_NOTES, Note, PREVIEW_CHARS, day_label, fits_budget, js_len, matches_search, note_preview, note_title,
 };
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
-use classping_domain::{Accent, ClassItem, Profile, TaskItem, Theme as ThemeMode};
+use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_integrations::{LinkOpener, SystemLinkOpener};
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
@@ -47,6 +47,8 @@ struct State {
     classes: Vec<ClassItem>,
     tasks: Vec<TaskItem>,
     notes: Vec<Note>,
+    /// Every grade, deleted ones too (Recently Deleted lists them).
+    grades: Vec<GradeItem>,
     note_query: String,
     note_filter: String,
     note_draft: Option<Note>,
@@ -76,6 +78,7 @@ impl State {
         self.classes = self.db.classes()?;
         self.tasks = self.db.tasks()?;
         self.notes = self.db.notes_all()?;
+        self.grades = self.db.grades_all()?;
         self.profile = self.db.profile()?;
         Ok(())
     }
@@ -117,6 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         classes: Vec::new(),
         tasks: Vec::new(),
         notes: Vec::new(),
+        grades: Vec::new(),
         note_query: String::new(),
         note_filter: "*".into(),
         note_draft: None,
@@ -1480,6 +1484,7 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 UndoAction::Delete(EntityKind::Class) => s.db.restore_class(&u.id, now),
                 UndoAction::Delete(EntityKind::Task) => s.db.restore_task(&u.id, now),
                 UndoAction::Delete(EntityKind::Note) => s.db.restore_note(&u.id, now),
+                UndoAction::Delete(EntityKind::Grade) => s.db.restore_grade(&u.id, now),
                 UndoAction::Complete => s.db.set_task_done(&u.id, false, now).map(|_| ()),
             };
             report(r);
@@ -1496,6 +1501,7 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
             Some((EntityKind::Class, id)) => report(s.db.restore_class(id, now)),
             Some((EntityKind::Task, id)) => report(s.db.restore_task(id, now)),
             Some((EntityKind::Note, id)) => report(s.db.restore_note(id, now)),
+            Some((EntityKind::Grade, id)) => report(s.db.restore_grade(id, now)),
             None => {}
         }
     }));
@@ -1503,17 +1509,19 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
         Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
         Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
         Some((EntityKind::Note, id)) => report(s.db.purge_note(id)),
+        Some((EntityKind::Grade, id)) => report(s.db.purge_grade(id)),
         None => {}
     }));
     {
         let empty = act(|s, _| {
             // Purging a class takes the tasks that went with it.
-            let rows = trash::rows(&s.classes, &s.tasks, now_ms());
+            let rows = trash::rows(&s.classes, &s.tasks, &s.grades, now_ms());
             for r in rows.iter().filter(|r| r.can_restore) {
                 match trash::parse_key(&r.key) {
                     Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
                     Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
                     Some((EntityKind::Note, id)) => report(s.db.purge_note(id)),
+                    Some((EntityKind::Grade, id)) => report(s.db.purge_grade(id)),
                     None => {}
                 }
             }
@@ -1566,7 +1574,7 @@ fn refresh(w: &AppWindow, s: &State) {
     w.set_classes_active(model(active.into_iter().map(class_card).collect()));
     w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
     show_notes(w, s);
-    let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, now_ms())
+    let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, &s.grades, now_ms())
         .into_iter()
         .map(|r| TrashRow {
             key: r.key.into(),

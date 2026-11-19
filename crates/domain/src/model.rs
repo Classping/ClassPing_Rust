@@ -284,22 +284,42 @@ impl GradeKind {
 /// Numbers are `f64` because the web's are JavaScript numbers: a score of
 /// 17.5 or a weight of 12.5 is ordinary. `date` stays the web's text, as a
 /// note's does, so a backup round trip can't reshape it.
+///
+/// Serialises in the web's camelCase shape, with whole numbers written as
+/// integers (`90`, not `90.0`) so a backup round trip stays identical. Read
+/// stored or imported grades with `gpa::normalize_grades`, which is forgiving.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GradeItem {
     pub id: String,
     /// `""` when the class is unknown (the web's `class_id ?? ""`).
     pub class_id: String,
     pub title: String,
     /// Points earned. Above `max` is extra credit, not an error.
+    #[serde(serialize_with = "js_number")]
     pub score: f64,
     /// Points possible. 0 makes the grade unusable for averages.
+    #[serde(serialize_with = "js_number")]
     pub max: f64,
     /// Share of the class, in percent. 0 makes it unusable for averages.
+    #[serde(serialize_with = "js_number")]
     pub weight: f64,
     /// ISO date of the graded event.
     pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<GradeKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<i64>,
+}
+
+/// A number as JSON.stringify writes it: whole values without a fraction.
+fn js_number<S: serde::Serializer>(n: &f64, s: S) -> Result<S::Ok, S::Error> {
+    // Exactly representable integers only (|n| < 2^53), as JavaScript prints them.
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        s.serialize_i64(*n as i64)
+    } else {
+        s.serialize_f64(*n)
+    }
 }
 
 impl GradeItem {

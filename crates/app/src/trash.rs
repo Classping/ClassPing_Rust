@@ -4,7 +4,7 @@
 //! `classping_domain::recovery`; this only phrases each row.
 
 use classping_domain::recovery::{EntityKind, TrashEntry, build_trash, days_until_purge};
-use classping_domain::{ClassItem, TaskItem};
+use classping_domain::{ClassItem, GradeItem, TaskItem};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -22,6 +22,7 @@ pub fn key(kind: EntityKind, id: &str) -> String {
         EntityKind::Class => format!("class:{id}"),
         EntityKind::Task => format!("task:{id}"),
         EntityKind::Note => format!("note:{id}"),
+        EntityKind::Grade => format!("grade:{id}"),
     }
 }
 
@@ -31,6 +32,7 @@ pub fn parse_key(key: &str) -> Option<(EntityKind, &str)> {
         ("class", id) => Some((EntityKind::Class, id)),
         ("task", id) => Some((EntityKind::Task, id)),
         ("note", id) => Some((EntityKind::Note, id)),
+        ("grade", id) => Some((EntityKind::Grade, id)),
         _ => None,
     }
 }
@@ -43,14 +45,15 @@ fn days_left(days: i64) -> String {
     }
 }
 
-pub fn rows(classes: &[ClassItem], tasks: &[TaskItem], now_ms: i64) -> Vec<Row> {
-    build_trash(classes, tasks)
+pub fn rows(classes: &[ClassItem], tasks: &[TaskItem], grades: &[GradeItem], now_ms: i64) -> Vec<Row> {
+    build_trash(classes, tasks, grades)
         .into_iter()
         .map(|e: TrashEntry| {
             let kind = match e.kind {
                 EntityKind::Class => "Class",
                 EntityKind::Task => "Task",
                 EntityKind::Note => "Note",
+                EntityKind::Grade => "Grade",
             };
             let mut bits = vec![kind.to_string()];
             bits.extend(e.detail.clone());
@@ -84,7 +87,7 @@ mod tests {
         child.deleted_at = Some(10 * DAY);
         let mut alone = TaskItem::new("t2", "Essay");
         alone.deleted_at = Some(11 * DAY);
-        let rows = rows(&[bio], &[child, alone], 12 * DAY);
+        let rows = rows(&[bio], &[child, alone], &[], 12 * DAY);
         assert_eq!(rows[0].key, "task:t2");
         assert_eq!(rows[0].detail, "Task · 29 days left");
         assert_eq!(rows[1].detail, "Class · 28 days left");
@@ -98,7 +101,11 @@ mod tests {
             parse_key(&key(EntityKind::Task, "a:b")),
             Some((EntityKind::Task, "a:b"))
         );
-        assert_eq!(parse_key("grade:1"), None);
+        assert_eq!(
+            parse_key(&key(EntityKind::Grade, "g1")),
+            Some((EntityKind::Grade, "g1"))
+        );
+        assert_eq!(parse_key("plan:1"), None);
         assert_eq!(days_left(1), "1 day left");
         assert_eq!(days_left(0), "deleted for good today");
     }
