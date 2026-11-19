@@ -1,0 +1,235 @@
+// Tasks: the Add/Edit task sheet (the web's tasks/new and tasks/[id]).
+//
+// Layout only. Rust holds the draft (crates/domain/src/task_form.rs decides
+// what's valid); this file shows it and reports every change.
+
+import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind, TickBox } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, Field, FormError } from "forms.slint";
+
+// Anything picked from a row of chips: a class, a kind, an estimate.
+export struct Choice {
+    id: string,
+    label: string,
+}
+
+export struct SubtaskRow {
+    title: string,
+    done: bool,
+}
+
+export struct TaskEditorData {
+    heading: string,
+    editing: bool,
+    kind: string,
+    kinds: [Choice],
+    title: string,
+    title-label: string,
+    title-hint: string,
+    class-id: string,
+    classes: [Choice],
+    presets: [string],
+    preset: int,
+    due: string,
+    due-time: string,
+    // Hidden for reminders: a nudge has no effort.
+    show-estimate: bool,
+    estimates: [Choice],
+    estimate: string,
+    notes: string,
+    subtasks: [SubtaskRow],
+    subtask-count: string,
+    error: string,
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    Text { text: root.title; font-size: 15px; font-weight: 700; color: Theme.ink; }
+    @children
+}
+
+// Chips that wrap onto more lines when there are many (classes).
+component ChoiceRow inherits Flickable {
+    in property <[Choice]> items;
+    in property <string> selected;
+    callback choose(string);
+    height: 40px;
+    content-width: row.preferred-width;
+    row := HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for c in root.items: Chip {
+            text: c.label;
+            on: c.id == root.selected;
+            clicked => { root.choose(c.id); }
+        }
+    }
+}
+
+export component TaskEditor inherits Rectangle {
+    in property <TaskEditorData> data;
+    callback dismiss();
+    callback field(string, string);
+    callback pick(string, string);
+    callback preset(int);
+    callback add-subtask(string);
+    callback toggle-subtask(int);
+    callback remove-subtask(int);
+    callback save();
+    callback delete();
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.data.heading;
+        sheet-width: 700px;
+        dismiss => { root.dismiss(); }
+
+        ScrollView {
+            preferred-height: min(form.preferred-height, root.height - 220px);
+            min-height: 200px;
+            form := VerticalLayout {
+                padding-right: 14px;
+                spacing: 18px;
+                ChoiceRow {
+                    items: root.data.kinds;
+                    selected: root.data.kind;
+                    choose(id) => { root.pick("kind", id); }
+                }
+                Field {
+                    label: root.data.title-label;
+                    placeholder: root.data.title-hint;
+                    text: root.data.title;
+                    edited(t) => { root.field("title", t); }
+                }
+                Section {
+                    title: "Class";
+                    ChoiceRow {
+                        items: root.data.classes;
+                        selected: root.data.class-id;
+                        choose(id) => { root.pick("class", id); }
+                    }
+                }
+                Section {
+                    title: "Due";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for p[i] in root.data.presets: Chip {
+                            text: p;
+                            on: i == root.data.preset;
+                            clicked => {
+                                root.preset(i);
+                                // Rust has updated the draft by now; show it.
+                                due-field.text = root.data.due;
+                                time-field.text = root.data.due-time;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                            due-field := LineEdit {
+                                text: root.data.due;
+                                placeholder-text: "2026-11-20, today or tomorrow";
+                                accessible-label: "Due date";
+                                font-size: 15px;
+                                edited(t) => { root.field("due", t); }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 6px;
+                            Text { text: "Time (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                            time-field := LineEdit {
+                                text: root.data.due-time;
+                                placeholder-text: "All day, or 23:30";
+                                accessible-label: "Due time";
+                                font-size: 15px;
+                                edited(t) => { root.field("due-time", t); }
+                            }
+                        }
+                    }
+                }
+                if root.data.show-estimate: Section {
+                    title: "About how long?";
+                    ChoiceRow {
+                        items: root.data.estimates;
+                        selected: root.data.estimate;
+                        choose(id) => { root.pick("estimate", id); }
+                    }
+                }
+                Section {
+                    title: "Notes";
+                    TextEdit {
+                        text: root.data.notes;
+                        min-height: 90px;
+                        font-size: 15px;
+                        wrap: word-wrap;
+                        accessible-label: "Notes";
+                        edited(t) => { root.field("notes", t); }
+                    }
+                }
+                Section {
+                    title: "Checklist" + root.data.subtask-count;
+                    for s[i] in root.data.subtasks: HorizontalLayout {
+                        spacing: 6px;
+                        TickBox {
+                            label: (s.done ? "Untick " : "Tick ") + s.title;
+                            checked: s.done;
+                            clicked => { root.toggle-subtask(i); }
+                        }
+                        Text {
+                            text: s.title;
+                            font-size: 15px;
+                            color: s.done ? Theme.muted : Theme.ink;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Pressable {
+                            label: "Remove " + s.title;
+                            width: 72px;
+                            border-radius: 14px;
+                            background: self.hovered ? Theme.brand-soft : transparent;
+                            clicked => { root.remove-subtask(i); }
+                            Text { text: "Remove"; font-size: 13.5px; font-weight: 600; color: Theme.brand-ink; }
+                        }
+                    }
+                    step := LineEdit {
+                        placeholder-text: "Add a step, then press Enter";
+                        accessible-label: "New checklist item";
+                        font-size: 15px;
+                        accepted(t) => {
+                            root.add-subtask(t);
+                            self.text = "";
+                        }
+                    }
+                }
+            }
+        }
+        FormError { message: root.data.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            if root.data.editing: PillButton {
+                text: "Delete";
+                kind: PillKind.soft;
+                clicked => { root.delete(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PillButton {
+                text: "Cancel";
+                kind: PillKind.soft;
+                clicked => { root.dismiss(); }
+            }
+            PillButton {
+                text: root.data.editing ? "Save changes" : "Add";
+                clicked => { root.save(); }
+            }
+        }
+    }
+}

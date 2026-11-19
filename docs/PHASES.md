@@ -38,7 +38,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   subject colours), days, start/end, room, extra meetings, reminder lead,
   archived. Validation identical to `lib/class-meetings.ts` (`meetingError`).
   Web: `components/ClassForm.tsx`, `components/MeetingFields.tsx`.
-- ☐ **1c. Task editor.** Add/edit a task: title, class or Inbox, kind, due
+- ☑ **1c. Task editor.** Add/edit a task: title, class or Inbox, kind, due
   date + optional time, estimate, notes, subtasks. Web: `app/(app)/tasks/new`,
   `lib/deadline.ts` (`makeDeadline`), `lib/estimate.ts`.
 - ☐ **1d. Soft delete and Recently Deleted.** Delete moves to Recently Deleted

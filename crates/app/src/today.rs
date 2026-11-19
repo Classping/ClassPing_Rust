@@ -8,6 +8,7 @@
 use chrono::{Days, NaiveDate, NaiveDateTime, Timelike};
 use classping_domain::attention::{normalize_attention_days, split_attention};
 use classping_domain::deadline::{Deadline, days_until, due_label, format_minutes, short_due};
+use classping_domain::estimate::format_estimate;
 use classping_domain::initials::class_initials;
 use classping_domain::meetings::{self, Meeting};
 use classping_domain::term::is_within_term;
@@ -241,8 +242,8 @@ pub fn build(
                     }
                 })
                 .unwrap_or_else(|| t.kind.label().into());
-            let meta = match t.estimate_minutes {
-                Some(m) => format!("{tag} · {}", format_estimate(m)),
+            let meta = match t.estimate_minutes.and_then(format_estimate) {
+                Some(e) => format!("{tag} · {e}"),
                 None => tag,
             };
             TaskRow {
@@ -374,15 +375,6 @@ fn class_row(m: &Meeting<'_>, now_min: Option<u16>, past_day: bool) -> ClassRow 
         color: c.color.index(),
         state,
         bell: format_minutes(u32::from(m.start)),
-    }
-}
-
-/// "~45 min", "~1 h", "~1 h 05" (`formatEstimate` in the web's `lib/estimate.ts`).
-fn format_estimate(mins: u16) -> String {
-    match (mins / 60, mins % 60) {
-        (0, m) => format!("~{m} min"),
-        (h, 0) => format!("~{h} h"),
-        (h, m) => format!("~{h} h {m:02}"),
     }
 }
 
@@ -575,13 +567,5 @@ mod tests {
         assert_eq!(v.finals.title, "days to finals");
         assert_eq!(v.finals.subtitle, "Begin Thursday, Dec 10");
         assert!(v.finals.progress.unwrap() > 0.7);
-    }
-
-    #[test]
-    fn estimates_read_like_the_web() {
-        assert_eq!(format_estimate(45), "~45 min");
-        assert_eq!(format_estimate(60), "~1 h");
-        assert_eq!(format_estimate(95), "~1 h 35");
-        assert_eq!(format_estimate(65), "~1 h 05");
     }
 }

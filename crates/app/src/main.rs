@@ -14,6 +14,7 @@ mod classes;
 mod nav;
 mod sample;
 mod snapshot;
+mod tasks;
 mod today;
 
 use std::cell::RefCell;
@@ -42,6 +43,7 @@ struct State {
     /// Whether the New menu's "More" has been opened.
     menu_more: bool,
     class_editor: classes::Editor,
+    task_editor: tasks::Editor,
 }
 
 impl State {
@@ -94,6 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sheet: nav::Sheet::None,
         menu_more: false,
         class_editor: classes::Editor::new_class(),
+        task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
     };
     state.reload()?;
     // `--sample` fills an empty planner with the sample week, for demos and
@@ -181,6 +184,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
+    wire_task_editor(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -314,6 +318,10 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
+    }
+    if let nav::Command::NewTask(kind) = cmd {
+        s.task_editor = tasks::Editor::new_task(kind, now().date());
+        show_task_editor(w, s);
     }
     let (screen, sheet) = nav::apply(s.screen, cmd);
     if sheet == nav::Sheet::NewMenu && s.sheet != nav::Sheet::NewMenu {
@@ -495,6 +503,158 @@ fn show_class_editor(w: &AppWindow, s: &State) {
         remind: i32::from(v.remind),
         remind_choices: model(v.remind_choices.into_iter().map(i32::from).collect()),
         archived: v.archived,
+        error: v.error.into(),
+    });
+}
+
+/// The task sheet, wired the same way as the class sheet.
+fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    // Run `f` on the editor, then redraw the sheet when `redraw` is set.
+    let with = |redraw: bool| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |f: &dyn Fn(&mut tasks::Editor)| {
+            let mut s = st.borrow_mut();
+            f(&mut s.task_editor);
+            if redraw && let Some(w) = weak.upgrade() {
+                show_task_editor(&w, &s);
+            }
+        }
+    };
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_edit_task(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(t) = s.tasks.iter().find(|t| t.id == id.as_str()).cloned() else {
+                return;
+            };
+            s.task_editor = tasks::Editor::edit(&t);
+            show_task_editor(&w, &s);
+            s.sheet = nav::Sheet::TaskEditor;
+            show_place(&w, &s);
+        });
+    }
+    {
+        let quiet = with(false);
+        window.on_task_field(move |f, t| quiet(&|e| e.set_text(&f, &t)));
+    }
+    {
+        let redraw = with(true);
+        window.on_task_pick(move |f, id| redraw(&|e| e.pick(&f, &id)));
+    }
+    {
+        let redraw = with(true);
+        window.on_task_preset(move |i| redraw(&|e| e.draft.choose_preset(i as usize, now().date())));
+    }
+    {
+        let redraw = with(true);
+        window.on_task_add_subtask(move |t| {
+            redraw(&|e| {
+                e.draft.add_subtask(new_id(), &t);
+            })
+        });
+    }
+    {
+        let redraw = with(true);
+        window.on_task_toggle_subtask(move |i| redraw(&|e| e.draft.toggle_subtask(i as usize)));
+    }
+    {
+        let redraw = with(true);
+        window.on_task_remove_subtask(move |i| redraw(&|e| e.draft.remove_subtask(i as usize)));
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_task_save(move || {
+            let Some(w) = weak.upgrade() else { return };
+            save_task(&w, &mut st.borrow_mut());
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_task_delete(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(id) = s.task_editor.editing.clone() else {
+                return;
+            };
+            report(s.db.delete_task(&id, now_ms()));
+            report(s.reload());
+            s.sheet = nav::Sheet::None;
+            show_place(&w, &s);
+            refresh(&w, &s);
+        });
+    }
+}
+
+fn save_task(w: &AppWindow, s: &mut State) {
+    let today = now().date();
+    let existing = s
+        .task_editor
+        .editing
+        .as_ref()
+        .and_then(|id| s.tasks.iter().find(|t| &t.id == id));
+    match classping_domain::task_form::build(&s.task_editor.draft, existing, &new_id(), today) {
+        Err(problem) => {
+            s.task_editor.error = problem;
+            show_task_editor(w, s);
+        }
+        Ok(task) => match s.db.upsert_task(&task, now_ms()) {
+            Err(e) => {
+                s.task_editor.error = format!("Could not save this task: {e}");
+                show_task_editor(w, s);
+            }
+            Ok(()) => {
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(w, s);
+                refresh(w, s);
+            }
+        },
+    }
+}
+
+fn choices(items: Vec<tasks::Choice>) -> ModelRc<Choice> {
+    model(
+        items
+            .into_iter()
+            .map(|(id, label)| Choice {
+                id: id.into(),
+                label: label.into(),
+            })
+            .collect(),
+    )
+}
+
+fn show_task_editor(w: &AppWindow, s: &State) {
+    let v = s.task_editor.view(&s.classes, now().date());
+    w.set_task_editor(TaskEditorData {
+        heading: v.heading.into(),
+        editing: v.editing,
+        kind: v.kind.into(),
+        kinds: choices(v.kinds),
+        title: v.title.into(),
+        title_label: v.title_label.into(),
+        title_hint: v.title_hint.into(),
+        class_id: v.class_id.into(),
+        classes: choices(v.classes),
+        presets: model(v.presets.into_iter().map(SharedString::from).collect()),
+        preset: v.preset.map_or(-1, |i| i as i32),
+        due: v.due.into(),
+        due_time: v.due_time.into(),
+        show_estimate: v.show_estimate,
+        estimates: choices(v.estimates),
+        estimate: v.estimate.into(),
+        notes: v.notes.into(),
+        subtasks: model(
+            v.subtasks
+                .into_iter()
+                .map(|(title, done)| SubtaskRow {
+                    title: title.into(),
+                    done,
+                })
+                .collect(),
+        ),
+        subtask_count: v.subtask_count.into(),
         error: v.error.into(),
     });
 }

@@ -9,9 +9,10 @@ import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint"
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
+import { TaskEditor, TaskEditorData, Choice, SubtaskRow } from "tasks.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -135,6 +136,7 @@ export component AppWindow inherits Window {
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
     in property <[ClassCard]> classes-archived;
+    in property <TaskEditorData> task-editor;
 
     callback select-day(int);
     callback step-week(int);
@@ -163,6 +165,17 @@ export component AppWindow inherits Window {
     callback class-remind(int);
     callback class-save();
     callback class-delete();
+
+    // The task editor (crates/app/src/tasks.rs).
+    callback edit-task(string);
+    callback task-field(string, string);
+    callback task-pick(string, string);
+    callback task-preset(int);
+    callback task-add-subtask(string);
+    callback task-toggle-subtask(int);
+    callback task-remove-subtask(int);
+    callback task-save();
+    callback task-delete();
 
     forward-focus: keys;
 
@@ -477,12 +490,19 @@ export component AppWindow inherits Window {
             save => { root.class-save(); }
             delete => { root.class-delete(); }
         }
-        if root.sheet == Sheet.task-editor: SheetFrame {
+        if root.sheet == Sheet.task-editor: TaskEditor {
             width: root.width;
             height: root.height;
-            title: "New task";
+            data: root.task-editor;
             dismiss => { root.close-sheet(); }
-            Text { text: "The task editor is on its way."; color: Theme.muted; font-size: 15px; }
+            field(f, t) => { root.task-field(f, t); }
+            pick(f, id) => { root.task-pick(f, id); }
+            preset(i) => { root.task-preset(i); }
+            add-subtask(t) => { root.task-add-subtask(t); }
+            toggle-subtask(i) => { root.task-toggle-subtask(i); }
+            remove-subtask(i) => { root.task-remove-subtask(i); }
+            save => { root.task-save(); }
+            delete => { root.task-delete(); }
         }
     }
 }
