@@ -3,9 +3,9 @@
 //
 // Layout only. Rust validates and saves (domain profile_form.rs, backup.rs).
 
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, PillButton, PillKind } from "components.slint";
+import { GlassCard, PillButton, PillKind, Pressable } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -23,6 +23,143 @@ export struct SettingsData {
     error: string,
     // "Saved." or "Backup saved to …": the quiet good news.
     status: string,
+    // "standard", "simple" or "custom".
+    scale: string,
+    // The line under a built-in scale.
+    scale-note: string,
+}
+
+// One band of a custom grading scale, as typed.
+export struct BandRow {
+    letter: string,
+    min: string,
+    points: string,
+}
+
+// What the custom scale adds up to, redrawn on every keystroke (the rows
+// themselves aren't, so a field keeps its caret).
+export struct ScaleCheck {
+    issues: [string],
+    // "95% = A", or empty while no band is usable.
+    preview: [string],
+    can-add: bool,
+    points-note: string,
+}
+
+// The custom scale editor (the web's components/GradeScaleEditor.tsx).
+component ScaleEditorView inherits VerticalLayout {
+    in property <[BandRow]> rows;
+    in property <ScaleCheck> check;
+    callback band(int, string, string);
+    callback add();
+    callback remove(int);
+    callback start-from(string);
+    spacing: 10px;
+    Text {
+        text: "A grade is earned at its minimum percentage or above. Anything below every band is an F unless you add one starting at 0.";
+        font-size: 13.5px;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: "GRADE"; width: 90px; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+        Text { text: "FROM %"; horizontal-stretch: 1; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+        Text { text: "POINTS"; horizontal-stretch: 1; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+        Rectangle { width: 36px; }
+    }
+    for r[i] in root.rows: HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            width: 90px;
+            text: r.letter;
+            placeholder-text: "A";
+            accessible-label: "Grade";
+            font-size: 14px;
+            edited(t) => { root.band(i, "letter", t); }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            text: r.min;
+            placeholder-text: "93";
+            accessible-label: "Minimum percentage";
+            input-type: decimal;
+            font-size: 14px;
+            edited(t) => { root.band(i, "min", t); }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            text: r.points;
+            placeholder-text: "4.0";
+            accessible-label: "Grade points";
+            input-type: decimal;
+            font-size: 14px;
+            edited(t) => { root.band(i, "points", t); }
+        }
+        Pressable {
+            label: "Remove " + (r.letter != "" ? r.letter : "this band");
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 18px;
+            focus-radius: 18px;
+            background: self.hovered ? Theme.surface-2 : transparent;
+            clicked => { root.remove(i); }
+            Path {
+                width: 15px;
+                height: 15px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+                fill: transparent;
+                stroke: parent.hovered ? Theme.danger-ink : Theme.muted;
+                stroke-width: 1.8px;
+                stroke-line-cap: round;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        PillButton {
+            text: "Add a grade";
+            kind: PillKind.soft;
+            height: 36px;
+            font-size: 13.5px;
+            enabled: root.check.can-add;
+            opacity: root.check.can-add ? 1 : 0.5;
+            clicked => { root.add(); }
+        }
+        Chip { text: "Start from A / A\u{2212}"; clicked => { root.start-from("standard"); } }
+        Chip { text: "Start from A / B / C"; clicked => { root.start-from("simple"); } }
+    }
+    for issue in root.check.issues: Text {
+        text: issue;
+        font-size: 13px;
+        color: Theme.warn-ink;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        border-radius: 14px;
+        background: Theme.input;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            Text { text: "WHAT THIS GIVES"; font-size: 11.5px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+            if root.check.preview.length > 0: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                for p in root.check.preview: Text { text: p; font-size: 13.5px; color: Theme.ink; }
+            }
+            if root.check.preview.length == 0: Text {
+                text: "No usable bands yet, so grades still use the standard scale. Add at least one row with a grade, a minimum and its points.";
+                font-size: 13.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Text { text: root.check.points-note; font-size: 12.5px; color: Theme.muted-2; wrap: word-wrap; }
 }
 
 export struct RestoreData {
@@ -48,6 +185,13 @@ component Card inherits GlassCard {
 
 export component SettingsScreen inherits Rectangle {
     in property <SettingsData> data;
+    in property <[BandRow]> scale-rows;
+    in property <ScaleCheck> scale-check;
+    callback set-scale(string);
+    callback scale-band(int, string, string);
+    callback scale-add();
+    callback scale-remove(int);
+    callback scale-start(string);
     callback field(string, string);
     callback save();
     callback attention(int);
@@ -122,6 +266,30 @@ export component SettingsScreen inherits Rectangle {
                     alignment: start;
                     Chip { text: "3 days"; on: root.data.attention == 3; clicked => { root.attention(3); } }
                     Chip { text: "4 days"; on: root.data.attention == 4; clicked => { root.attention(4); } }
+                }
+            }
+            Card {
+                title: "Grading scale";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: "A / A\u{2212}"; on: root.data.scale == "standard"; clicked => { root.set-scale("standard"); } }
+                    Chip { text: "A / B / C"; on: root.data.scale == "simple"; clicked => { root.set-scale("simple"); } }
+                    Chip { text: "Custom"; on: root.data.scale == "custom"; clicked => { root.set-scale("custom"); } }
+                }
+                if root.data.scale != "custom": Text {
+                    text: root.data.scale-note;
+                    font-size: 13.5px;
+                    color: Theme.muted-2;
+                    wrap: word-wrap;
+                }
+                if root.data.scale == "custom": ScaleEditorView {
+                    rows: root.scale-rows;
+                    check: root.scale-check;
+                    band(i, f, t) => { root.scale-band(i, f, t); }
+                    add => { root.scale-add(); }
+                    remove(i) => { root.scale-remove(i); }
+                    start-from(id) => { root.scale-start(id); }
                 }
             }
             Card {

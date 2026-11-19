@@ -15,6 +15,8 @@ use classping_storage::Kept;
 #[derive(Debug, Clone, Default)]
 pub struct Form {
     pub draft: ProfileDraft,
+    /// The custom grading scale's rows. Saved on every edit, like the web.
+    pub scale: classping_domain::grade_form::ScaleEditor,
     pub error: String,
     pub status: String,
 }
@@ -23,6 +25,10 @@ impl Form {
     pub fn open(p: &Profile) -> Self {
         Self {
             draft: ProfileDraft::from_profile(p),
+            scale: classping_domain::grade_form::ScaleEditor::open(
+                p.extra.get("customScale"),
+                &classping_domain::gpa::default_scale(),
+            ),
             ..Self::default()
         }
     }

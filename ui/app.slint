@@ -12,11 +12,11 @@ import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.sli
 import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
-import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
+import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -83,7 +83,7 @@ component AboutScreen inherits Rectangle {
                 spacing: 6px;
                 Text { text: "ClassPing for desktop, version " + root.version; font-size: 17px; font-weight: 600; color: Theme.ink; }
                 Text {
-                    text: "Your classes and deadlines, right on time. On this device: Today, classes, tasks, Markdown notes, Recently Deleted, settings and backups the web app can read. Grades, sign-in and sync arrive in later updates.";
+                    text: "Your classes and deadlines, right on time. On this device: Today, classes, tasks, Markdown notes, grades and GPA with your own scale, Recently Deleted, settings and backups the web app can read. Sign-in and sync arrive in later updates.";
                     font-size: 15px;
                     color: Theme.muted;
                     wrap: word-wrap;
@@ -130,6 +130,8 @@ export component AppWindow inherits Window {
     in property <SettingsData> settings;
     in property <RestoreData> restore;
     in property <GradesData> grades;
+    in property <[BandRow]> scale-rows;
+    in property <ScaleCheck> scale-check;
     in property <GradeEditorData> grade-editor;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
@@ -181,6 +183,11 @@ export component AppWindow inherits Window {
     callback grades-goal(float);
     callback grades-delete(string);
     callback grades-add();
+    callback settings-scale(string);
+    callback scale-band(int, string, string);
+    callback scale-add();
+    callback scale-remove(int);
+    callback scale-start(string);
     callback edit-grade(string);
     callback grade-field(string, string);
     callback grade-kind(string);
@@ -540,6 +547,13 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
+                    scale-rows: root.scale-rows;
+                    scale-check: root.scale-check;
+                    set-scale(id) => { root.settings-scale(id); }
+                    scale-band(i, f, t) => { root.scale-band(i, f, t); }
+                    scale-add => { root.scale-add(); }
+                    scale-remove(i) => { root.scale-remove(i); }
+                    scale-start(id) => { root.scale-start(id); }
                     field(f, t) => { root.settings-field(f, t); }
                     save => { root.settings-save(); }
                     attention(n) => { root.settings-attention(n); }

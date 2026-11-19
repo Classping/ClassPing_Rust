@@ -11,10 +11,11 @@ use serde_json::Value;
 
 use crate::deadline::parse_date;
 use crate::gpa::{
-    BandDraft, MAX_LETTER_LENGTH, MAX_SCALE_BANDS, ScaleBand, extra_credit_hint, js_number, letter_for,
-    normalize_scale, remaining_weight, scale_issues, used_weight,
+    BandDraft, MAX_GRADE_POINTS, MAX_LETTER_LENGTH, MAX_SCALE_BANDS, ScaleBand, ScaleId, extra_credit_hint,
+    js_number, letter_for, normalize_scale, remaining_weight, scale_issues, used_weight,
 };
 use crate::grade_view::js_string;
+use crate::model::Profile;
 use crate::model::{ClassItem, GradeItem, GradeKind};
 use crate::notes::{js_trim, truncate_js};
 
@@ -374,6 +375,39 @@ impl ScaleEditor {
     }
 }
 
+/// The profile with another scale chosen (`setProfile({ gradeScale })`).
+/// A custom scale's bands are kept, so switching away and back loses nothing.
+pub fn with_scale(p: &Profile, id: ScaleId) -> Profile {
+    let mut out = p.clone();
+    out.extra.insert("gradeScale".into(), Value::from(id.as_str()));
+    out
+}
+
+/// The profile with the editor's bands saved as its `customScale`.
+pub fn with_custom_scale(p: &Profile, editor: &ScaleEditor) -> Profile {
+    let mut out = p.clone();
+    out.extra.insert("customScale".into(), editor.to_saved());
+    out
+}
+
+/// The line under the scale switch for the built-in scales; the custom
+/// editor has its own help instead.
+pub fn scale_note(id: ScaleId) -> &'static str {
+    match id {
+        ScaleId::Standard => "93+ is an A, 90+ an A\u{2212}. The usual US scale.",
+        ScaleId::Simple => "90+ is an A, 80+ a B. No plus or minus bands.",
+        ScaleId::Custom => "",
+    }
+}
+
+/// The footnote under the custom editor.
+pub fn points_note() -> String {
+    format!(
+        "Points are what your GPA is averaged from, {} is the highest allowed, so weighted and out-of-10 systems both fit.",
+        js_string(MAX_GRADE_POINTS)
+    )
+}
+
 /// A number as JSON, whole values as integers, as `JSON.stringify` writes.
 fn whole(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 1e15 {
@@ -611,5 +645,23 @@ mod tests {
         };
         full.add_row();
         assert_eq!(full.rows.len(), MAX_SCALE_BANDS);
+    }
+
+    #[test]
+    fn choosing_a_scale_keeps_the_custom_bands() {
+        let mut e = ScaleEditor::from_bands(&simple_scale());
+        e.set(0, BandField::Letter, "Top");
+        let p = with_custom_scale(&Profile::default(), &e);
+        let p = with_scale(&p, ScaleId::Custom);
+        assert_eq!(crate::gpa::resolve_scale(&p)[0].letter, "Top");
+        let p = with_scale(&p, ScaleId::Simple);
+        assert_eq!(crate::gpa::resolve_scale(&p)[0].letter, "A");
+        assert!(p.extra.contains_key("customScale"), "kept for switching back");
+        assert_eq!(
+            scale_note(ScaleId::Standard),
+            "93+ is an A, 90+ an A\u{2212}. The usual US scale."
+        );
+        assert_eq!(scale_note(ScaleId::Custom), "");
+        assert!(points_note().contains("10 is the highest"));
     }
 }
