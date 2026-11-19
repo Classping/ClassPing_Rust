@@ -37,6 +37,9 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 slint = "1.19"
 slint-build = "1.19"
 directories = "6"
+# HTTP for the Supabase REST API (phase 3b): blocking, rustls TLS, no async
+# runtime. Calls run off the UI thread.
+ureq = "3.5"
 # Ids for new rows: the web uses crypto.randomUUID(), so the same shape.
 uuid = { version = "1", features = ["v4"] }
 # Native Open/Save dialogs for backups (NSOpenPanel on macOS, the common

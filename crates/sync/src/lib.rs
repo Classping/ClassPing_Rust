@@ -11,10 +11,13 @@
 //! drive these functions; until then the desktop is "Saved on this device",
 //! which is true, since the SQLite commit already happened.
 
+pub mod client;
 pub mod columns;
 pub mod hash;
 pub mod map;
 pub mod merge;
+#[cfg(test)]
+mod mock;
 pub mod notes;
 pub mod planner;
 pub mod row;
