@@ -74,6 +74,7 @@ struct State {
     restore: Option<settings::PendingRestore>,
     /// The class last picked on the Grades screen, kept while the app is open.
     grade_pick: Option<String>,
+    grade_editor: grades::Editor,
 }
 
 impl State {
@@ -142,6 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings: settings::Form::default(),
         restore: None,
         grade_pick: None,
+        grade_editor: grades::Editor::new_grade(&[], &[], None, now().date()),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -192,6 +194,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     s.sheet = nav::Sheet::ClassEditor;
                 }
             }
+            "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "task" => run_command(
                 &window,
                 &mut s,
@@ -253,6 +256,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_task_editor(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
+    wire_grade_editor(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
     wire_notes(window, state);
@@ -393,6 +397,16 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     if cmd == nav::Command::Go(nav::Screen::Settings) {
         s.settings = settings::Form::open(&s.profile);
         show_settings(w, s);
+    }
+    if cmd == nav::Command::NewGrade {
+        // From the Grades screen, the class it's showing (as the web's
+        // header button passes `?classId=`); elsewhere, the newest grade's.
+        let wanted = (s.screen == nav::Screen::Grades)
+            .then(|| grades::selected_class(&s.classes, &s.grades, s.grade_pick.as_deref()))
+            .flatten()
+            .map(|c| c.id);
+        s.grade_editor = grades::Editor::new_grade(&s.classes, &s.grades, wanted.as_deref(), now().date());
+        show_grade_editor(w, s);
     }
     if let nav::Command::NewTask(kind) = cmd {
         s.task_editor = tasks::Editor::new_task(kind, now().date());
@@ -1077,6 +1091,7 @@ fn menu_id(cmd: nav::Command) -> &'static str {
         nav::Command::NewTask(TaskKind::Quiz) => "task:quiz",
         nav::Command::NewTask(TaskKind::Reminder) => "task:reminder",
         nav::Command::NewClass => "class",
+        nav::Command::NewGrade => "grade",
         _ => "",
     }
 }
@@ -1089,6 +1104,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::NewMenu => Sheet::NewMenu,
         nav::Sheet::ClassEditor => Sheet::ClassEditor,
         nav::Sheet::TaskEditor => Sheet::TaskEditor,
+        nav::Sheet::GradeEditor => Sheet::GradeEditor,
         nav::Sheet::Restore => Sheet::Restore,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
@@ -1539,8 +1555,119 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
+fn show_grade_editor(w: &AppWindow, s: &State) {
+    w.set_grade_editor(grades::editor_data(&s.grade_editor, &s.classes, &s.grades));
+}
+
+/// The grade sheet: every change redraws it, so the budget, the extra-credit
+/// note and Save follow the typing. A bound field keeps its own text (and
+/// caret); only buttons that change a field make the sheet re-read it.
+fn wire_grade_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let with = {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |f: &dyn Fn(&mut State)| {
+            let mut s = st.borrow_mut();
+            f(&mut s);
+            if let Some(w) = weak.upgrade() {
+                show_grade_editor(&w, &s);
+            }
+        }
+    };
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_edit_grade(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(g) = s.grades.iter().find(|g| g.id == id.as_str()).cloned() else {
+                return;
+            };
+            s.grade_editor = grades::Editor::edit(&g);
+            show_grade_editor(&w, &s);
+            s.sheet = nav::Sheet::GradeEditor;
+            show_place(&w, &s);
+        });
+    }
+    {
+        let with = with.clone();
+        window.on_grade_field(move |f, t| with(&|s| s.grade_editor.set_text(&f, &t)));
+    }
+    {
+        let with = with.clone();
+        window.on_grade_kind(move |k| with(&|s| s.grade_editor.tap_kind(&k)));
+    }
+    {
+        let with = with.clone();
+        window.on_grade_class(move |id| with(&|s| s.grade_editor.draft.class_id = id.to_string()));
+    }
+    {
+        let with = with.clone();
+        window.on_grade_fill(move || {
+            with(&|s| {
+                let grades = s.grades.clone();
+                s.grade_editor.fill_weight(&grades);
+            })
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grade_save(move |another| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(grade) = grades::built(&s.grade_editor, &s.classes, &s.grades, &new_id()) else {
+                return;
+            };
+            let left_before = grades::left_in(&s.grades, &grade.class_id);
+            report(s.db.save_grade(&grade, now_ms()));
+            report(s.reload());
+            if another {
+                grades::ready_for_another(&mut s.grade_editor, left_before);
+            } else {
+                s.sheet = nav::Sheet::None;
+                // Land on the class the grade went to.
+                s.grade_pick = Some(grade.class_id);
+                show_place(&w, &s);
+            }
+            show_grade_editor(&w, &s);
+            refresh(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grade_delete(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(id) = s.grade_editor.editing.clone() else {
+                    return;
+                };
+                let at = now_ms();
+                let label = grades::deleted_label(s.grades.iter().find(|g| g.id == id));
+                report(s.db.delete_grade(&id, at));
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Grade),
+                    id,
+                    label,
+                    at,
+                }
+            };
+            offer_undo(&w, &st, undo);
+        });
+    }
+}
+
 /// The Grades screen: pick a class, tap a goal, bin a grade.
 fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_add(move || {
+            if let Some(w) = weak.upgrade() {
+                run_command(&w, &mut st.borrow_mut(), nav::Command::NewGrade);
+            }
+        });
+    }
     {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_grades_select(move |id| {

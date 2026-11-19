@@ -1,15 +1,183 @@
 //! The Grades screen's glue: copy `domain::grade_view` into Slint's types,
-//! and turn a chip tap or a bin tap into a write.
+//! and turn a chip tap or a bin tap into a write. Also the grade sheet's
+//! state (`Editor`), whose rules are in `classping_domain::grade_form`.
 //!
 //! Nothing is decided here. Which class is shown, what the advice says and
-//! how every number is rounded all live in `classping_domain::grade_view`.
+//! how every number is rounded all live in the domain crate.
 
+use chrono::NaiveDate;
 use classping_domain::gpa::{goal_of, resolve_scale};
+use classping_domain::grade_form::{
+    self as form, GradeDraft, KINDS, added_note, budget, fill_label, starting_class, used_by_others,
+};
 use classping_domain::grade_view::{self as view, with_goal};
-use classping_domain::{ClassItem, GradeItem, Profile};
+use classping_domain::{ClassItem, GradeItem, GradeKind, Profile};
 use slint::StyledText;
 
-use crate::{GoalChipRow, GradeClassLine, GradeRowView, GradesData, PastClassRow, PastTermView, model};
+use crate::{
+    GoalChipRow, GradeClassLine, GradeEditorData, GradeKindChip, GradeRowView, GradesData, PastClassRow,
+    PastTermView, model,
+};
+
+/// The grade sheet while it's open.
+#[derive(Debug, Clone)]
+pub struct Editor {
+    pub draft: GradeDraft,
+    /// The grade being edited; `None` on "New Grade".
+    pub editing: Option<String>,
+    /// How many "Save & add another" saves since the sheet opened.
+    pub added: usize,
+}
+
+impl Editor {
+    pub fn new_grade(
+        classes: &[ClassItem],
+        grades: &[GradeItem],
+        wanted: Option<&str>,
+        today: NaiveDate,
+    ) -> Self {
+        let offered = offered(classes);
+        Self {
+            draft: GradeDraft::blank(&starting_class(&offered, wanted, grades), today),
+            editing: None,
+            added: 0,
+        }
+    }
+
+    pub fn edit(g: &GradeItem) -> Self {
+        Self {
+            draft: GradeDraft::from_grade(g),
+            editing: Some(g.id.clone()),
+            added: 0,
+        }
+    }
+
+    pub fn set_text(&mut self, field: &str, value: &str) {
+        let d = &mut self.draft;
+        match field {
+            "title" => d.title = value.into(),
+            "score" => d.score = value.into(),
+            "max" => d.max = value.into(),
+            "weight" => d.weight = value.into(),
+            "date" => d.date = value.into(),
+            _ => {}
+        }
+    }
+
+    /// A kind chip. Only "New Grade" names an untitled grade after it.
+    pub fn tap_kind(&mut self, id: &str) {
+        if let Some(k) = GradeKind::ALL.into_iter().find(|k| k.as_str() == id) {
+            self.draft.tap_kind(k, self.editing.is_none());
+        }
+    }
+
+    /// "Use remaining 30%".
+    pub fn fill_weight(&mut self, grades: &[GradeItem]) {
+        let used = used_by_others(grades, &self.draft.class_id, self.editing.as_deref());
+        if let Some(left) = budget(used, self.draft.weight_n(), "").fill {
+            self.draft.weight = view::js_string(left);
+        }
+    }
+}
+
+/// The classes a grade can be logged against: every class not deleted,
+/// archived ones too, so a late mark for a past term still has a home.
+pub fn offered(classes: &[ClassItem]) -> Vec<ClassItem> {
+    classes
+        .iter()
+        .filter(|c| c.deleted_at.is_none())
+        .cloned()
+        .collect()
+}
+
+pub fn editor_data(e: &Editor, classes: &[ClassItem], grades: &[GradeItem]) -> GradeEditorData {
+    let offered = offered(classes);
+    let d = &e.draft;
+    let chosen = offered.iter().find(|c| c.id == d.class_id);
+    let used = used_by_others(grades, &d.class_id, e.editing.as_deref());
+    let meter = chosen.map(|c| budget(used, d.weight_n(), &c.name));
+    let short = |c: &ClassItem| {
+        if c.short.trim().is_empty() {
+            c.name.clone()
+        } else {
+            c.short.clone()
+        }
+    };
+    GradeEditorData {
+        heading: if e.editing.is_some() {
+            "Edit Grade"
+        } else {
+            "New Grade"
+        }
+        .into(),
+        editing: e.editing.is_some(),
+        has_classes: !offered.is_empty(),
+        classes: model(
+            offered
+                .iter()
+                .map(|c| GradeKindChip {
+                    id: c.id.clone().into(),
+                    label: short(c).into(),
+                    color: c.color as i32,
+                    on: c.id == d.class_id,
+                })
+                .collect(),
+        ),
+        kinds: model(
+            KINDS
+                .iter()
+                .map(|k| GradeKindChip {
+                    id: k.as_str().into(),
+                    label: k.label().into(),
+                    color: 0,
+                    on: d.kind == Some(*k),
+                })
+                .collect(),
+        ),
+        title: d.title.clone().into(),
+        score: d.score.clone().into(),
+        max: d.max.clone().into(),
+        weight: d.weight.clone().into(),
+        date: d.date.clone().into(),
+        extra_credit: d.extra_credit().unwrap_or_default().into(),
+        has_budget: meter.is_some(),
+        budget_used: meter.as_ref().map_or(0.0, |m| m.used_bar as f32),
+        budget_pending: meter.as_ref().map_or(0.0, |m| m.pending_bar as f32),
+        budget_over: meter.as_ref().is_some_and(|m| m.over),
+        budget_text: meter
+            .as_ref()
+            .map(|m| {
+                StyledText::from_markdown(&m.text).unwrap_or_else(|_| StyledText::from_plain_text(&m.text))
+            })
+            .unwrap_or_default(),
+        fill_label: meter
+            .as_ref()
+            .and_then(|m| m.fill)
+            .map(fill_label)
+            .unwrap_or_default()
+            .into(),
+        added_note: added_note(e.added, chosen.map(short).as_deref()).into(),
+        can_save: d.can_save(&offered),
+    }
+}
+
+/// What a save writes, or `None` while the form isn't valid.
+pub fn built(e: &Editor, classes: &[ClassItem], grades: &[GradeItem], new_id: &str) -> Option<GradeItem> {
+    let existing = e
+        .editing
+        .as_ref()
+        .and_then(|id| grades.iter().find(|g| &g.id == id));
+    e.draft.build(&offered(classes), new_id, existing)
+}
+
+/// After "Save & add another": the same class, kind and date, a fresh item.
+/// `left_before` is what the class had free before the save.
+pub fn ready_for_another(e: &mut Editor, left_before: f64) {
+    e.draft.next_after_save(left_before);
+    e.added += 1;
+}
+
+pub use form::left_in;
 
 /// This term's classes: not archived, not deleted (the web's `activeClasses`).
 pub fn active(classes: &[ClassItem]) -> Vec<ClassItem> {
@@ -220,5 +388,61 @@ mod tests {
         assert_eq!(id(None).as_deref(), Some("b"));
         assert_eq!(id(Some("a")).as_deref(), Some("a"));
         assert_eq!(id(Some("missing")).as_deref(), Some("b"));
+    }
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 19).unwrap()
+    }
+
+    #[test]
+    fn a_new_grade_names_itself_after_its_kind_but_an_edit_never_renames() {
+        let classes = [klass("bio")];
+        let mut add = Editor::new_grade(&classes, &[], Some("bio"), day());
+        assert_eq!(add.draft.class_id, "bio");
+        add.tap_kind("exam");
+        assert_eq!(add.draft.title, "Exam");
+        let g = GradeItem::new("g", "bio", "");
+        let mut edit = Editor::edit(&g);
+        edit.tap_kind("quiz");
+        assert_eq!(
+            (edit.draft.title.as_str(), edit.draft.kind),
+            ("", Some(GradeKind::Quiz))
+        );
+        edit.tap_kind("not-a-kind");
+        assert_eq!(edit.draft.kind, Some(GradeKind::Quiz));
+    }
+
+    #[test]
+    fn use_remaining_fills_what_the_other_grades_leave() {
+        let other = GradeItem {
+            weight: 70.0,
+            ..GradeItem::new("o", "bio", "Exam")
+        };
+        let mine = GradeItem {
+            weight: 10.0,
+            ..GradeItem::new("m", "bio", "Quiz")
+        };
+        let grades = [other, mine.clone()];
+        let mut e = Editor::edit(&mine);
+        e.fill_weight(&grades);
+        assert_eq!(e.draft.weight, "30", "its own 10% doesn't count against it");
+        let mut add = Editor::new_grade(&[klass("bio")], &grades, Some("bio"), day());
+        add.fill_weight(&grades);
+        assert_eq!(add.draft.weight, "20", "80% is used, so 20% is left");
+        ready_for_another(&mut add, 20.0);
+        assert_eq!((add.added, add.draft.weight.as_str()), (1, "20"));
+    }
+
+    #[test]
+    fn archived_classes_can_still_take_a_grade() {
+        let mut old = klass("old");
+        old.archived = true;
+        let mut gone = klass("gone");
+        gone.deleted_at = Some(1);
+        let ids: Vec<_> = offered(&[klass("now"), old, gone])
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, ["now", "old"]);
     }
 }

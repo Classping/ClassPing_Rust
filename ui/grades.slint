@@ -3,10 +3,43 @@
 // Layout only: every number, letter and sentence is decided in Rust
 // (crates/domain/src/grade_view.rs) and arrives ready to draw.
 
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, HeroCard, Pressable, ClassBadge, PillButton, PillKind } from "components.slint";
 import { Chip } from "forms.slint";
+import { SheetFrame } from "sheets.slint";
+
+// A chip on the grade sheet: a class (with its colour) or a kind.
+export struct GradeKindChip {
+    id: string,
+    label: string,
+    color: int,
+    on: bool,
+}
+
+export struct GradeEditorData {
+    heading: string,
+    editing: bool,
+    has-classes: bool,
+    classes: [GradeKindChip],
+    kinds: [GradeKindChip],
+    title: string,
+    score: string,
+    max: string,
+    weight: string,
+    date: string,
+    extra-credit: string,
+    has-budget: bool,
+    // Bar widths, 0 to 100.
+    budget-used: float,
+    budget-pending: float,
+    budget-over: bool,
+    budget-text: styled-text,
+    // "Use remaining 30%", or empty when there's nothing to fill.
+    fill-label: string,
+    added-note: string,
+    can-save: bool,
+}
 
 export struct GradeClassLine {
     id: string,
@@ -152,35 +185,47 @@ component ClassLineView inherits Pressable {
     }
 }
 
-// One logged grade in the class panel.
+// One logged grade in the class panel. Clicking it opens it to edit.
 component GradeLineView inherits HorizontalLayout {
     in property <GradeRowView> grade;
     callback remove();
-    padding-top: 14px;
-    padding-bottom: 14px;
-    spacing: 12px;
-    VerticalLayout {
-        alignment: center;
+    callback open();
+    padding-top: 6px;
+    padding-bottom: 6px;
+    spacing: 8px;
+    Pressable {
+        label: "Edit " + root.grade.title;
         horizontal-stretch: 1;
-        spacing: 3px;
+        border-radius: 14px;
+        background: self.hovered ? Theme.surface-2 : transparent;
+        clicked => { root.open(); }
         HorizontalLayout {
-            spacing: 8px;
-            if root.grade.kind != "": Rectangle {
-                width: kind-text.preferred-width + 16px;
-                height: 22px;
-                border-radius: 11px;
-                background: Theme.brand-soft;
-                kind-text := Text { text: root.grade.kind; font-size: 12px; font-weight: 700; color: Theme.brand-ink; }
+            padding: 8px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 3px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.grade.kind != "": Rectangle {
+                        width: kind-text.preferred-width + 16px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: Theme.brand-soft;
+                        kind-text := Text { text: root.grade.kind; font-size: 12px; font-weight: 700; color: Theme.brand-ink; }
+                    }
+                    Text { text: root.grade.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; horizontal-stretch: 1; }
+                }
+                Text { text: root.grade.detail; font-size: 13.5px; color: Theme.muted; }
             }
-            Text { text: root.grade.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.grade.score; font-size: 16px; font-weight: 600; color: Theme.ink; horizontal-alignment: right; }
+                Text { text: root.grade.percent; font-size: 12.5px; color: Theme.muted; horizontal-alignment: right; }
+            }
         }
-        Text { text: root.grade.detail; font-size: 13.5px; color: Theme.muted; }
-    }
-    VerticalLayout {
-        alignment: center;
-        spacing: 2px;
-        Text { text: root.grade.score; font-size: 16px; font-weight: 600; color: Theme.ink; horizontal-alignment: right; }
-        Text { text: root.grade.percent; font-size: 12.5px; color: Theme.muted; horizontal-alignment: right; }
     }
     BinButton {
         label: "Delete " + root.grade.title;
@@ -228,13 +273,25 @@ export component GradesScreen inherits Rectangle {
     callback select(string);
     callback set-goal(float);
     callback delete-grade(string);
+    callback edit-grade(string);
+    callback add-grade();
     callback add-class();
     ScrollView {
         VerticalLayout {
             padding: 48px;
             spacing: 28px;
             alignment: start;
-            Text { text: "Grades"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Grades"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
+                PillButton {
+                    text: "+ Add grade";
+                    kind: PillKind.soft;
+                    height: 48px;
+                    font-size: 16px;
+                    clicked => { root.add-grade(); }
+                }
+            }
             HorizontalLayout {
                 spacing: 28px;
                 alignment: stretch;
@@ -398,13 +455,256 @@ export component GradesScreen inherits Rectangle {
                                 GradeLineView {
                                     grade: row;
                                     remove => { root.delete-grade(row.id); }
+                                    open => { root.edit-grade(row.id); }
                                 }
                             }
                             if root.data.rows.length > 0: Rectangle { height: 1px; background: Theme.line; }
+                            Rectangle { height: 20px; }
+                            HorizontalLayout {
+                                alignment: start;
+                                PillButton {
+                                    text: "+ Add grade";
+                                    kind: PillKind.soft;
+                                    height: 46px;
+                                    clicked => { root.add-grade(); }
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+// A box for one number: "EARNED", "OUT OF", "WEIGHT %".
+component NumberBox inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    callback edited(string);
+    spacing: 6px;
+    horizontal-stretch: 1;
+    Text { text: root.label; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; color: Theme.muted-2; }
+    LineEdit {
+        text <=> root.text;
+        accessible-label: root.label;
+        input-type: decimal;
+        font-size: 16px;
+        edited(t) => { root.edited(t); }
+    }
+}
+
+component SheetLabel inherits Text {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: Theme.muted-2;
+}
+
+// New Grade / Edit Grade (the web's grades/new and grades/[id]/edit).
+export component GradeEditor inherits Rectangle {
+    in property <GradeEditorData> data;
+    callback dismiss();
+    callback field(string, string);
+    callback kind(string);
+    callback class-pick(string);
+    callback fill();
+    // `another`: keep the class and date, clear the item, stay open.
+    callback save(bool);
+    callback delete();
+    callback add-class();
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.data.heading;
+        sheet-width: 640px;
+        dismiss => { root.dismiss(); }
+
+        if !root.data.has-classes: VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text { text: "You need a class before you can log a grade."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: "+ Add your first class";
+                    kind: PillKind.soft;
+                    clicked => { root.add-class(); }
+                }
+            }
+        }
+
+        if root.data.has-classes: sheet-body := VerticalLayout {
+        spacing: 18px;
+        // A button changed a field in Rust: show the new text in the boxes.
+        function reload() {
+            title-field.text = root.data.title;
+            score-box.text = root.data.score;
+            max-box.text = root.data.max;
+            weight-box.text = root.data.weight;
+            date-field.text = root.data.date;
+        }
+        ScrollView {
+            preferred-height: min(form.preferred-height, root.height - 240px);
+            min-height: 200px;
+            form := VerticalLayout {
+                padding-right: 14px;
+                spacing: 18px;
+                VerticalLayout {
+                    spacing: 8px;
+                    SheetLabel { text: "CLASS"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for c in root.data.classes: Pressable {
+                            label: c.label;
+                            accessible-checked: c.on;
+                            height: 40px;
+                            min-width: class-text.preferred-width + 28px;
+                            border-radius: 12px;
+                            focus-radius: 12px;
+                            background: c.on ? Theme.subject-bar[c.color] : (self.hovered ? Theme.surface-2 : Theme.input);
+                            clicked => { root.class-pick(c.id); }
+                            class-text := Text {
+                                text: c.label;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: c.on ? Theme.ink : Theme.subject-text(c.color);
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    SheetLabel { text: "TYPE"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for k in root.data.kinds: Chip {
+                            text: k.label;
+                            on: k.on;
+                            clicked => {
+                                root.kind(k.id);
+                                sheet-body.reload();
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    SheetLabel { text: "WHAT WAS GRADED?"; }
+                    title-field := LineEdit {
+                        text: root.data.title;
+                        placeholder-text: "e.g. Midterm exam";
+                        accessible-label: "What was graded?";
+                        font-size: 15px;
+                        edited(t) => { root.field("title", t); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    SheetLabel { text: "SCORE"; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        score-box := NumberBox { label: "EARNED"; text: root.data.score; edited(t) => { root.field("score", t); } }
+                        max-box := NumberBox { label: "OUT OF"; text: root.data.max; edited(t) => { root.field("max", t); } }
+                        weight-box := NumberBox { label: "WEIGHT %"; text: root.data.weight; edited(t) => { root.field("weight", t); } }
+                    }
+                    if root.data.extra-credit != "": Text {
+                        text: root.data.extra-credit;
+                        font-size: 13px;
+                        color: Theme.warn-ink;
+                        wrap: word-wrap;
+                    }
+                    if root.data.has-budget: VerticalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.line;
+                            clip: true;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * clamp(root.data.budget-used, 0, 100) / 100;
+                                background: root.data.budget-over ? Theme.warn-ink : Theme.brand;
+                            }
+                            Rectangle {
+                                x: parent.width * clamp(root.data.budget-used, 0, 100) / 100;
+                                width: parent.width * clamp(root.data.budget-pending, 0, 100) / 100;
+                                background: root.data.budget-over ? Theme.danger : Theme.brand.with-alpha(0.45);
+                            }
+                        }
+                        StyledText {
+                            text: root.data.budget-text;
+                            default-color: root.data.budget-over ? Theme.danger-ink : Theme.muted-2;
+                            default-font-size: 13px;
+                        }
+                        if root.data.fill-label != "": HorizontalLayout {
+                            alignment: start;
+                            PillButton {
+                                text: root.data.fill-label;
+                                kind: PillKind.soft;
+                                height: 32px;
+                                font-size: 13px;
+                                clicked => {
+                                    root.fill();
+                                    sheet-body.reload();
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    SheetLabel { text: "DATE"; }
+                    date-field := LineEdit {
+                        text: root.data.date;
+                        placeholder-text: "2026-11-19";
+                        accessible-label: "Date";
+                        font-size: 15px;
+                        edited(t) => { root.field("date", t); }
+                    }
+                }
+            }
+        }
+        if root.data.added-note != "": Text {
+            text: root.data.added-note;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: Theme.brand-ink;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            if root.data.editing: PillButton {
+                text: "Delete";
+                kind: PillKind.soft;
+                clicked => { root.delete(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PillButton {
+                text: "Cancel";
+                kind: PillKind.soft;
+                clicked => { root.dismiss(); }
+            }
+            if !root.data.editing: PillButton {
+                text: "Save & add another";
+                kind: PillKind.soft;
+                enabled: root.data.can-save;
+                opacity: root.data.can-save ? 1 : 0.5;
+                clicked => {
+                    root.save(true);
+                    sheet-body.reload();
+                }
+            }
+            PillButton {
+                text: root.data.editing ? "Save" : "Add grade";
+                enabled: root.data.can-save;
+                opacity: root.data.can-save ? 1 : 0.55;
+                clicked => { root.save(false); }
+            }
+        }
         }
     }
 }
