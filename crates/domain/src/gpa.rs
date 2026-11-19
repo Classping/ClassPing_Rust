@@ -502,6 +502,49 @@ pub fn what_if_needed<'a>(
     })
 }
 
+/* ── reading stored grades ───────────────────────────────────────────── */
+
+/// Grades from a backup or a phase 1 database, read forgivingly: a row with
+/// no id is dropped (it can't be addressed), and every other field falls back
+/// rather than failing the whole collection. The web trusts its own storage
+/// here; the desktop also reads files people hand it, so it doesn't.
+pub fn normalize_grades(raw: &Value) -> Vec<GradeItem> {
+    let Some(rows) = raw.as_array() else {
+        return Vec::new();
+    };
+    let text = |o: &serde_json::Map<String, Value>, k: &str| {
+        o.get(k).and_then(Value::as_str).unwrap_or_default().to_owned()
+    };
+    let num = |o: &serde_json::Map<String, Value>, k: &str| {
+        let n = number_of(o.get(k));
+        if n.is_finite() { n } else { 0.0 }
+    };
+    rows.iter()
+        .filter_map(Value::as_object)
+        .filter_map(|o| {
+            let id = o.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+            Some(GradeItem {
+                id: id.to_owned(),
+                class_id: text(o, "classId"),
+                title: text(o, "title"),
+                score: num(o, "score"),
+                max: num(o, "max"),
+                weight: num(o, "weight"),
+                date: text(o, "date"),
+                kind: o
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .and_then(crate::model::GradeKind::parse),
+                deleted_at: o
+                    .get("deletedAt")
+                    .and_then(Value::as_f64)
+                    .filter(|t| *t > 0.0)
+                    .map(|t| t as i64),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1061,5 +1104,39 @@ mod tests {
         for bad in ["inf", "nan", "NaN", "1,5", "12abc", ".", "e5", "1e", "--1", "+-1"] {
             assert!(js_number(bad).is_nan(), "{bad}");
         }
+    }
+
+    // ── reading stored grades ──
+
+    #[test]
+    fn normalize_grades_reads_the_web_shape_and_round_trips() {
+        let web = json!([
+            { "id": "g1", "classId": "c1", "title": "Midterm", "score": 82, "max": 100,
+              "weight": 25, "date": "2026-10-14", "kind": "exam" },
+            { "id": "g2", "classId": "c1", "title": "Lab", "score": 17.5, "max": 20,
+              "weight": 12.5, "date": "2026-10-20", "deletedAt": 1_760_000_000_000_i64 },
+        ]);
+        let grades = normalize_grades(&web);
+        assert_eq!(grades[0].kind, Some(crate::model::GradeKind::Exam));
+        assert_eq!(grades[1].score, 17.5);
+        assert_eq!(
+            serde_json::to_value(&grades).unwrap(),
+            web,
+            "whole numbers stay integers"
+        );
+    }
+
+    #[test]
+    fn normalize_grades_forgives_bad_fields_and_drops_rows_without_ids() {
+        let grades = normalize_grades(&json!([
+            { "classId": "c1" },
+            { "id": "" },
+            "nonsense",
+            { "id": "g", "score": "9", "max": "ten", "kind": "essay", "deletedAt": 0 },
+        ]));
+        assert_eq!(grades.len(), 1);
+        let g = &grades[0];
+        assert_eq!((g.score, g.max, g.kind, g.deleted_at), (9.0, 0.0, None, None));
+        assert!(normalize_grades(&json!({ "grades": [] })).is_empty());
     }
 }

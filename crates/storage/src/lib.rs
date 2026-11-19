@@ -15,10 +15,12 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveTime;
 use classping_domain::deadline::{parse_date, parse_time};
+use classping_domain::gpa::normalize_grades;
 use classping_domain::notes::Note;
 use classping_domain::recovery::RETENTION_MS;
 use classping_domain::{
-    ClassItem, ClassMeeting, DayIndex, Extra, Profile, SubjectColor, Subtask, TaskItem, TaskKind,
+    ClassItem, ClassMeeting, DayIndex, Extra, GradeItem, GradeKind, Profile, SubjectColor, Subtask, TaskItem,
+    TaskKind,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -39,6 +41,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_planner.sql"),
     include_str!("../migrations/0002_phase1.sql"),
     include_str!("../migrations/0003_notes.sql"),
+    include_str!("../migrations/0004_grades.sql"),
 ];
 
 /// Backup collections kept whole until the desktop has screens for them.
@@ -104,6 +107,19 @@ impl Database {
                         write_note(&tx, &note)?;
                     }
                     tx.execute("DELETE FROM kept WHERE key = 'notes'", [])?;
+                }
+            }
+            if i == 3 {
+                // The same move for grades, read forgivingly so one odd row in
+                // an old backup can't block the upgrade.
+                let legacy: Option<String> = tx
+                    .query_row("SELECT data FROM kept WHERE key = 'grades'", [], |r| r.get(0))
+                    .optional()?;
+                if let Some(json) = legacy {
+                    for g in normalize_grades(&serde_json::from_str(&json)?) {
+                        write_grade(&tx, &g, 0)?;
+                    }
+                    tx.execute("DELETE FROM kept WHERE key = 'grades'", [])?;
                 }
             }
             tx.pragma_update(None, "user_version", i as i64 + 1)?;
@@ -181,6 +197,10 @@ impl Database {
             "UPDATE notes SET deleted_at = ?2, updated_at = ?2 WHERE class_id = ?1 AND deleted_at IS NULL",
             params![id, at_ms],
         )?;
+        tx.execute(
+            "UPDATE grades SET deleted_at = ?2, updated_at = ?2 WHERE class_id = ?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -212,6 +232,11 @@ impl Database {
                  WHERE class_id = ?1 AND deleted_at = ?2",
                 params![id, stamp, now_ms],
             )?;
+            tx.execute(
+                "UPDATE grades SET deleted_at = NULL, updated_at = ?3
+                 WHERE class_id = ?1 AND deleted_at = ?2",
+                params![id, stamp, now_ms],
+            )?;
         }
         tx.execute(
             "UPDATE classes SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1",
@@ -230,6 +255,7 @@ impl Database {
     pub fn purge_class(&mut self, id: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM notes WHERE class_id = ?1", [id])?;
+        tx.execute("DELETE FROM grades WHERE class_id = ?1", [id])?;
         tx.execute("DELETE FROM tasks WHERE class_id = ?1", [id])?;
         tx.execute("DELETE FROM classes WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -252,6 +278,11 @@ impl Database {
             [cutoff],
         )?;
         gone += tx.execute(
+            "DELETE FROM grades WHERE class_id IN
+                 (SELECT id FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1)",
+            [cutoff],
+        )?;
+        gone += tx.execute(
             "DELETE FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
             [cutoff],
         )?;
@@ -261,6 +292,10 @@ impl Database {
         )?;
         gone += tx.execute(
             "DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
+            [cutoff],
+        )?;
+        gone += tx.execute(
+            "DELETE FROM grades WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
             [cutoff],
         )?;
         tx.commit()?;
@@ -278,7 +313,60 @@ impl Database {
             out.insert(key, serde_json::from_str(&data)?);
         }
         out.insert("notes".into(), serde_json::to_value(self.notes_all()?)?);
+        out.insert("grades".into(), serde_json::to_value(self.grades_all()?)?);
         Ok(out)
+    }
+
+    // ── grades (web GradeItem) ─────────────────────────────────────────────
+
+    /// Every grade, deleted ones included (Recently Deleted needs them).
+    pub fn grades_all(&self) -> Result<Vec<GradeItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,class_id,title,score,max,weight,date,kind,deleted_at FROM grades
+             ORDER BY date DESC, title COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(GradeItem {
+                id: r.get(0)?,
+                class_id: r.get(1)?,
+                title: r.get(2)?,
+                score: r.get(3)?,
+                max: r.get(4)?,
+                weight: r.get(5)?,
+                date: r.get(6)?,
+                kind: r
+                    .get::<_, Option<String>>(7)?
+                    .as_deref()
+                    .and_then(GradeKind::parse),
+                deleted_at: r.get(8)?,
+            })
+        })?;
+        rows.map(|row| row.map_err(StorageError::from)).collect()
+    }
+
+    pub fn save_grade(&self, g: &GradeItem, now_ms: i64) -> Result<()> {
+        write_grade(&self.conn, g, now_ms)
+    }
+
+    pub fn delete_grade(&self, id: &str, at_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE grades SET deleted_at=?2, updated_at=?2 WHERE id=?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn restore_grade(&self, id: &str, now_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE grades SET deleted_at=NULL, updated_at=?2 WHERE id=?1",
+            params![id, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn purge_grade(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM grades WHERE id=?1", [id])?;
+        Ok(())
     }
 
     pub fn notes_all(&self) -> Result<Vec<Note>> {
@@ -331,7 +419,7 @@ impl Database {
     pub fn restore(&mut self, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         if replace {
-            tx.execute_batch("DELETE FROM notes; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
+            tx.execute_batch("DELETE FROM notes; DELETE FROM grades; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
         }
         for c in &snap.classes {
             write_class(&tx, c, now_ms)?;
@@ -343,6 +431,12 @@ impl Database {
             if key == "notes" {
                 for note in serde_json::from_value::<Vec<Note>>(value.clone())? {
                     write_note(&tx, &note)?;
+                }
+                continue;
+            }
+            if key == "grades" {
+                for g in normalize_grades(value) {
+                    write_grade(&tx, &g, now_ms)?;
                 }
                 continue;
             }
@@ -410,6 +504,29 @@ fn write_note(conn: &Connection, note: &Note) -> Result<()> {
             note.body,
             note.updated_at,
             note.deleted_at
+        ],
+    )?;
+    Ok(())
+}
+
+fn write_grade(conn: &Connection, g: &GradeItem, now_ms: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO grades (id,class_id,title,score,max,weight,date,kind,updated_at,deleted_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+         ON CONFLICT(id) DO UPDATE SET class_id=excluded.class_id,title=excluded.title,
+         score=excluded.score,max=excluded.max,weight=excluded.weight,date=excluded.date,
+         kind=excluded.kind,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at",
+        params![
+            g.id,
+            g.class_id,
+            g.title,
+            g.score,
+            g.max,
+            g.weight,
+            g.date,
+            g.kind.map(GradeKind::as_str),
+            now_ms,
+            g.deleted_at
         ],
     )?;
     Ok(())
@@ -823,6 +940,99 @@ mod tests {
         assert_eq!(db.kept().unwrap()["notes"][0]["id"], "n1");
         drop(db);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn v3_kept_grades_move_into_rows_in_the_migration() {
+        let path = std::env::temp_dir().join(format!("classping-grades-{}.sqlite", std::process::id()));
+        let web = r#"[{"id":"g1","classId":"bio","title":"Midterm","score":82,"max":100,"weight":25,"date":"2026-10-14","kind":"exam"},{"id":"g2","classId":"bio","title":"Lab","score":17.5,"max":20,"weight":12.5,"date":"2026-10-20"},{"title":"no id"}]"#;
+        {
+            let conn = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..3] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.pragma_update(None, "user_version", 3).unwrap();
+            conn.execute(
+                "INSERT INTO kept (key,data,updated_at) VALUES ('grades',?1,1)",
+                [web],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let grades = db.grades_all().unwrap();
+        assert_eq!(grades.len(), 2, "the row with no id is dropped");
+        assert_eq!(
+            grades.iter().find(|g| g.id == "g1").unwrap().kind,
+            Some(GradeKind::Exam)
+        );
+        // The backup view is rebuilt from rows, in the web's exact shape.
+        let kept = db.kept().unwrap();
+        let g2 = kept["grades"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == "g2")
+            .unwrap();
+        assert_eq!(
+            g2,
+            &serde_json::json!({"id":"g2","classId":"bio","title":"Lab","score":17.5,"max":20,"weight":12.5,"date":"2026-10-20"})
+        );
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn grades_follow_their_class_into_and_out_of_recently_deleted() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        let g = |id: &str| GradeItem {
+            score: 9.0,
+            max: 10.0,
+            weight: 20.0,
+            ..GradeItem::new(id, "bio", "Quiz")
+        };
+        db.save_grade(&g("alone"), 1).unwrap();
+        db.save_grade(&g("with"), 1).unwrap();
+        // One deleted on its own first stays deleted when the class comes back.
+        db.delete_grade("alone", 5).unwrap();
+        db.delete_class("bio", 10).unwrap();
+        assert!(db.grades_all().unwrap().iter().all(|g| g.deleted_at.is_some()));
+        db.restore_class("bio", 20).unwrap();
+        let live: Vec<_> = db
+            .grades_all()
+            .unwrap()
+            .into_iter()
+            .filter(GradeItem::is_live)
+            .map(|g| g.id)
+            .collect();
+        assert_eq!(live, ["with"]);
+        db.restore_grade("alone", 21).unwrap();
+        assert_eq!(db.grades_all().unwrap().iter().filter(|g| g.is_live()).count(), 2);
+
+        // Thirty days on, a deleted grade is gone for good.
+        db.delete_grade("alone", 100).unwrap();
+        db.purge_expired(100 + RETENTION_MS).unwrap();
+        assert_eq!(db.grades_all().unwrap().len(), 1);
+        db.purge_class("bio").unwrap();
+        assert!(db.grades_all().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_restore_writes_grades_as_rows_and_replace_clears_them() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.save_grade(&GradeItem::new("old", "bio", "Old"), 1).unwrap();
+        let snap = Snapshot {
+            kept: Kept::from([(
+                "grades".into(),
+                serde_json::json!([{"id":"g1","classId":"bio","title":"Quiz","score":8,"max":10,"weight":10,"date":"2026-10-01"}]),
+            )]),
+            ..Snapshot::default()
+        };
+        db.restore(&snap, false, 2).unwrap();
+        assert_eq!(db.grades_all().unwrap().len(), 2);
+        db.restore(&snap, true, 3).unwrap();
+        let ids: Vec<_> = db.grades_all().unwrap().into_iter().map(|g| g.id).collect();
+        assert_eq!(ids, ["g1"]);
     }
 
     #[test]

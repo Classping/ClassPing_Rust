@@ -5,7 +5,7 @@
 //! must equal the server's `purge_deleted` retention, so sync (phase 3) can
 //! tell a purged row from a missing one.
 
-use crate::model::{ClassItem, TaskItem};
+use crate::model::{ClassItem, GradeItem, TaskItem};
 
 pub const RETENTION_DAYS: i64 = 30;
 pub const RETENTION_MS: i64 = RETENTION_DAYS * DAY_MS;
@@ -30,6 +30,7 @@ pub enum EntityKind {
     Class,
     Task,
     Note,
+    Grade,
 }
 
 /// One row in Recently Deleted.
@@ -38,7 +39,7 @@ pub struct TrashEntry {
     pub kind: EntityKind,
     pub id: String,
     pub title: String,
-    /// The class it belonged to, for a task.
+    /// The class it belonged to, for a task or a grade.
     pub detail: Option<String>,
     pub deleted_at: i64,
     /// Deleted because its class went. Restoring the class brings it back,
@@ -48,7 +49,8 @@ pub struct TrashEntry {
 
 /// Recently Deleted, newest first (`buildTrash`). A class's name resolves even
 /// when the class itself is deleted, so a missing essay says where it went.
-pub fn build_trash(classes: &[ClassItem], tasks: &[TaskItem]) -> Vec<TrashEntry> {
+pub fn build_trash(classes: &[ClassItem], tasks: &[TaskItem], grades: &[GradeItem]) -> Vec<TrashEntry> {
+    let class_gone = |id: &str| classes.iter().any(|c| c.id == id && c.deleted_at.is_some());
     let name_of = |id: &str| classes.iter().find(|c| c.id == id).map(|c| c.name.clone());
     let mut out: Vec<TrashEntry> = classes
         .iter()
@@ -75,6 +77,16 @@ pub fn build_trash(classes: &[ClassItem], tasks: &[TaskItem]) -> Vec<TrashEntry>
             detail: name_of(&t.class_id),
             deleted_at,
             via_class,
+        })
+    }));
+    out.extend(grades.iter().filter_map(|g| {
+        Some(TrashEntry {
+            kind: EntityKind::Grade,
+            id: g.id.clone(),
+            title: g.title.clone(),
+            detail: name_of(&g.class_id),
+            deleted_at: g.deleted_at?,
+            via_class: class_gone(&g.class_id),
         })
     }));
     out.sort_by_key(|e| std::cmp::Reverse(e.deleted_at));
@@ -131,11 +143,16 @@ mod tests {
         quiz.deleted_at = Some(300);
         let open = TaskItem::new("t3", "Still here");
 
-        let trash = build_trash(&[bio, live], &[essay, quiz, open]);
+        let mut midterm = GradeItem::new("g1", "bio", "Midterm");
+        midterm.deleted_at = Some(250);
+        let kept = GradeItem::new("g2", "chem", "Kept");
+
+        let trash = build_trash(&[bio, live], &[essay, quiz, open], &[midterm, kept]);
         let ids: Vec<_> = trash.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["t2", "bio", "t1"]);
-        assert!(trash[2].via_class);
-        assert_eq!(trash[2].detail.as_deref(), Some("Biology"));
+        assert_eq!(ids, ["t2", "g1", "bio", "t1"]);
+        assert!(trash[1].via_class && trash[3].via_class);
+        assert_eq!(trash[1].kind, EntityKind::Grade);
+        assert_eq!(trash[3].detail.as_deref(), Some("Biology"));
         assert!(!trash[0].via_class);
     }
 
