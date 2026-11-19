@@ -102,9 +102,73 @@ impl LinkOpener for RecordingLinkOpener {
     }
 }
 
+/// Whether the student asked the OS for less motion: macOS "Reduce motion"
+/// (Accessibility > Display), or Windows "Animation effects" turned off.
+/// The app then drops its springs and fades, like the web's
+/// `prefers-reduced-motion`. `CLASSPING_REDUCE_MOTION=1` (or `0`) overrides it,
+/// for testing. Any failure to ask means "no preference".
+pub fn reduce_motion() -> bool {
+    if let Ok(v) = std::env::var("CLASSPING_REDUCE_MOTION") {
+        return v == "1";
+    }
+    let read = |program: &str, args: &[&str]| {
+        std::process::Command::new(program)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    if cfg!(target_os = "macos") {
+        read("defaults", &["read", "com.apple.universalaccess", "reduceMotion"])
+            .is_some_and(|out| macos_reduce_motion(&out))
+    } else if cfg!(target_os = "windows") {
+        read(
+            "reg",
+            &[
+                "query",
+                r"HKCU\Control Panel\Desktop\WindowMetrics",
+                "/v",
+                "MinAnimate",
+            ],
+        )
+        .is_some_and(|out| windows_animations_off(&out))
+    } else {
+        false
+    }
+}
+
+/// `defaults read` prints `1` when Reduce motion is on.
+pub fn macos_reduce_motion(stdout: &str) -> bool {
+    stdout.trim() == "1"
+}
+
+/// `reg query` prints a line like `MinAnimate    REG_SZ    0`; Windows writes
+/// 0 there when "Animation effects" is turned off.
+pub fn windows_animations_off(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .find(|l| l.contains("MinAnimate"))
+        .and_then(|l| l.split_whitespace().last())
+        .is_some_and(|v| v == "0")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_os_motion_settings() {
+        assert!(macos_reduce_motion("1\n"));
+        assert!(!macos_reduce_motion("0\n"));
+        assert!(!macos_reduce_motion(""));
+        let off = "\r\nHKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics\r\n    MinAnimate    REG_SZ    0\r\n";
+        assert!(windows_animations_off(off));
+        assert!(!windows_animations_off(
+            &off.replace("REG_SZ    0", "REG_SZ    1")
+        ));
+        assert!(!windows_animations_off("ERROR: not found"));
+    }
 
     #[test]
     fn recording_notifier_keeps_order() {

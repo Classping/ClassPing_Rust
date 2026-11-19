@@ -56,7 +56,7 @@ component PickTile inherits Pressable {
     focus-radius: Theme.radius-control;
     accessible-checked: on;
     background: on ? Theme.hero-from : (self.hovered ? Theme.surface-2 : Theme.input);
-    animate background { duration: 150ms; }
+    animate background { duration: Theme.reduce-motion ? 0ms : 150ms; }
     VerticalLayout {
         alignment: center;
         Text {
@@ -289,7 +289,7 @@ export component StudySheet inherits Rectangle {
                     height: 6px;
                     border-radius: 3px;
                     background: d == 0 ? Theme.brand : d == 1 ? (root.data.is-break ? Theme.good : Theme.brand) : Theme.line-strong;
-                    animate width { duration: 200ms; }
+                    animate width { duration: Theme.reduce-motion ? 0ms : 200ms; }
                 }
             }
             HorizontalLayout {
