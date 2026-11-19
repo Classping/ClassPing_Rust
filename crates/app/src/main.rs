@@ -12,6 +12,7 @@
 
 mod classes;
 mod nav;
+mod note_view;
 mod sample;
 mod settings;
 mod snapshot;
@@ -25,11 +26,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
+use classping_domain::notes::markdown::safe_href;
+use classping_domain::notes::reader::toggle_check;
 use classping_domain::notes::{
-    MAX_NOTES, Note, PREVIEW_CHARS, fits_budget, js_len, matches_search, note_preview, note_title,
+    MAX_NOTES, Note, PREVIEW_CHARS, day_label, fits_budget, js_len, matches_search, note_preview, note_title,
 };
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::{Accent, ClassItem, Profile, TaskItem, Theme as ThemeMode};
+use classping_integrations::{LinkOpener, SystemLinkOpener};
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -46,6 +50,8 @@ struct State {
     note_filter: String,
     note_draft: Option<Note>,
     note_error: String,
+    /// Whether the open note shows the reader (true) or the Markdown source.
+    note_reading: bool,
     profile: Profile,
     /// The day the week strip has selected, in days from today.
     offset: i64,
@@ -114,6 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         note_filter: "*".into(),
         note_draft: None,
         note_error: String::new(),
+        note_reading: false,
         profile: Profile::default(),
         offset: 0,
         screen: nav::Screen::Today,
@@ -183,6 +190,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
             _ => {}
         }
+    }
+    // Dev-only: open the newest note to "read" or "edit" for snapshots.
+    if let Ok(mode) = std::env::var("CLASSPING_NOTE") {
+        let mut s = state.borrow_mut();
+        s.note_draft = s
+            .notes
+            .iter()
+            .filter(|n| n.deleted_at.is_none())
+            .max_by_key(|n| n.updated_at)
+            .cloned();
+        s.note_reading = mode != "edit";
     }
     show_place(&window, &state.borrow());
     show_settings(&window, &state.borrow());
@@ -754,7 +772,7 @@ fn show_notes(w: &AppWindow, s: &State) {
             NoteRow {
                 id: n.id.clone().into(),
                 title: note_title(n).into(),
-                detail: format!("{} · {}", class, n.date).into(),
+                detail: format!("{} · {}", class, day_label(&n.date, now().date())).into(),
                 preview: note_preview(&n.body, PREVIEW_CHARS).into(),
             }
         })
@@ -777,6 +795,14 @@ fn show_notes(w: &AppWindow, s: &State) {
             class_id: n.class_id.clone().into(),
             class_name: class_name.into(),
             error: s.note_error.clone().into(),
+            reading: s.note_reading,
+            heading: n.title.trim().into(),
+            day: day_label(&n.date, now().date()).into(),
+            blocks: model(if s.note_reading {
+                note_view::blocks(&n.body, &note_view::inks(w))
+            } else {
+                Vec::new()
+            }),
         });
     } else {
         w.set_note_editor(NoteEditorData {
@@ -787,7 +813,40 @@ fn show_notes(w: &AppWindow, s: &State) {
             class_id: "".into(),
             class_name: "".into(),
             error: "".into(),
+            reading: false,
+            heading: "".into(),
+            day: "".into(),
+            blocks: model(Vec::new()),
         });
+    }
+}
+
+/// Validate and store the open note, as the Save button does. Errors land in
+/// `note_error`, which the editor and the reader both show.
+fn save_note_draft(s: &mut State) {
+    let Some(mut note) = s.note_draft.clone() else {
+        return;
+    };
+    s.note_error = if classping_domain::deadline::parse_date(&note.date).is_none() {
+        "Enter a real date as YYYY-MM-DD.".into()
+    } else if note.title.chars().count() > 200 {
+        "Keep the title under 200 characters.".into()
+    } else if !fits_budget(&s.notes, &note.id, js_len(&note.body)) {
+        "A note can hold up to 20,000 characters.".into()
+    } else if s.notes.len() >= MAX_NOTES && !s.notes.iter().any(|n| n.id == note.id) {
+        "This planner has reached 400 notes.".into()
+    } else {
+        String::new()
+    };
+    if s.note_error.is_empty() {
+        note.updated_at = now_ms();
+        match s.db.save_note(&note) {
+            Ok(()) => {
+                s.note_draft = Some(note);
+                report(s.reload());
+            }
+            Err(e) => s.note_error = format!("Could not save this note: {e}"),
+        }
     }
 }
 
@@ -812,6 +871,8 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     window.on_note_create(move || {
         let mut s = st.borrow_mut();
         s.note_error.clear();
+        // A new note opens on its source, there is nothing to read yet.
+        s.note_reading = false;
         s.note_draft = Some(Note {
             id: new_id(),
             class_id: String::new(),
@@ -835,6 +896,8 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             .find(|n| n.id == id.as_str() && n.deleted_at.is_none())
             .cloned();
         s.note_error.clear();
+        // An existing note opens to read, as the web's phone reader does.
+        s.note_reading = true;
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
         }
@@ -863,32 +926,40 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_save(move || {
         let mut s = st.borrow_mut();
-        let Some(mut note) = s.note_draft.clone() else {
-            return;
-        };
-        s.note_error = if classping_domain::deadline::parse_date(&note.date).is_none() {
-            "Enter a real date as YYYY-MM-DD.".into()
-        } else if note.title.chars().count() > 200 {
-            "Keep the title under 200 characters.".into()
-        } else if !fits_budget(&s.notes, &note.id, js_len(&note.body)) {
-            "A note can hold up to 20,000 characters.".into()
-        } else if s.notes.len() >= MAX_NOTES && !s.notes.iter().any(|n| n.id == note.id) {
-            "This planner has reached 400 notes.".into()
-        } else {
-            String::new()
-        };
-        if s.note_error.is_empty() {
-            note.updated_at = now_ms();
-            match s.db.save_note(&note) {
-                Ok(()) => {
-                    s.note_draft = Some(note);
-                    report(s.reload());
-                }
-                Err(e) => s.note_error = format!("Could not save this note: {e}"),
-            }
+        save_note_draft(&mut s);
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_mode(move |reading| {
+        let mut s = st.borrow_mut();
+        s.note_reading = reading;
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_toggle_check(move |line| {
+        let mut s = st.borrow_mut();
+        let toggled = usize::try_from(line)
+            .ok()
+            .and_then(|line| s.note_draft.as_ref().and_then(|n| toggle_check(&n.body, line)));
+        // A tick saves at once, like the web editor's click on the box.
+        if let (Some(body), Some(note)) = (toggled, s.note_draft.as_mut()) {
+            note.body = body;
+            save_note_draft(&mut s);
         }
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
+        }
+    });
+    window.on_note_open_link(|url| {
+        // Re-checked here, so only http(s) and mailto ever reach the OS.
+        if let Some(href) = safe_href(&url)
+            && let Err(e) = SystemLinkOpener.open(&href)
+        {
+            eprintln!("ClassPing could not open {href}: {e}");
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -1090,6 +1161,8 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             s.profile.theme = if dark { ThemeMode::Dark } else { ThemeMode::Light };
             report(s.db.save_profile(&s.profile, now_ms()));
             apply_theme(&w, &s.profile);
+            // The reader's pens are theme inks, so redraw the open note.
+            show_notes(&w, &s);
             show_settings(&w, &s);
         });
     }

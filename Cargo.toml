@@ -23,6 +23,7 @@ publish = false
 classping-domain = { path = "crates/domain" }
 classping-storage = { path = "crates/storage" }
 classping-sync = { path = "crates/sync" }
+classping-integrations = { path = "crates/integrations" }
 
 # Wall-clock dates: deadlines are local calendar days and times, never UTC
 # instants, so the naive types are exactly the right model (lib/deadline.ts).

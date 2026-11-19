@@ -17,6 +17,7 @@ path = "src/main.rs"
 classping-domain.workspace = true
 classping-storage.workspace = true
 classping-sync.workspace = true
+classping-integrations.workspace = true
 chrono.workspace = true
 directories.workspace = true
 slint.workspace = true

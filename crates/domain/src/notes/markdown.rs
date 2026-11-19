@@ -478,7 +478,7 @@ fn after_space(rest: &str) -> Option<&str> {
 }
 
 /// The non-table, non-fence block a single line is.
-fn line_block(line: &str, number: usize) -> Block {
+pub(crate) fn line_block(line: &str, number: usize) -> Block {
     let hashes = line.len() - line.trim_start_matches('#').len();
     if (1..=3).contains(&hashes)
         && let Some(text) = after_space(&line[hashes..])

@@ -67,6 +67,23 @@ export global Theme {
     out property <color> danger-ink: dark ? #F0A79C : #A83632;
     out property <color> warn-ink: dark ? #E2C28C : #7D5A1E;
 
+    // ── notes (the web's .note-body in app/globals.css) ─────────────────
+    // Pens store a *name* in the note ([[red|late]]); each theme picks the
+    // ink: deep on cream paper, lifted on black. The app reads these and
+    // hands them to the reader's styled text, so no shade lives in Rust.
+    out property <color> note-pen-red: dark ? #F0A79C : #B5382F;
+    out property <color> note-pen-orange: dark ? #E2C28C : #A2621F;
+    out property <color> note-pen-green: dark ? #B6CDA5 : #456F3D;
+    out property <color> note-pen-blue: dark ? #ADC3DB : #365D7D;
+    out property <color> note-pen-purple: dark ? #C7B4DE : #6D4E8C;
+    // Slint's styled text has no background colour, so a ==highlight== is
+    // drawn in highlighter ink rather than on the web's yellow field.
+    out property <color> note-mark-ink: dark ? #FFE27A : #806300;
+    out property <color> line-strong: dark ? #FFFFFF38 : #C6BEAF;
+    out property <color> code-block-ink: dark ? #DDD3CD : #4E4942;
+    out property <color> code-block-bg: dark ? #121214 : #E5E1D9;
+    out property <color> code-block-border: dark ? #2A2A2E : #D4CDC1;
+
     // ── subject colours, in SubjectColor::ALL order ─────────────────────
     // amber, indigo, coral, teal, pink, violet, mint, ocean, slate
     out property <[color]> subject-bar: [#D9B36C, #8EA9C9, #C99C8D, #9FBB8A, #C99BAE, #A99BC7, #A4C1A0, #8BB6C6, #98A4B5];
