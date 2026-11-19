@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn never_spawns_twice_from_one_parent() {
         let t = repeating("t1", "2026-09-08", Repeat::Weekly);
-        let child = next_occurrence(&t, &[t.clone()], "t2".into()).unwrap();
+        let child = next_occurrence(&t, std::slice::from_ref(&t), "t2".into()).unwrap();
         assert_eq!(
             next_occurrence(&t, &[t.clone(), child.clone()], "t3".into()),
             None

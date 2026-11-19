@@ -169,6 +169,24 @@ impl Database {
         Ok(changed == 1)
     }
 
+    /// Tick a task done and, for a repeating one, add its next occurrence
+    /// (built by `domain::recurrence::next_occurrence`). One transaction, so
+    /// a crash can't leave the tick saved without the copy, or the reverse.
+    pub fn complete_task(&mut self, id: &str, next: Option<&TaskItem>, now_ms: i64) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE tasks SET done = 1, updated_at = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        if changed == 1
+            && let Some(t) = next
+        {
+            write_task(&tx, t, now_ms)?;
+        }
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
     // ── Recently Deleted (web lib/recovery.ts, store deleteClass) ──────────
 
     /// Move a task to Recently Deleted. An already-deleted task keeps its
@@ -737,6 +755,27 @@ mod tests {
         assert!(db.set_task_done("t1", true, 2).unwrap());
         assert!(db.tasks().unwrap()[0].done);
         assert!(!db.set_task_done("missing", true, 2).unwrap());
+    }
+
+    #[test]
+    fn completing_a_repeating_task_saves_the_tick_and_its_copy_together() {
+        use classping_domain::recurrence::{Repeat, next_occurrence, parent_of, set_repeat};
+        let mut db = Database::open_in_memory().unwrap();
+        let mut t = task("t1");
+        set_repeat(&mut t, Some(Repeat::Weekly), None);
+        db.upsert_task(&t, 1).unwrap();
+        let next = next_occurrence(&t, &db.tasks().unwrap(), "t2".into());
+        assert!(db.complete_task("t1", next.as_ref(), 2).unwrap());
+        let tasks = db.tasks().unwrap();
+        let copy = tasks.iter().find(|x| x.id == "t2").unwrap();
+        assert!(tasks.iter().find(|x| x.id == "t1").unwrap().done);
+        assert_eq!(copy.due, parse_date("2026-11-27"));
+        assert_eq!(parent_of(copy), Some("t1"));
+
+        // A task that isn't there spawns nothing.
+        let stray = next_occurrence(&t, &[], "t9".into());
+        assert!(!db.complete_task("missing", stray.as_ref(), 3).unwrap());
+        assert_eq!(db.tasks().unwrap().len(), 2);
     }
 
     #[test]
