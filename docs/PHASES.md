@@ -28,15 +28,12 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **2a Notes** is merged (PR #1, `9bbbd27`). Still open from it: the
-   Windows check (exe, link opener, Ctrl keys).
-2. **2c Recurrence** (PR #2): logic, the tick spawn and the editor's Repeat
-   fields are done and checked on a scratch database. Next: Kelvin clicks
-   through it, then merge.
-3. **2b Grades** (PR #3): the screen, the grade sheet and the scale setting
-   are done. Next: Kelvin clicks through it (add, edit, Save & add another,
-   goal chips, delete and Undo, the custom scale), then merge.
-4. Then on through phase 2 in order.
+1. **2c Recurrence** (PR #2): logic, the tick spawn and the editor's Repeat
+   fields are done and checked on a scratch database. It branched before
+   2b merged, so it needs a rebase onto `main`. Next: Kelvin clicks through
+   it, then merge.
+2. Still open from 2a: the Windows check (exe, link opener, Ctrl keys).
+3. Then 2d Study timer and on through phase 2 in order.
 
 ---
 
@@ -98,17 +95,20 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
     phone-style highlight bar in the reader, "New page" button, emoji menu,
     table row/column delete, or print/export.
-- ◐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
-  simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests, `app/(app)/grades`.
-- ◐ **2c. Recurrence.** Weekly/monthly repeat, spawn next on completion,
-  `repeatUntil`, no duplicate spawn. Web: `lib/store.tsx` (`setTaskDone`), tests.
-  - ☑ `domain::recurrence`: typed access to the web's `repeat`,
-    `repeatUntil`, `recurrenceParentId` (kept in `extra`, so no migration),
-    `next_repeat_date` (planning.test.ts ported), `next_occurrence`.
-  - ☑ Tick spawns the next copy in one transaction (`complete_task`); Undo
-    only un-ticks, as on the web.
-  - ☑ Task editor: Repeat None/Weekly/Monthly and Repeat until.
-  - ☐ Kelvin's click-through, then the PR.
+- ☑ **2b. Grades and GPA.** (PR #3) Grades per class, weights, scales
+  (standard, simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests,
+  `app/(app)/grades`.
+  - ☑ `domain::gpa` (lib/gpa.ts and its tests), schema v4 grade rows,
+    recovery and backup round trips.
+  - ☑ Grades screen as data (`domain::grade_view`), goals, delete with Undo.
+  - ☑ Grade sheet (add, edit, Save & add another) and the scale setting
+    (standard, simple, custom editor) via `domain::grade_form`.
+- ◐ **2c. Recurrence.** (PR #2) Weekly/monthly repeat, spawn next on
+  completion, `repeatUntil`, no duplicate spawn. Web: `lib/store.tsx`
+  (`setTaskDone`), tests.
+  - ☑ `domain::recurrence`, the tick spawn in one transaction, the editor's
+    Repeat and Repeat until fields.
+  - ☐ Rebase onto `main` (it predates 2b), Kelvin's click-through, merge.
 - ☐ **2d. Study timer.** Focus/break timer and study sessions. Web:
   `components/StudyTimer.tsx`, `lib/` study helpers.
 - ☐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
@@ -178,10 +178,11 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-19: 2b Grades merged, PR #3: GPA port with the web's tests,
+  grade sheet, goals, custom scales.
 - 2026-11-19: 2a Notes merged, PR #1. CI green on macOS and Windows;
   checkbox tick verified to survive a relaunch; Windows hands-on check
   still open.
-
 - 2026-11-19: 2a Notes PR opened (not merged): notes port, reader, editor;
   216 tests; macOS click-through passed, Windows not yet checked.
 - 2026-11-19: Phase 1 start, Today screen, packaging, v0.1.0 released.
