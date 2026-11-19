@@ -1,0 +1,51 @@
+# Architecture
+
+How the desktop app is put together, and why. The plan and phases are in
+[RustPrep.md](RustPrep.md).
+
+## Crates and the direction of dependencies
+
+```
+app ──► domain
+ │  ──► storage ──► domain
+ │  ──► sync
+ └ (later) integrations
+```
+
+- **domain** has no dependencies besides `chrono` and `serde`. Each module names
+  the web file it ports (`deadline.rs` ← `lib/deadline.ts`). The web is the
+  contract (decision C-1): when the two disagree, the Rust has the bug.
+- **storage** owns SQLite. A call that returns `Ok` has committed, which is the
+  only basis for "Saved on this device". Migrations are numbered SQL files,
+  tracked with `PRAGMA user_version`, each run inside a transaction. A database
+  from a newer app is refused, not written to.
+- **sync** will hold the Clerk + Supabase adapter. For now it owns the status
+  wording, so the UI can never say "Synced" by accident.
+- **integrations** defines traits for OS services so the app and its tests
+  never call an OS API directly.
+- **app** is thin. `today.rs` is a pure function from (planner, now, selected
+  day) to every string Today shows, tested without a window. `main.rs` copies
+  that into Slint types and wires callbacks. The `.slint` files only lay out.
+
+## Time
+
+Deadlines are local wall-clock values: a calendar day and an optional time,
+never a UTC instant (web `lib/deadline.ts`). Rust uses `chrono`'s naive types,
+which carry no zone, so nothing can convert them behind our back. Functions take
+`now` as a parameter; only `main.rs` reads the clock.
+
+## Design tokens
+
+`ui/theme.slint` is the one place colours live, copied from the web's
+`app/globals.css`. Two switches (`dark`, `ocean`) reskin everything, like
+`html.dark` and `data-accent="ocean"` on the web. Components never name a brand
+hex.
+
+## Decisions so far
+
+| ID | Decision |
+|---|---|
+| R-1 | Slint for the UI (RustPrep phase 0). Free for desktop under Slint's royalty-free licence, which requires a "Made with Slint" credit in About. Re-check the licence before the first public release. |
+| R-2 | The repo root is the Cargo workspace (RustPrep suggested `desktop/` inside the web repo; this repo is desktop-only, so the prefix is dropped). |
+| R-3 | Local schema uses the Supabase column names, with list fields as JSON text, so the sync adapter maps rows one to one. No `user_id` until sign-in exists. |
+| R-4 | `unsafe_code` is `deny`, not `forbid`, because Slint's generated code needs to allow it internally. Our own code can't use it. |

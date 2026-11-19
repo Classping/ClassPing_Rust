@@ -1,0 +1,71 @@
+# ClassPing for desktop
+
+Your classes and deadlines, right on time, as a native app for macOS and
+Windows. Written in Rust with a [Slint](https://slint.dev) interface: no web
+view, no browser engine and no server needed to open, view or edit your planner.
+
+It's the desktop sibling of the ClassPing web app, iOS app and Android app, and
+follows the same design (Baby Pink or Ocean accent, warm light mode, true-black
+dark mode, Archivo font). The plan it follows is [docs/RustPrep.md](docs/RustPrep.md).
+
+## Where it stands
+
+**Phase 1 started: the Today screen works, locally.**
+
+- Today, ported from the web: greeting, the week strip, the day's classes,
+  Needs attention, Tonight, Next class with a live countdown, Coming up and
+  Days to finals.
+- Ticking work off saves to an on-device SQLite database.
+- Light and true-black dark mode, and the Pink/Ocean accent switch, saved.
+- A "Try a sample week" button on first launch.
+- Notes, Tasks and Grades are placeholders. Sign-in, sync, reminders, imports
+  and installers come in later phases (see RustPrep).
+
+## Run it
+
+You need Rust (stable, 1.88 or newer).
+
+```sh
+cargo run -p classping-app             # your planner
+cargo run -p classping-app -- --sample # fill an empty planner with a sample week
+```
+
+Your data lives in `~/Library/Application Support/space.classping.ClassPing/`
+on macOS and `%APPDATA%\classping\ClassPing\data\` on Windows.
+
+Developer switches:
+
+| Variable | Does |
+|---|---|
+| `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
+| `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
+| `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
+
+## Checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p classping-app
+```
+
+CI runs all four on macOS and Windows for every branch push.
+
+## Layout
+
+| Path | What's in it |
+|---|---|
+| `crates/domain` | The planner rules, ported from the web's `lib/`. Pure: no disk, network or clock |
+| `crates/storage` | The SQLite database: schema in `migrations/`, typed reads and writes |
+| `crates/sync` | The honest "Saved on this device" / "Synced" status; Supabase sync comes later |
+| `crates/integrations` | Traits for OS services (notifications, secret storage) |
+| `crates/app` | The window: `today.rs` builds the screen's data, `main.rs` wires it to Slint |
+| `ui/` | The Slint interface: `theme.slint` holds every colour token |
+| `docs/` | RustPrep (the plan) and the architecture notes |
+
+Made with Slint (royalty-free licence, which asks for a credit in the app's
+About screen; see `docs/ARCHITECTURE.md`). Archivo is under the SIL Open Font
+Licence (`ui/fonts/OFL.txt`).
+
+Built by Kelvin Wilch.

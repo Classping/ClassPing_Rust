@@ -1,0 +1,19 @@
+[package]
+name = "classping-storage"
+description = "ClassPing's on-device SQLite database: schema, migrations and typed reads/writes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+classping-domain.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

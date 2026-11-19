@@ -1,0 +1,2 @@
+# Wider than the default 100 so the ported rules read like their TypeScript.
+max_width = 110

@@ -1,0 +1,19 @@
+[package]
+name = "classping-domain"
+description = "ClassPing's planner rules: pure types and functions, no I/O and no clock reads."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

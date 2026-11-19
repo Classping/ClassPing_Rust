@@ -1,0 +1,52 @@
+# ClassPing desktop: a native Rust client for macOS and Windows.
+#
+# One workspace, five crates, each with one job (see docs/ARCHITECTURE.md):
+#   domain        pure planner rules, no I/O, no clock reads
+#   storage       the on-device SQLite database
+#   sync          the honest saved / synced status, later Clerk + Supabase
+#   integrations  OS services behind traits (notifications, tray, keychain)
+#   app           the Slint window that wires the rest together
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/storage", "crates/sync", "crates/integrations", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+authors = ["Kelvin Wilch"]
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+# Internal crates, so every member names them the same way.
+classping-domain = { path = "crates/domain" }
+classping-storage = { path = "crates/storage" }
+classping-sync = { path = "crates/sync" }
+
+# Wall-clock dates: deadlines are local calendar days and times, never UTC
+# instants, so the naive types are exactly the right model (lib/deadline.ts).
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# `bundled` compiles SQLite into the binary, so no OS copy is needed.
+rusqlite = { version = "0.43", features = ["bundled"] }
+slint = "1.19"
+slint-build = "1.19"
+directories = "6"
+
+[workspace.lints.rust]
+# `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,
+# and forbid would refuse that. Our own code is still denied it.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Small release binaries and fast startup, the point of going native.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

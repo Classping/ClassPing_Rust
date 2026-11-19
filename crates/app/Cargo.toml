@@ -1,0 +1,28 @@
+[package]
+name = "classping-app"
+description = "The ClassPing desktop window: a native Slint UI over the planner crates."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "classping"
+path = "src/main.rs"
+
+[dependencies]
+classping-domain.workspace = true
+classping-storage.workspace = true
+classping-sync.workspace = true
+chrono.workspace = true
+directories.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints]
+workspace = true
