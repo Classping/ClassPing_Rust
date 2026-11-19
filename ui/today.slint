@@ -71,6 +71,12 @@ export struct TodayData {
     next-name: string,
     next-slot: string,
     next-countdown: string,
+    // While an online class is in its join window: its link and "Join on Zoom".
+    next-join-url: string,
+    next-join-label: string,
+    // The bell: a dot while any recent ping is unread, and its spoken name.
+    bell-dot: bool,
+    bell-label: string,
     has-hero: bool,
     hero-id: string,
     hero-title: string,
@@ -472,6 +478,7 @@ component TonightList inherits GlassCard {
 
 component NextClassCard inherits GlassCard {
     in property <TodayData> data;
+    callback join(string);
     tinted: true;
     VerticalLayout {
         padding: 24px;
@@ -509,6 +516,13 @@ component NextClassCard inherits GlassCard {
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
+            }
+            // An online class in its join window: the link, one click away.
+            if root.data.next-join-url != "": PillButton {
+                text: root.data.next-join-label;
+                label: root.data.next-join-label + " (opens in your browser)";
+                height: 48px;
+                clicked => { root.join(root.data.next-join-url); }
             }
         }
         if !root.data.has-next: VerticalLayout {
@@ -657,6 +671,8 @@ export component TodayScreen inherits Rectangle {
     callback add-sample();
     callback toggle-theme();
     callback navigate(Screen);
+    callback open-pings();
+    callback join(string);
 
     ScrollView {
         VerticalLayout {
@@ -711,7 +727,12 @@ export component TodayScreen inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        RoundButton { icon: IconName.bell; label: "Recent pings (coming soon)"; }
+                        RoundButton {
+                            icon: IconName.bell;
+                            label: root.data.bell-label;
+                            dot: root.data.bell-dot;
+                            clicked => { root.open-pings(); }
+                        }
                     }
                 }
             }
@@ -861,6 +882,7 @@ export component TodayScreen inherits Rectangle {
                                 preferred-width: 10px;
                                 min-width: 240px;
                                 data: root.data;
+                                join(url) => { root.join(url); }
                             }
                         }
                     }

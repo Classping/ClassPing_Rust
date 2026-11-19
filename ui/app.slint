@@ -13,12 +13,13 @@ import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, 
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
+import { PingsSheet, PingRowData } from "pings.slint";
 import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -139,6 +140,8 @@ export component AppWindow inherits Window {
     in property <StudyData> study;
     in property <WeekData> week;
     in property <ClassDetailData> class-detail;
+    in property <[PingRowData]> pings;
+    in property <int> pings-unread;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -212,6 +215,11 @@ export component AppWindow inherits Window {
     callback task-remove-subtask(int);
     callback task-save();
     callback task-delete();
+    // Recent pings (crates/app/src/pings.rs) and online classes' Join.
+    callback open-pings();
+    callback pings-open(string, string);
+    callback pings-mark-read();
+    callback join-meeting(string);
     // The week planner (crates/domain/src/week.rs).
     callback week-step(int);
     callback week-open(string, int);
@@ -515,6 +523,8 @@ export component AppWindow inherits Window {
                     add-sample => { root.add-sample(); }
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
+                    open-pings => { root.open-pings(); }
+                    join(url) => { root.join-meeting(url); }
                 }
                 if root.screen == Screen.week: WeekScreen {
                     data: root.week;
@@ -522,6 +532,7 @@ export component AppWindow inherits Window {
                     open-block(key, col) => { root.week-open(key, col); }
                     edit-class(id) => { root.edit-class(id); }
                     dismiss-banner => { root.week-dismiss-banner(); }
+                    join(url) => { root.join-meeting(url); }
                 }
                 if root.screen == Screen.notes: NotesScreen {
                     rows: root.note-rows;
@@ -671,6 +682,16 @@ export component AppWindow inherits Window {
             data: root.class-detail;
             dismiss => { root.close-sheet(); }
             edit(id) => { root.edit-class(id); }
+            join(url) => { root.join-meeting(url); }
+        }
+        if root.sheet == Sheet.pings: PingsSheet {
+            width: root.width;
+            height: root.height;
+            rows: root.pings;
+            unread: root.pings-unread;
+            dismiss => { root.close-sheet(); }
+            open(task, class) => { root.pings-open(task, class); }
+            mark-read => { root.pings-mark-read(); }
         }
         if root.sheet == Sheet.study: StudySheet {
             width: root.width;

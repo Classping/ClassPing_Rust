@@ -11,6 +11,7 @@ use classping_domain::deadline::{Deadline, days_until, due_label, format_minutes
 use classping_domain::estimate::format_estimate;
 use classping_domain::initials::class_initials;
 use classping_domain::meetings::{self, Meeting};
+use classping_domain::online::{join_label, joinable_now};
 use classping_domain::term::is_within_term;
 use classping_domain::today::{
     countdown, day_caption, finals_progress, greeting, long_date, long_today, plan_heading, tonight_picks,
@@ -83,6 +84,10 @@ pub struct NextClass {
     pub slot: String,
     /// "2h 05m", or `None` for "Now".
     pub countdown: Option<String>,
+    /// The meeting link, while an online class is in its join window.
+    pub join_url: Option<String>,
+    /// "Join on Zoom".
+    pub join_label: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -258,22 +263,44 @@ pub fn build(
         })
         .collect();
 
-    let next = meetings::next_meeting(&all_meetings, now, in_term).map(|(m, date)| {
-        let start = date
-            .and_hms_opt(u32::from(m.start / 60), u32::from(m.start % 60), 0)
-            .unwrap_or(now);
+    // An online meeting that's on now, or starts within 10 minutes, takes over
+    // the Next class card with a Join button: the one moment the link matters.
+    let now_min = i32::try_from(now.hour() * 60 + now.minute()).unwrap_or(0);
+    let joinable = in_term(today)
+        .then(|| joinable_now(&all_meetings, DayIndex::of(today), now_min))
+        .flatten();
+    let slot = |m: &Meeting<'_>, date: NaiveDate| {
         let room = m.room.map(|r| format!(" · {r}")).unwrap_or_default();
-        NextClass {
+        format!(
+            "{} {} – {}{room}",
+            DayIndex::of(date).short_name(),
+            format_minutes(u32::from(m.start)),
+            format_minutes(u32::from(m.end))
+        )
+    };
+    let next = if let Some(m) = &joinable {
+        let url = m.class.meeting_url.clone();
+        Some(NextClass {
             name: m.class.name.clone(),
-            slot: format!(
-                "{} {} – {}{room}",
-                DayIndex::of(date).short_name(),
-                format_minutes(u32::from(m.start)),
-                format_minutes(u32::from(m.end))
-            ),
-            countdown: countdown(now, start),
-        }
-    });
+            slot: slot(m, today),
+            countdown: (now_min < i32::from(m.start)).then(|| format!("{}m", i32::from(m.start) - now_min)),
+            join_label: url.as_deref().map(join_label).unwrap_or_default(),
+            join_url: url,
+        })
+    } else {
+        meetings::next_meeting(&all_meetings, now, in_term).map(|(m, date)| {
+            let start = date
+                .and_hms_opt(u32::from(m.start / 60), u32::from(m.start % 60), 0)
+                .unwrap_or(now);
+            NextClass {
+                name: m.class.name.clone(),
+                slot: slot(&m, date),
+                countdown: countdown(now, start),
+                join_url: None,
+                join_label: String::new(),
+            }
+        })
+    };
 
     let hero = lead.map(|t| {
         let cls = class_of(&t.class_id);

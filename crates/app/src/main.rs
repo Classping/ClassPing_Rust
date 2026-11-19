@@ -14,6 +14,7 @@ mod classes;
 mod grades;
 mod nav;
 mod note_view;
+mod pings;
 mod sample;
 mod settings;
 mod snapshot;
@@ -216,6 +217,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
+            "pings" => s.sheet = nav::Sheet::Pings,
             // "class-detail" opens the week grid's first block.
             "class-detail" => {
                 let classes = active_classes(&s);
@@ -309,6 +311,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_notes(window, state);
     wire_study(window, state);
     wire_week(window, state);
+    wire_pings(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -1184,6 +1187,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Restore => Sheet::Restore,
         nav::Sheet::Study => Sheet::Study,
         nav::Sheet::ClassDetail => Sheet::ClassDetail,
+        nav::Sheet::Pings => Sheet::Pings,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -1911,6 +1915,72 @@ fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// A failed write must never pass silently; the UI shows it once sync status
 /// grows an error state for local failures (phase 1 follow-up).
+/// The pings read marker as local time: the synced epoch-ms value, clamped
+/// so a fast clock elsewhere can't hide future pings. `None` = never read.
+fn pings_read_at(p: &Profile) -> Option<NaiveDateTime> {
+    use chrono::TimeZone;
+    let ms = classping_domain::pings::effective_pings_read_at(p.extra.get("pingsReadAt"), now_ms());
+    (ms > 0)
+        .then(|| Local.timestamp_millis_opt(ms).single())
+        .flatten()
+        .map(|d| d.naive_local())
+}
+
+fn wire_pings(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_open_pings(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.sheet = nav::Sheet::Pings;
+            show_place(&w, &s);
+        });
+    }
+    {
+        // A ping about a task opens it; "Biology ended" opens a new
+        // assignment for that class (the web's capture prompt).
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_pings_open(move |task_id, class_id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let task = s.tasks.iter().find(|t| t.id == task_id.as_str()).cloned();
+            s.task_editor = match task {
+                Some(t) => tasks::Editor::edit(&t),
+                None => {
+                    let mut e = tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date());
+                    e.pick("class", &class_id);
+                    e
+                }
+            };
+            show_task_editor(&w, &s);
+            s.sheet = nav::Sheet::TaskEditor;
+            show_place(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_pings_mark_read(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let mut profile = s.profile.clone();
+            profile
+                .extra
+                .insert("pingsReadAt".into(), serde_json::json!(now_ms()));
+            report(s.db.save_profile(&profile, now_ms()));
+            report(s.reload());
+            refresh(&w, &s);
+        });
+    }
+    window.on_join_meeting(|url| {
+        // Re-checked here, so only an http(s) meeting link reaches the OS.
+        if let Some(href) = classping_domain::online::normalize_meeting_url(&url)
+            && let Err(e) = SystemLinkOpener.open(&href)
+        {
+            eprintln!("ClassPing could not open {href}: {e}");
+        }
+    });
+}
+
 /// The classes the week grid draws: live and not archived (`activeClasses`).
 fn active_classes(s: &State) -> Vec<ClassItem> {
     s.classes
@@ -1926,6 +1996,7 @@ fn show_week(w: &AppWindow, s: &State) {
     let classes = active_classes(s);
     let g = week::build(&classes, &s.profile, now(), s.week_offset);
     let banner = g.banner.as_ref().filter(|_| !s.week_banner_dismissed);
+    let join = g.join.as_ref().filter(|_| !s.week_banner_dismissed);
     w.set_week(WeekData {
         label: g.label.into(),
         range: g.range.into(),
@@ -1961,6 +2032,7 @@ fn show_week(w: &AppWindow, s: &State) {
                     height: b.height,
                     color: b.color as i32,
                     label: b.label.clone().into(),
+                    live: b.live,
                 })
                 .collect(),
         ),
@@ -1978,11 +2050,16 @@ fn show_week(w: &AppWindow, s: &State) {
         ),
         banner_title: banner.map(|b| b.title.clone()).unwrap_or_default().into(),
         banner_detail: banner.map(|b| b.detail.clone()).unwrap_or_default().into(),
+        // Dismissing the banner hides Join too, as on the web.
+        join_name: join.map(|j| j.name.clone()).unwrap_or_default().into(),
+        join_status: join.map(|j| j.status.clone()).unwrap_or_default().into(),
+        join_url: join.map(|j| j.url.clone()).unwrap_or_default().into(),
+        join_label: join.map(|j| j.label.clone()).unwrap_or_default().into(),
     });
     let detail = s
         .class_detail
         .as_ref()
-        .and_then(|(key, col)| week::class_detail(&classes, key, *col, &g.dates));
+        .and_then(|(key, col)| week::class_detail(&classes, key, *col, &g.dates, now()));
     if let Some(d) = detail {
         w.set_class_detail(ClassDetailData {
             class_id: d.class_id.into(),
@@ -2002,6 +2079,9 @@ fn show_week(w: &AppWindow, s: &State) {
                     .collect(),
             ),
             note: d.note.unwrap_or_default().into(),
+            meeting_url: d.meeting_url.unwrap_or_default().into(),
+            join_open: d.join_open,
+            join_label: d.join_label.into(),
         });
     }
 }
@@ -2268,7 +2348,29 @@ fn refresh(w: &AppWindow, s: &State) {
         }
         .into(),
     );
-    w.set_today(to_slint(view, &s.profile));
+    let pings = pings::build(&s.classes, &s.tasks, &s.profile, now(), pings_read_at(&s.profile));
+    let mut today_data = to_slint(view, &s.profile);
+    today_data.bell_dot = pings.unread > 0;
+    today_data.bell_label = pings.bell_label.clone().into();
+    w.set_today(today_data);
+    w.set_pings_unread(i32::try_from(pings.unread).unwrap_or(0));
+    w.set_pings(model(
+        pings
+            .rows
+            .into_iter()
+            .map(|r| PingRowData {
+                id: r.id.into(),
+                tag: r.tag.into(),
+                color: r.color.map_or(-1, |c| c as i32),
+                title: r.title.into(),
+                detail: r.detail.into(),
+                age: r.age.into(),
+                unread: r.unread,
+                task_id: r.task_id.unwrap_or_default().into(),
+                class_id: r.class_id.into(),
+            })
+            .collect(),
+    ));
     let (active, archived) = classes::cards(&s.classes);
     w.set_classes_active(model(active.into_iter().map(class_card).collect()));
     w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
@@ -2411,7 +2513,20 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         has_next: next.is_some(),
         next_name: next.as_ref().map(|n| n.name.clone()).unwrap_or_default().into(),
         next_slot: next.as_ref().map(|n| n.slot.clone()).unwrap_or_default().into(),
+        next_join_url: next
+            .as_ref()
+            .and_then(|n| n.join_url.clone())
+            .unwrap_or_default()
+            .into(),
+        next_join_label: next
+            .as_ref()
+            .map(|n| n.join_label.clone())
+            .unwrap_or_default()
+            .into(),
         next_countdown: next.and_then(|n| n.countdown).unwrap_or_default().into(),
+        // Filled in by `refresh`, which also builds the pings.
+        bell_dot: false,
+        bell_label: "Recent pings".into(),
         has_hero: hero.is_some(),
         hero_id: hero.as_ref().map(|h| h.id.clone()).unwrap_or_default().into(),
         hero_title: hero.as_ref().map(|h| h.title.clone()).unwrap_or_default().into(),

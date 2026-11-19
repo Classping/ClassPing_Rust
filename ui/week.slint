@@ -29,6 +29,7 @@ export struct WeekBlock {
     height: length,
     color: int,
     label: string,
+    live: bool,
 }
 
 export struct WeekChip {
@@ -49,6 +50,11 @@ export struct WeekData {
     unscheduled: [WeekChip],
     banner-title: string,
     banner-detail: string,
+    // An online class in its join window takes over the banner.
+    join-name: string,
+    join-status: string,
+    join-url: string,
+    join-label: string,
 }
 
 export struct DetailLine {
@@ -66,6 +72,9 @@ export struct ClassDetailData {
     day-line: string,
     rows: [DetailLine],
     note: string,
+    meeting-url: string,
+    join-open: bool,
+    join-label: string,
 }
 
 component RoundArrow inherits Pressable {
@@ -86,6 +95,7 @@ export component WeekScreen inherits Rectangle {
     callback open-block(string, int);
     callback edit-class(string);
     callback dismiss-banner();
+    callback join(string);
 
     // Width of the hour gutter at the left of the grid.
     property <length> gutter: 40px;
@@ -107,7 +117,39 @@ export component WeekScreen inherits Rectangle {
                 RoundArrow { glyph: "›"; label: "Next week"; y: (parent.height - self.height) / 2; clicked => { root.step(1); } }
             }
 
-            if root.data.banner-title != "": Pressable {
+            if root.data.join-url != "": Rectangle {
+                height: 68px;
+                border-radius: 20px;
+                background: Theme.glass-bg-strong;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+                accessible-role: groupbox;
+                accessible-label: root.data.join-name + ", " + root.data.join-status;
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: root.data.join-name; font-size: 14px; font-weight: 600; color: Theme.ink; overflow: elide; }
+                        Text { text: root.data.join-status; font-size: 13px; color: Theme.muted; }
+                    }
+                    PillButton {
+                        text: root.data.join-label;
+                        label: root.data.join-label + " (opens in your browser)";
+                        clicked => { root.join(root.data.join-url); }
+                    }
+                    Pressable {
+                        label: "Dismiss";
+                        width: 36px;
+                        border-radius: 18px;
+                        clicked => { root.dismiss-banner(); }
+                        Text { text: "×"; font-size: 20px; color: Theme.muted; }
+                    }
+                }
+            }
+            if root.data.join-url == "" && root.data.banner-title != "": Pressable {
                 label: root.data.banner-title + ". Dismiss";
                 height: 64px;
                 border-radius: 20px;
@@ -239,7 +281,18 @@ export component WeekScreen inherits Rectangle {
                                 padding-left: 9px;
                                 spacing: 2px;
                                 alignment: start;
-                                Text { text: b.short; font-size: 12px; font-weight: 700; color: Theme.subject-text(b.color); overflow: elide; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text { text: b.short; font-size: 12px; font-weight: 700; color: Theme.subject-text(b.color); overflow: elide; }
+                                    // Online now and open to join.
+                                    if b.live: Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 3px;
+                                        background: Theme.hero-from;
+                                    }
+                                }
                                 Text { text: b.time; font-size: 10.5px; font-weight: 600; color: Theme.subject-text(b.color).with-alpha(0.8); }
                             }
                         }
@@ -294,6 +347,7 @@ export component ClassDetailSheet inherits Rectangle {
     in property <ClassDetailData> data;
     callback dismiss();
     callback edit(string);
+    callback join(string);
 
     SheetFrame {
         width: root.width;
@@ -319,6 +373,24 @@ export component ClassDetailSheet inherits Rectangle {
                 horizontal-stretch: 1;
             }
             PillButton { text: "Edit class"; kind: PillKind.soft; clicked => { root.edit(root.data.class-id); } }
+        }
+        if root.data.meeting-url != "" && root.data.join-open: PillButton {
+            text: root.data.join-label;
+            label: root.data.join-label + " (opens in your browser)";
+            height: 48px;
+            clicked => { root.join(root.data.meeting-url); }
+        }
+        if root.data.meeting-url != "" && !root.data.join-open: Pressable {
+            label: "Meeting link, opens in your browser. Join opens 10 minutes before class";
+            height: 40px;
+            clicked => { root.join(root.data.meeting-url); }
+            Text {
+                x: 0px;
+                text: "Meeting link · Join opens 10 min before class";
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.brand-ink;
+            }
         }
         Rectangle {
             border-radius: 16px;

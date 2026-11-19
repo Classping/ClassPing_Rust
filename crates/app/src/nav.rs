@@ -64,6 +64,8 @@ pub enum Sheet {
     Study,
     /// A class's details, opened from a block on the week grid.
     ClassDetail,
+    /// Recent pings, opened from the bell on Today.
+    Pings,
 }
 
 /// Something the student asked for, by key or by menu.
