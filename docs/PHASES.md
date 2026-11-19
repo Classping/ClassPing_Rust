@@ -109,8 +109,22 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ☑ `domain::recurrence`, the tick spawn in one transaction, the editor's
     Repeat and Repeat until fields.
   - ☐ Rebase onto `main` (it predates 2b), Kelvin's click-through, merge.
-- ☐ **2d. Study timer.** Focus/break timer and study sessions. Web:
-  `components/StudyTimer.tsx`, `lib/` study helpers.
+- ◐ **2d. Study timer.** Focus/break timer and study sessions. Web:
+  `components/StudyTimer.tsx`, `lib/study.ts`, `lib/planning.ts`.
+  - ☑ `domain::study`: plans and Pomodoro rules (every `lib/study.test.ts`
+    case ported), `StudySession`, `normalizeStudySessions`, `studyMinutes`,
+    and the timer itself (wall-clock deadline, one block per tick, focus
+    blocks credited as they end).
+  - ☑ Schema v5 `study_sessions` rows (Supabase column names), migrated from
+    the kept JSON; backup v4 round trips.
+  - ☑ Study sheet from a saved task ("Start studying"): one block or
+    Pomodoro, ring, round dots, Pause/Stop, focus mode, "Mark it done";
+    the task sheet shows "Focused: 40 min recorded". Rendered in light and
+    dark with `CLASSPING_SHEET=study|study-run|study-zen`.
+  - ☐ Kelvin's click-through.
+  - Known gaps: no ambient sounds (needs an audio crate), no OS notification
+    when a block ends until 4a's notifier, no XP (gamification is off on
+    desktop), no progress bar in focus mode.
 - ☐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
 - ☐ **2f. Recent pings and online classes.** `recentPings`, `pingsReadAt`,
   Join button window (`lib/today.ts`, `lib/online-class.ts`).
