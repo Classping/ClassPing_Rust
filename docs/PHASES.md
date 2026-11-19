@@ -70,7 +70,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 2: planner parity
 
-- ◐ **2a. Notes.** Web: `lib/notes.ts`, `components/NoteEditor.tsx`,
+- ☑ **2a. Notes.** (PR #1) Web: `lib/notes.ts`, `components/NoteEditor.tsx`,
   `components/NoteReader.tsx`.
   - ☑ SQLite rows (schema v3), class filters and search, recovery, 30-day
     purge and backup v4 round trips.
@@ -90,9 +90,9 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ☐ Windows check: build, the `explorer` link opener, Ctrl shortcuts.
     CI uploads `windows-preview` (`classping.exe`) on every branch run.
   - ☑ Click-through on macOS (2026-11-19, scratch database): reader,
-    links, toolbar, shortcuts and tables reported working. Retest that a
-    ticked checkbox is still ticked after reopening; the scratch database
-    showed no saved tick afterwards.
+    links, toolbar, shortcuts and tables reported working. The checkbox
+    retest passed: a tick saves at once and is still there after a fresh
+    launch. The database is in WAL mode, so read it with its `-wal` file.
   - Known gaps, not planned for 2a: a highlight is drawn in highlighter ink,
     not on a yellow field (Slint `StyledText` has no background); inline code
     has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
@@ -100,8 +100,15 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     table row/column delete, or print/export.
 - ◐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
   simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests, `app/(app)/grades`.
-- ☐ **2c. Recurrence.** Weekly/monthly repeat, spawn next on completion,
+- ◐ **2c. Recurrence.** Weekly/monthly repeat, spawn next on completion,
   `repeatUntil`, no duplicate spawn. Web: `lib/store.tsx` (`setTaskDone`), tests.
+  - ☑ `domain::recurrence`: typed access to the web's `repeat`,
+    `repeatUntil`, `recurrenceParentId` (kept in `extra`, so no migration),
+    `next_repeat_date` (planning.test.ts ported), `next_occurrence`.
+  - ☑ Tick spawns the next copy in one transaction (`complete_task`); Undo
+    only un-ticks, as on the web.
+  - ☑ Task editor: Repeat None/Weekly/Monthly and Repeat until.
+  - ☐ Kelvin's click-through, then the PR.
 - ☐ **2d. Study timer.** Focus/break timer and study sessions. Web:
   `components/StudyTimer.tsx`, `lib/` study helpers.
 - ☐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
@@ -170,6 +177,10 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 ## Log
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
+
+- 2026-11-19: 2a Notes merged, PR #1. CI green on macOS and Windows;
+  checkbox tick verified to survive a relaunch; Windows hands-on check
+  still open.
 
 - 2026-11-19: 2a Notes PR opened (not merged): notes port, reader, editor;
   216 tests; macOS click-through passed, Windows not yet checked.
