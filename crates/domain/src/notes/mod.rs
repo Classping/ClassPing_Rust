@@ -15,6 +15,7 @@
 //! where the web's `.slice` could split an emoji's surrogate pair; that is
 //! the one deliberate difference.
 
+pub mod editor;
 pub mod markdown;
 pub mod reader;
 
@@ -318,7 +319,7 @@ pub(crate) fn strip_color_markers(s: &str) -> String {
 
 /// Length in bytes of the block marker `stripMarkers` removes from the start
 /// of a line: `^\s{0,3}(#{1,3}\s+|>\s?|[-*]\s+\[[ xX]\]\s*|[-*]\s+|\d+\.\s+)`.
-fn block_marker_len(line: &str) -> usize {
+pub(crate) fn block_marker_len(line: &str) -> usize {
     let lead: usize = line
         .chars()
         .take_while(|&c| is_js_space(c))

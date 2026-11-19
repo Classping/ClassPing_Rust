@@ -26,6 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
+use classping_domain::notes::editor::{self as note_editor, Format};
 use classping_domain::notes::markdown::safe_href;
 use classping_domain::notes::reader::toggle_check;
 use classping_domain::notes::{
@@ -778,6 +779,7 @@ fn show_notes(w: &AppWindow, s: &State) {
         })
         .collect();
     w.set_note_rows(model(rows));
+    w.set_note_status(note_status(s, false));
     w.set_note_query(s.note_query.clone().into());
     w.set_note_filter(s.note_filter.clone().into());
     if let Some(n) = &s.note_draft {
@@ -818,6 +820,33 @@ fn show_notes(w: &AppWindow, s: &State) {
             day: "".into(),
             blocks: model(Vec::new()),
         });
+    }
+}
+
+/// The editor footer for the open draft: full, in a table, unsaved or saved.
+fn note_status(s: &State, cursor_in_table: bool) -> NoteStatus {
+    let Some(draft) = &s.note_draft else {
+        return NoteStatus::default();
+    };
+    let budget = note_editor::budget(&draft.body);
+    let dirty = s.notes.iter().find(|n| n.id == draft.id) != Some(draft);
+    NoteStatus {
+        text: note_editor::status_label(budget, cursor_in_table, dirty).into(),
+        count: note_editor::budget_label(budget).into(),
+        tone: if budget.full { "danger" } else { "warn" }.into(),
+    }
+}
+
+/// A domain edit as the Slint struct; `None` is "nothing changed".
+fn note_edit(edit: Option<note_editor::Edit>) -> NoteEdit {
+    match edit {
+        Some(e) => NoteEdit {
+            ok: true,
+            text: e.text.into(),
+            anchor: i32::try_from(e.anchor).unwrap_or(i32::MAX),
+            cursor: i32::try_from(e.cursor).unwrap_or(i32::MAX),
+        },
+        None => NoteEdit::default(),
     }
 }
 
@@ -952,6 +981,34 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_format(move |action, text, anchor, cursor| {
+        let offset = |v: i32| usize::try_from(v).unwrap_or(0);
+        let edit =
+            Format::parse(&action).map(|f| note_editor::apply(&text, offset(anchor), offset(cursor), f));
+        let mut s = st.borrow_mut();
+        if let (Some(e), Some(note)) = (&edit, s.note_draft.as_mut()) {
+            note.body = e.text.clone();
+        }
+        if let Some(w) = weak.upgrade() {
+            w.set_note_status(note_status(&s, note_editor::in_table(&text, offset(cursor))));
+        }
+        note_edit(edit)
+    });
+    window.on_note_table_tab(|text, cursor, backwards| {
+        note_edit(note_editor::table_tab(
+            &text,
+            usize::try_from(cursor).unwrap_or(0),
+            backwards,
+        ))
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_caret(move |text, cursor| {
+        let in_table = note_editor::in_table(&text, usize::try_from(cursor).unwrap_or(0));
+        if let Some(w) = weak.upgrade() {
+            w.set_note_status(note_status(&st.borrow(), in_table));
         }
     });
     window.on_note_open_link(|url| {

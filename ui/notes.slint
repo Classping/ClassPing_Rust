@@ -1,6 +1,6 @@
 // Lecture notes: a searchable list and a Markdown editor. Rules live in Rust
 // (web lib/notes.ts); this file only displays data and reports actions.
-import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, Pressable, PillButton, PillKind } from "components.slint";
 import { Field } from "forms.slint";
@@ -51,6 +51,265 @@ export struct NoteEditorData {
     heading: string,
     day: string,
     blocks: [NoteBlock],
+}
+
+// The result of a toolbar command or a Tab in a table, from Rust
+// (classping_domain::notes::editor). `ok` is false when nothing changed.
+export struct NoteEdit {
+    ok: bool,
+    text: string,
+    anchor: int,
+    cursor: int,
+}
+
+// The editor's footer: save state or hint, and the character count once the
+// note nears its cap (`tone` is "warn" or "danger").
+export struct NoteStatus {
+    text: string,
+    count: string,
+    tone: string,
+}
+
+// A toolbar button. A bare TouchArea, not a Pressable: taking focus would
+// collapse the text selection the command is about to act on.
+component ToolButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> strong;
+    in property <bool> slanted;
+    in property <color> ink: Theme.ink;
+    callback clicked();
+    min-width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: touch.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: root.strong ? 750 : 600;
+            font-italic: root.slanted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One pen in the toolbar: a dot in the theme's ink for that colour.
+component PenButton inherits Rectangle {
+    in property <color> ink;
+    in property <string> label;
+    callback clicked();
+    width: 26px;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.ink;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+}
+
+component ToolDivider inherits Rectangle {
+    width: 9px;
+    Rectangle { width: 1px; height: 18px; background: Theme.line; }
+}
+
+// The note's Markdown source with the web editor's toolbar commands.
+// Every command is computed in Rust; this only reports the text and the
+// selection and shows what comes back.
+component NoteSourceEditor inherits VerticalLayout {
+    in property <string> body;
+    in property <string> note-id;
+    in property <NoteStatus> status;
+    callback edited(string);
+    callback format(string, string, int, int) -> NoteEdit;
+    callback table-tab(string, int, bool) -> NoteEdit;
+    callback caret(string, int);
+    callback save();
+    // The selection as last seen. A focus change resets the input's own
+    // anchor, so the toolbar reads these instead.
+    property <int> sel-anchor;
+    property <int> sel-cursor;
+    spacing: 8px;
+
+    // Another note was opened while this editor stayed on screen.
+    changed note-id => {
+        input.text = root.body;
+        root.sel-anchor = 0;
+        root.sel-cursor = 0;
+    }
+
+    public function run(action: string) {
+        root.apply(root.format(action, input.text, root.sel-anchor, root.sel-cursor));
+    }
+
+    function apply(e: NoteEdit) {
+        if e.ok {
+            input.text = e.text;
+            input.set-selection-offsets(e.anchor, e.cursor);
+            root.sel-anchor = e.anchor;
+            root.sel-cursor = e.cursor;
+            root.edited(e.text);
+            root.caret(e.text, e.cursor);
+        }
+        input.focus();
+    }
+
+    function track() {
+        // `anchor-` and `cursor-position-byte-offset` are Slint's own
+        // TextInput offsets (UTF-8 bytes); the std TextEdit hides them.
+        root.sel-anchor = input.anchor-position-byte-offset;
+        root.sel-cursor = input.cursor-position-byte-offset;
+        root.caret(input.text, root.sel-cursor);
+    }
+
+    // Two rows rather than a scrolling strip: every command stays in reach,
+    // as the web's one-row toolbar is on a wide screen.
+    VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 2px;
+            ToolButton { text: "H1"; label: "Heading 1"; strong: true; clicked => { root.run("h1"); } }
+            ToolButton { text: "H2"; label: "Heading 2"; strong: true; clicked => { root.run("h2"); } }
+            ToolButton { text: "H3"; label: "Heading 3"; strong: true; clicked => { root.run("h3"); } }
+            ToolButton { text: "Body"; label: "Body text"; clicked => { root.run("body"); } }
+            ToolDivider { }
+            ToolButton { text: "B"; label: "Bold"; strong: true; clicked => { root.run("bold"); } }
+            ToolButton { text: "I"; label: "Italic"; slanted: true; clicked => { root.run("italic"); } }
+            ToolButton { text: "U̲"; label: "Underline"; clicked => { root.run("underline"); } }
+            ToolButton { text: "H"; label: "Highlight"; strong: true; ink: Theme.note-mark-ink; clicked => { root.run("highlight"); } }
+            ToolDivider { }
+            PenButton { ink: Theme.note-pen-red; label: "Red pen"; clicked => { root.run("pen-red"); } }
+            PenButton { ink: Theme.note-pen-orange; label: "Orange pen"; clicked => { root.run("pen-orange"); } }
+            PenButton { ink: Theme.note-pen-green; label: "Green pen"; clicked => { root.run("pen-green"); } }
+            PenButton { ink: Theme.note-pen-blue; label: "Blue pen"; clicked => { root.run("pen-blue"); } }
+            PenButton { ink: Theme.note-pen-purple; label: "Purple pen"; clicked => { root.run("pen-purple"); } }
+            ToolButton { text: "A"; label: "Default colour"; clicked => { root.run("ink"); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 2px;
+            ToolButton { text: "•  List"; label: "Bulleted list"; clicked => { root.run("bullet"); } }
+            ToolButton { text: "1.  List"; label: "Numbered list"; clicked => { root.run("numbered"); } }
+            ToolButton { text: "[ ]  Checklist"; label: "Checklist"; clicked => { root.run("checklist"); } }
+            ToolDivider { }
+            ToolButton { text: "Quote"; label: "Quote"; clicked => { root.run("quote"); } }
+            ToolButton { text: "<>"; label: "Inline code"; strong: true; clicked => { root.run("code"); } }
+            ToolButton { text: "{ }"; label: "Code block"; strong: true; clicked => { root.run("code-block"); } }
+            ToolDivider { }
+            ToolButton { text: "Columns"; label: "Two columns"; clicked => { root.run("columns"); } }
+            ToolButton { text: "Table"; label: "Insert table"; clicked => { root.run("table"); } }
+            ToolButton { text: "Link"; label: "Link"; clicked => { root.run("link"); } }
+        }
+    }
+
+    Rectangle {
+        min-height: 260px;
+        vertical-stretch: 1;
+        background: Theme.input;
+        border-radius: Theme.radius-control;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.brand : Theme.line;
+        sv := ScrollView {
+            x: 12px;
+            y: 12px;
+            width: parent.width - 24px;
+            height: parent.height - 24px;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, input.preferred-height);
+            input := TextInput {
+                width: sv.visible-width;
+                text: root.body;
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.ink;
+                font-size: 15px;
+                selection-background-color: Theme.brand-soft;
+                selection-foreground-color: Theme.ink;
+                accessible-label: "Note body, Markdown";
+                edited => {
+                    root.edited(self.text);
+                    root.track();
+                }
+                cursor-position-changed(cpos) => {
+                    root.track();
+                    // Keep the caret in view (the std TextEdit's rule).
+                    if cpos.y + sv.content-y < 0px {
+                        sv.content-y = min(0px, -cpos.y);
+                    } else if cpos.y + sv.content-y > sv.visible-height - 20px {
+                        sv.content-y = min(0px, max(sv.visible-height - self.height, sv.visible-height - cpos.y - 20px));
+                    }
+                }
+                key-pressed(event) => {
+                    if (event.modifiers.control || event.modifiers.meta) && !event.modifiers.alt {
+                        if event.text == "s" || event.text == "S" {
+                            root.save();
+                            return accept;
+                        }
+                        if event.text == "b" || event.text == "B" {
+                            root.run("bold");
+                            return accept;
+                        }
+                        if event.text == "i" || event.text == "I" {
+                            root.run("italic");
+                            return accept;
+                        }
+                        if event.text == "u" || event.text == "U" {
+                            root.run("underline");
+                            return accept;
+                        }
+                    }
+                    // Tab walks a table's cells; elsewhere it stays a Tab.
+                    if event.text == Key.Tab || event.text == Key.Backtab {
+                        let e = root.table-tab(self.text, self.cursor-position-byte-offset, event.modifiers.shift || event.text == Key.Backtab);
+                        if e.ok {
+                            root.apply(e);
+                            return accept;
+                        }
+                    }
+                    reject
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: root.status.text;
+            font-size: 12px;
+            color: Theme.muted-2;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.status.count != "": Text {
+            text: root.status.count;
+            font-size: 12px;
+            font-weight: 650;
+            color: root.status.tone == "danger" ? Theme.danger-ink : Theme.warn-ink;
+        }
+    }
 }
 
 // A square checklist box, as the web draws it in the item's left gutter.
@@ -252,6 +511,7 @@ export component NotesScreen inherits Rectangle {
     in property <NoteEditorData> editor;
     in property <string> query;
     in property <string> selected-class;
+    in property <NoteStatus> status;
     callback search(string);
     callback filter(string);
     callback create();
@@ -264,6 +524,9 @@ export component NotesScreen inherits Rectangle {
     callback mode(bool);
     callback toggle-check(int);
     callback open-link(string);
+    callback format(string, string, int, int) -> NoteEdit;
+    callback table-tab(string, int, bool) -> NoteEdit;
+    callback caret(string, int);
     callback add-class();
     HorizontalLayout {
         padding: 36px;
@@ -389,13 +652,16 @@ export component NotesScreen inherits Rectangle {
                             for c in root.classes: PillButton { text: c.name; kind: PillKind.soft; clicked => { root.class-pick(c.id); } }
                         }
                     }
-                    TextEdit {
-                        text: root.editor.body;
-                        min-height: 260px;
+                    NoteSourceEditor {
+                        body: root.editor.body;
+                        note-id: root.editor.id;
+                        status: root.status;
                         vertical-stretch: 1;
-                        wrap: word-wrap;
-                        accessible-label: "Note body, Markdown";
                         edited(t) => { root.field("body", t); }
+                        format(action, text, anchor, cursor) => { return root.format(action, text, anchor, cursor); }
+                        table-tab(text, cursor, back) => { return root.table-tab(text, cursor, back); }
+                        caret(text, cursor) => { root.caret(text, cursor); }
+                        save => { root.save(); }
                     }
                     if root.editor.error != "": Text { text: root.editor.error; font-size: 14px; color: Theme.danger; wrap: word-wrap; }
                     HorizontalLayout {
