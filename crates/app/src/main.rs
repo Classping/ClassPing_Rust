@@ -25,6 +25,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
+use classping_domain::notes::{MAX_NOTES, Note, fits_budget, matches_search, note_preview, note_title};
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::{Accent, ClassItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_storage::Database;
@@ -38,6 +39,11 @@ struct State {
     db: Database,
     classes: Vec<ClassItem>,
     tasks: Vec<TaskItem>,
+    notes: Vec<Note>,
+    note_query: String,
+    note_filter: String,
+    note_draft: Option<Note>,
+    note_error: String,
     profile: Profile,
     /// The day the week strip has selected, in days from today.
     offset: i64,
@@ -60,6 +66,7 @@ impl State {
     fn reload(&mut self) -> Result<(), classping_storage::StorageError> {
         self.classes = self.db.classes()?;
         self.tasks = self.db.tasks()?;
+        self.notes = self.db.notes_all()?;
         self.profile = self.db.profile()?;
         Ok(())
     }
@@ -100,6 +107,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         db,
         classes: Vec::new(),
         tasks: Vec::new(),
+        notes: Vec::new(),
+        note_query: String::new(),
+        note_filter: "*".into(),
+        note_draft: None,
+        note_error: String::new(),
         profile: Profile::default(),
         offset: 0,
         screen: nav::Screen::Today,
@@ -181,7 +193,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (weak, st) = (window.as_weak(), Rc::clone(&state));
     clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
         if let Some(w) = weak.upgrade() {
-            refresh(&w, &st.borrow());
+            let s = st.borrow();
+            // Rebinding a live TextEdit moves its caret. Notes has no clock
+            // labels, so leave its draft alone during the countdown tick.
+            if s.screen != nav::Screen::Notes {
+                refresh(&w, &s);
+            }
         }
     });
 
@@ -208,6 +225,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_recovery(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
+    wire_notes(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -715,6 +733,202 @@ fn class_card(c: classes::Card) -> ClassCard {
     }
 }
 
+fn show_notes(w: &AppWindow, s: &State) {
+    let rows = s
+        .notes
+        .iter()
+        .filter(|n| {
+            n.deleted_at.is_none()
+                && (s.note_filter == "*" || n.class_id == s.note_filter)
+                && matches_search(n, &s.note_query)
+        })
+        .map(|n| {
+            let class = s
+                .classes
+                .iter()
+                .find(|c| c.id == n.class_id)
+                .map(|c| c.name.as_str())
+                .unwrap_or("Inbox");
+            NoteRow {
+                id: n.id.clone().into(),
+                title: note_title(n).into(),
+                detail: format!("{} · {}", class, n.date).into(),
+                preview: note_preview(n).into(),
+            }
+        })
+        .collect();
+    w.set_note_rows(model(rows));
+    w.set_note_query(s.note_query.clone().into());
+    w.set_note_filter(s.note_filter.clone().into());
+    if let Some(n) = &s.note_draft {
+        let class_name = s
+            .classes
+            .iter()
+            .find(|c| c.id == n.class_id)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "Inbox".into());
+        w.set_note_editor(NoteEditorData {
+            id: n.id.clone().into(),
+            title: n.title.clone().into(),
+            date: n.date.clone().into(),
+            body: n.body.clone().into(),
+            class_id: n.class_id.clone().into(),
+            class_name: class_name.into(),
+            error: s.note_error.clone().into(),
+        });
+    } else {
+        w.set_note_editor(NoteEditorData {
+            id: "".into(),
+            title: "".into(),
+            date: "".into(),
+            body: "".into(),
+            class_id: "".into(),
+            class_name: "".into(),
+            error: "".into(),
+        });
+    }
+}
+
+fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_search(move |query| {
+        let mut s = st.borrow_mut();
+        s.note_query = query.to_string();
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_filter_change(move |id| {
+        let mut s = st.borrow_mut();
+        s.note_filter = id.to_string();
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_create(move || {
+        let mut s = st.borrow_mut();
+        s.note_error.clear();
+        s.note_draft = Some(Note {
+            id: new_id(),
+            class_id: String::new(),
+            task_id: None,
+            date: now().date().to_string(),
+            title: String::new(),
+            body: String::new(),
+            updated_at: now_ms(),
+            deleted_at: None,
+        });
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_select(move |id| {
+        let mut s = st.borrow_mut();
+        s.note_draft = s
+            .notes
+            .iter()
+            .find(|n| n.id == id.as_str() && n.deleted_at.is_none())
+            .cloned();
+        s.note_error.clear();
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let st = Rc::clone(state);
+    window.on_note_field(move |field, value| {
+        if let Some(note) = st.borrow_mut().note_draft.as_mut() {
+            match field.as_str() {
+                "title" => note.title = value.to_string(),
+                "date" => note.date = value.to_string(),
+                "body" => note.body = value.to_string(),
+                _ => {}
+            }
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_class(move |id| {
+        let mut s = st.borrow_mut();
+        if let Some(note) = s.note_draft.as_mut() {
+            note.class_id = id.to_string();
+        }
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_save(move || {
+        let mut s = st.borrow_mut();
+        let Some(mut note) = s.note_draft.clone() else {
+            return;
+        };
+        s.note_error = if classping_domain::deadline::parse_date(&note.date).is_none() {
+            "Enter a real date as YYYY-MM-DD.".into()
+        } else if note.title.chars().count() > 200 {
+            "Keep the title under 200 characters.".into()
+        } else if !fits_budget(&note.body) {
+            "A note can hold up to 20,000 characters.".into()
+        } else if s.notes.len() >= MAX_NOTES && !s.notes.iter().any(|n| n.id == note.id) {
+            "This planner has reached 400 notes.".into()
+        } else {
+            String::new()
+        };
+        if s.note_error.is_empty() {
+            note.updated_at = now_ms();
+            match s.db.save_note(&note) {
+                Ok(()) => {
+                    s.note_draft = Some(note);
+                    report(s.reload());
+                }
+                Err(e) => s.note_error = format!("Could not save this note: {e}"),
+            }
+        }
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_delete(move || {
+        let undo = {
+            let mut s = st.borrow_mut();
+            let Some(note) = s.note_draft.clone() else { return };
+            let saved = s.notes.iter().any(|n| n.id == note.id);
+            if !saved {
+                s.note_draft = None;
+                None
+            } else {
+                let at = now_ms();
+                match s.db.delete_note(&note.id, at) {
+                    Ok(()) => {
+                        report(s.reload());
+                        s.note_draft = None;
+                        let label = format!("{} deleted", note_title(&note));
+                        Some(PendingUndo {
+                            action: UndoAction::Delete(EntityKind::Note),
+                            id: note.id,
+                            label,
+                            at,
+                        })
+                    }
+                    Err(e) => {
+                        s.note_error = format!("Could not delete this note: {e}");
+                        None
+                    }
+                }
+            }
+        };
+        if let Some(w) = weak.upgrade() {
+            if let Some(undo) = undo {
+                offer_undo(&w, &st, undo);
+            } else {
+                refresh(&w, &st.borrow());
+            }
+        }
+    });
+}
+
 /// The ids the Slint menu sends back; one place, so they can't drift.
 fn menu_id(cmd: nav::Command) -> &'static str {
     use classping_domain::TaskKind;
@@ -1133,6 +1347,7 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let r = match u.action {
                 UndoAction::Delete(EntityKind::Class) => s.db.restore_class(&u.id, now),
                 UndoAction::Delete(EntityKind::Task) => s.db.restore_task(&u.id, now),
+                UndoAction::Delete(EntityKind::Note) => s.db.restore_note(&u.id, now),
                 UndoAction::Complete => s.db.set_task_done(&u.id, false, now).map(|_| ()),
             };
             report(r);
@@ -1148,12 +1363,14 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
         match trash::parse_key(key) {
             Some((EntityKind::Class, id)) => report(s.db.restore_class(id, now)),
             Some((EntityKind::Task, id)) => report(s.db.restore_task(id, now)),
+            Some((EntityKind::Note, id)) => report(s.db.restore_note(id, now)),
             None => {}
         }
     }));
     window.on_trash_purge(act(|s, key| match trash::parse_key(key) {
         Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
         Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
+        Some((EntityKind::Note, id)) => report(s.db.purge_note(id)),
         None => {}
     }));
     {
@@ -1164,8 +1381,12 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 match trash::parse_key(&r.key) {
                     Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
                     Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
+                    Some((EntityKind::Note, id)) => report(s.db.purge_note(id)),
                     None => {}
                 }
+            }
+            for n in s.notes.iter().filter(|n| n.deleted_at.is_some()) {
+                report(s.db.purge_note(&n.id));
             }
             s.undo = None;
         });
@@ -1212,17 +1433,34 @@ fn refresh(w: &AppWindow, s: &State) {
     let (active, archived) = classes::cards(&s.classes);
     w.set_classes_active(model(active.into_iter().map(class_card).collect()));
     w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
-    w.set_trash_rows(model(
-        trash::rows(&s.classes, &s.tasks, now_ms())
-            .into_iter()
-            .map(|r| TrashRow {
-                key: r.key.into(),
-                title: r.title.into(),
-                detail: r.detail.into(),
-                can_restore: r.can_restore,
-            })
-            .collect(),
-    ));
+    show_notes(w, s);
+    let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, now_ms())
+        .into_iter()
+        .map(|r| TrashRow {
+            key: r.key.into(),
+            title: r.title.into(),
+            detail: r.detail.into(),
+            can_restore: r.can_restore,
+        })
+        .collect();
+    for n in s.notes.iter().filter(|n| n.deleted_at.is_some()) {
+        let via_class = s
+            .classes
+            .iter()
+            .any(|c| c.id == n.class_id && c.deleted_at.is_some());
+        let days = classping_domain::recovery::days_until_purge(n.deleted_at.unwrap_or_default(), now_ms());
+        trash_rows.push(TrashRow {
+            key: trash::key(EntityKind::Note, &n.id).into(),
+            title: note_title(n).into(),
+            detail: if via_class {
+                "Note · comes back with its class".into()
+            } else {
+                format!("Note · {days} days left").into()
+            },
+            can_restore: !via_class,
+        });
+    }
+    w.set_trash_rows(model(trash_rows));
     show_task_list(w, s);
     w.set_undo_message(
         s.undo

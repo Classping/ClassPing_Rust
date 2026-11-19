@@ -1,0 +1,158 @@
+// Lecture notes: a searchable list and a Markdown editor. Rules live in Rust
+// (web lib/notes.ts); this file only displays data and reports actions.
+import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { Field } from "forms.slint";
+import { ClassCard } from "classes.slint";
+
+export struct NoteRow {
+    id: string,
+    title: string,
+    detail: string,
+    preview: string,
+}
+
+export struct NoteEditorData {
+    id: string,
+    title: string,
+    date: string,
+    body: string,
+    class-id: string,
+    class-name: string,
+    error: string,
+}
+
+export component NotesScreen inherits Rectangle {
+    in property <[NoteRow]> rows;
+    in property <[ClassCard]> classes;
+    in property <[ClassCard]> archived;
+    in property <NoteEditorData> editor;
+    in property <string> query;
+    in property <string> selected-class;
+    callback search(string);
+    callback filter(string);
+    callback create();
+    callback select(string);
+    callback field(string, string);
+    callback class-pick(string);
+    callback save();
+    callback remove();
+    callback edit-class(string);
+    callback add-class();
+    HorizontalLayout {
+        padding: 36px;
+        spacing: 24px;
+        VerticalLayout {
+            width: 330px;
+            spacing: 16px;
+            HorizontalLayout {
+                Text { text: "Notes"; font-size: 34px; font-weight: 700; color: Theme.ink; horizontal-stretch: 1; }
+                PillButton { text: "New note"; clicked => { root.create(); } }
+            }
+            LineEdit {
+                text: root.query;
+                placeholder-text: "Search notes";
+                accessible-label: "Search notes";
+                edited(t) => { root.search(t); }
+            }
+            ScrollView {
+                max-height: 52px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    PillButton { text: root.selected-class == "*" ? "✓ All" : "All"; kind: PillKind.soft; clicked => { root.filter("*"); } }
+                    PillButton { text: root.selected-class == "" ? "✓ Inbox" : "Inbox"; kind: PillKind.soft; clicked => { root.filter(""); } }
+                    for c in root.classes: PillButton { text: root.selected-class == c.id ? "✓ " + c.name : c.name; kind: PillKind.soft; clicked => { root.filter(c.id); } }
+                }
+            }
+            ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    if root.rows.length == 0: GlassCard {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+                            Text { text: root.query == "" ? "No notes yet" : "No matching notes"; font-size: 17px; font-weight: 650; color: Theme.ink; }
+                            Text { text: root.query == "" ? "Start with a thought from class." : "Try another search."; font-size: 14px; color: Theme.muted; }
+                        }
+                    }
+                    if root.rows.length > 0: GlassCard {
+                        VerticalLayout {
+                            for note in root.rows: Pressable {
+                                label: "Open " + note.title;
+                                min-height: 84px;
+                                border-radius: 16px;
+                                focus-radius: 16px;
+                                background: self.hovered ? Theme.glass-bg-strong : transparent;
+                                clicked => { root.select(note.id); }
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 4px;
+                                    Text { text: note.title; font-size: 16px; font-weight: 650; color: Theme.ink; overflow: elide; }
+                                    Text { text: note.detail; font-size: 13px; color: Theme.muted; overflow: elide; }
+                                    Text { text: note.preview; font-size: 13px; color: Theme.muted; overflow: elide; }
+                                }
+                            }
+                        }
+                    }
+                    Text { text: "Classes"; font-size: 20px; font-weight: 700; color: Theme.ink; }
+                    for c in root.classes: Pressable {
+                        label: "Edit class " + c.name;
+                        min-height: 44px;
+                        clicked => { root.edit-class(c.id); }
+                        Text { text: c.name; font-size: 15px; color: Theme.ink; }
+                    }
+                    if root.archived.length > 0: Text { text: "Archived classes"; font-size: 17px; font-weight: 700; color: Theme.ink; }
+                    for c in root.archived: Pressable {
+                        label: "Edit archived class " + c.name;
+                        min-height: 44px;
+                        clicked => { root.edit-class(c.id); }
+                        Text { text: c.name; font-size: 15px; color: Theme.muted; }
+                    }
+                    PillButton { text: "Add class"; kind: PillKind.soft; clicked => { root.add-class(); } }
+                }
+            }
+        }
+        GlassCard {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                if root.editor.id == "": Text {
+                    text: "Choose a note or make a new one.";
+                    font-size: 17px;
+                    color: Theme.muted;
+                }
+                if root.editor.id != "": VerticalLayout {
+                    spacing: 14px;
+                    Field { label: "Title (optional)"; text: root.editor.title; placeholder: "Lecture title"; edited(t) => { root.field("title", t); } }
+                    Field { label: "Date"; text: root.editor.date; placeholder: "YYYY-MM-DD"; edited(t) => { root.field("date", t); } }
+                    Text { text: "Class: " + root.editor.class-name; font-size: 14px; color: Theme.muted; }
+                    ScrollView {
+                        max-height: 92px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            PillButton { text: "Inbox"; kind: PillKind.soft; clicked => { root.class-pick(""); } }
+                            for c in root.classes: PillButton { text: c.name; kind: PillKind.soft; clicked => { root.class-pick(c.id); } }
+                        }
+                    }
+                    TextEdit {
+                        text: root.editor.body;
+                        min-height: 260px;
+                        vertical-stretch: 1;
+                        wrap: word-wrap;
+                        accessible-label: "Note body, Markdown";
+                        edited(t) => { root.field("body", t); }
+                    }
+                    if root.editor.error != "": Text { text: root.editor.error; font-size: 14px; color: Theme.danger; wrap: word-wrap; }
+                    HorizontalLayout {
+                        PillButton { text: "Delete note"; kind: PillKind.soft; clicked => { root.remove(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        PillButton { text: "Save note"; clicked => { root.save(); } }
+                    }
+                }
+            }
+        }
+    }
+}

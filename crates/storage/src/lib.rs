@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveTime;
 use classping_domain::deadline::{parse_date, parse_time};
+use classping_domain::notes::Note;
 use classping_domain::recovery::RETENTION_MS;
 use classping_domain::{
     ClassItem, ClassMeeting, DayIndex, Extra, Profile, SubjectColor, Subtask, TaskItem, TaskKind,
@@ -37,6 +38,7 @@ pub type Result<T> = std::result::Result<T, StorageError>;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_planner.sql"),
     include_str!("../migrations/0002_phase1.sql"),
+    include_str!("../migrations/0003_notes.sql"),
 ];
 
 /// Backup collections kept whole until the desktop has screens for them.
@@ -91,6 +93,19 @@ impl Database {
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
             let tx = self.conn.transaction()?;
             tx.execute_batch(sql)?;
+            if i == 2 {
+                // Phase 1 kept web notes as opaque JSON. Move them into rows in
+                // the same migration transaction, preserving every field.
+                let legacy: Option<String> = tx
+                    .query_row("SELECT data FROM kept WHERE key = 'notes'", [], |r| r.get(0))
+                    .optional()?;
+                if let Some(json) = legacy {
+                    for note in serde_json::from_str::<Vec<Note>>(&json)? {
+                        write_note(&tx, &note)?;
+                    }
+                    tx.execute("DELETE FROM kept WHERE key = 'notes'", [])?;
+                }
+            }
             tx.pragma_update(None, "user_version", i as i64 + 1)?;
             tx.commit()?;
         }
@@ -162,6 +177,10 @@ impl Database {
             "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE class_id = ?1 AND deleted_at IS NULL",
             params![id, at_ms],
         )?;
+        tx.execute(
+            "UPDATE notes SET deleted_at = ?2, updated_at = ?2 WHERE class_id = ?1 AND deleted_at IS NULL",
+            params![id, at_ms],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -188,6 +207,11 @@ impl Database {
                  WHERE class_id = ?1 AND deleted_at = ?2",
                 params![id, stamp, now_ms],
             )?;
+            tx.execute(
+                "UPDATE notes SET deleted_at = NULL, updated_at = ?3
+                 WHERE class_id = ?1 AND deleted_at = ?2",
+                params![id, stamp, now_ms],
+            )?;
         }
         tx.execute(
             "UPDATE classes SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1",
@@ -205,6 +229,7 @@ impl Database {
     /// A class can't outlive its tasks, so they go first, in the same commit.
     pub fn purge_class(&mut self, id: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM notes WHERE class_id = ?1", [id])?;
         tx.execute("DELETE FROM tasks WHERE class_id = ?1", [id])?;
         tx.execute("DELETE FROM classes WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -222,11 +247,20 @@ impl Database {
             [cutoff],
         )?;
         gone += tx.execute(
+            "DELETE FROM notes WHERE class_id IN
+                 (SELECT id FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1)",
+            [cutoff],
+        )?;
+        gone += tx.execute(
             "DELETE FROM classes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
             [cutoff],
         )?;
         gone += tx.execute(
             "DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
+            [cutoff],
+        )?;
+        gone += tx.execute(
+            "DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at <= ?1",
             [cutoff],
         )?;
         tx.commit()?;
@@ -243,7 +277,52 @@ impl Database {
             let (key, data) = row?;
             out.insert(key, serde_json::from_str(&data)?);
         }
+        out.insert("notes".into(), serde_json::to_value(self.notes_all()?)?);
         Ok(out)
+    }
+
+    pub fn notes_all(&self) -> Result<Vec<Note>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,class_id,task_id,date,title,body,updated_at,deleted_at FROM notes ORDER BY date DESC, updated_at DESC"
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Note {
+                id: r.get(0)?,
+                class_id: r.get(1)?,
+                task_id: r.get(2)?,
+                date: r.get(3)?,
+                title: r.get(4)?,
+                body: r.get(5)?,
+                updated_at: r.get(6)?,
+                deleted_at: r.get(7)?,
+            })
+        })?;
+        rows.map(|row| row.map_err(StorageError::from)).collect()
+    }
+
+    pub fn save_note(&self, note: &Note) -> Result<()> {
+        write_note(&self.conn, note)
+    }
+
+    pub fn delete_note(&self, id: &str, deleted_at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE notes SET deleted_at=?2, updated_at=?2 WHERE id=?1 AND deleted_at IS NULL",
+            params![id, deleted_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn restore_note(&self, id: &str, now_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE notes SET deleted_at=NULL, updated_at=?2 WHERE id=?1",
+            params![id, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn purge_note(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM notes WHERE id=?1", [id])?;
+        Ok(())
     }
 
     /// Apply a restore: every row lands, or none does. `replace` first clears
@@ -252,7 +331,7 @@ impl Database {
     pub fn restore(&mut self, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         if replace {
-            tx.execute_batch("DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
+            tx.execute_batch("DELETE FROM notes; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
         }
         for c in &snap.classes {
             write_class(&tx, c, now_ms)?;
@@ -261,6 +340,12 @@ impl Database {
             write_task(&tx, t, now_ms)?;
         }
         for (key, value) in &snap.kept {
+            if key == "notes" {
+                for note in serde_json::from_value::<Vec<Note>>(value.clone())? {
+                    write_note(&tx, &note)?;
+                }
+                continue;
+            }
             tx.execute(
                 "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
@@ -308,6 +393,27 @@ impl Database {
 }
 
 // The SQL for each write lives once, in free functions over any connection.
+
+fn write_note(conn: &Connection, note: &Note) -> Result<()> {
+    conn.execute(
+        "INSERT INTO notes (id,class_id,task_id,date,title,body,updated_at,deleted_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+         ON CONFLICT(id) DO UPDATE SET class_id=excluded.class_id,
+         task_id=excluded.task_id,date=excluded.date,title=excluded.title,
+         body=excluded.body,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at",
+        params![
+            note.id,
+            note.class_id,
+            note.task_id,
+            note.date,
+            note.title,
+            note.body,
+            note.updated_at,
+            note.deleted_at
+        ],
+    )?;
+    Ok(())
+}
 
 fn write_profile(conn: &Connection, p: &Profile, now_ms: i64) -> Result<()> {
     conn.execute(
@@ -618,7 +724,7 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as i64);
         let t = &db.tasks().unwrap()[0];
         assert_eq!(t.title, "Essay");
         assert!(t.subtasks.is_empty() && t.extra.is_empty() && t.notes.is_none());
@@ -662,6 +768,61 @@ mod tests {
         assert_eq!(tasks, file.tasks);
         assert_eq!(again.kept, file.kept);
         assert_eq!(db.profile().unwrap().username, "kel");
+    }
+
+    #[test]
+    fn notes_round_trip_through_backup_and_recovery() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        let note = Note {
+            id: "n1".into(),
+            class_id: "bio".into(),
+            task_id: None,
+            date: "2026-09-01".into(),
+            title: "Lecture".into(),
+            body: "**Ionic** bonds".into(),
+            updated_at: 10,
+            deleted_at: None,
+        };
+        db.save_note(&note).unwrap();
+        assert_eq!(db.kept().unwrap()["notes"][0]["body"], "**Ionic** bonds");
+        db.delete_class("bio", 20).unwrap();
+        assert_eq!(db.notes_all().unwrap()[0].deleted_at, Some(20));
+        db.restore_class("bio", 30).unwrap();
+        assert_eq!(db.notes_all().unwrap()[0].deleted_at, None);
+        let snap = Snapshot {
+            classes: vec![class("bio")],
+            kept: Kept::from([("notes".into(), serde_json::json!([note]))]),
+            ..Snapshot::default()
+        };
+        db.restore(&snap, true, 40).unwrap();
+        assert_eq!(db.notes_all().unwrap().len(), 1);
+        assert_eq!(db.kept().unwrap()["notes"][0]["title"], "Lecture");
+        db.delete_note("n1", 50).unwrap();
+        assert_eq!(db.purge_expired(50 + RETENTION_MS - 1).unwrap(), 0);
+        assert_eq!(db.purge_expired(50 + RETENTION_MS).unwrap(), 1);
+        assert!(db.notes_all().unwrap().is_empty());
+    }
+
+    #[test]
+    fn v2_kept_notes_move_into_rows_in_the_migration() {
+        let path = std::env::temp_dir().join(format!("classping-notes-{}.sqlite", std::process::id()));
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch(MIGRATIONS[1]).unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            conn.execute(
+                "INSERT INTO kept (key,data,updated_at) VALUES ('notes',?1,1)",
+                [r#"[{"id":"n1","classId":"","date":"2026-09-01","title":"","body":"hello","updatedAt":1}]"#],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.notes_all().unwrap()[0].body, "hello");
+        assert_eq!(db.kept().unwrap()["notes"][0]["id"], "n1");
+        drop(db);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
