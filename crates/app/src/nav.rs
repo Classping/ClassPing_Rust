@@ -57,6 +57,8 @@ pub enum Sheet {
     GradeEditor,
     /// The restore preview, after a backup file is picked.
     Restore,
+    /// The study timer, opened from a saved task's sheet.
+    Study,
 }
 
 /// Something the student asked for, by key or by menu.

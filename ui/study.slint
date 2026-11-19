@@ -1,0 +1,358 @@
+// The study timer (the web's components/StudyTimer.tsx): pick a length or a
+// Pomodoro, run it, and see it end.
+//
+// Layout only. Rust owns the timer (crates/domain/src/study.rs) and turns it
+// into StudyData (crates/app/src/study.rs), including the ring's arc; this
+// file shows it and reports taps.
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+
+export struct StudyData {
+    // "setup", "running", "paused" or "done".
+    phase: string,
+    pomodoro: bool,
+    eyebrow: string,
+    title: string,
+    presets: [int],
+    minutes: int,
+    minutes-text: string,
+    focus: int,
+    rounds: int,
+    round-choices: [int],
+    summary: string,
+    start-label: string,
+    clock: string,
+    caption: string,
+    ring: string,
+    is-break: bool,
+    // 0 done, 1 current, 2 ahead.
+    dots: [int],
+    done-line: string,
+    can-finish: bool,
+    toggle-label: string,
+    zen: bool,
+    zen-heading: string,
+}
+
+component Eyebrow inherits Text {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.muted-2;
+    horizontal-alignment: center;
+}
+
+// A big square-ish pick: "25 / min", or a round count.
+component PickTile inherits Pressable {
+    in property <string> big;
+    in property <string> small;
+    in property <bool> on;
+    height: 58px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-control;
+    focus-radius: Theme.radius-control;
+    accessible-checked: on;
+    background: on ? Theme.hero-from : (self.hovered ? Theme.surface-2 : Theme.input);
+    animate background { duration: 150ms; }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.big;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            color: root.on ? Theme.on-brand : Theme.muted;
+        }
+        if root.small != "": Text {
+            text: root.small;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            color: root.on ? Theme.on-brand : Theme.muted;
+        }
+    }
+}
+
+// The mode switch: two halves of one pill.
+component Segment inherits Pressable {
+    in property <string> text;
+    in property <bool> on;
+    height: 36px;
+    horizontal-stretch: 1;
+    border-radius: 11px;
+    focus-radius: 11px;
+    label: text;
+    accessible-checked: on;
+    background: on ? Theme.card : transparent;
+    drop-shadow-blur: on ? 4px : 0px;
+    drop-shadow-color: Theme.glass-shadow;
+    Text {
+        text: root.text;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: root.on ? Theme.ink : Theme.muted;
+    }
+}
+
+// The countdown ring with the time inside it.
+component Ring inherits Rectangle {
+    in property <string> arc;
+    in property <bool> is-break;
+    in property <string> clock;
+    in property <string> caption;
+    in property <string> done-line;
+    in property <bool> done;
+    width: 180px;
+    height: 180px;
+    accessible-role: text;
+    accessible-label: done ? done-line : clock + " " + caption;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 180;
+        viewbox-height: 180;
+        commands: "M 90 16 A 74 74 0 1 1 90 164 A 74 74 0 1 1 90 16";
+        stroke: Theme.input;
+        stroke-width: 11px;
+    }
+    if root.arc != "": Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 180;
+        viewbox-height: 180;
+        commands: root.arc;
+        stroke: root.is-break ? Theme.good : Theme.brand;
+        stroke-width: 11px;
+        stroke-line-cap: round;
+    }
+    VerticalLayout {
+        alignment: center;
+        if root.done: Text {
+            text: "Done";
+            font-size: 30px;
+            font-weight: 700;
+            color: Theme.brand-ink;
+            horizontal-alignment: center;
+        }
+        if root.done: Text {
+            text: root.done-line;
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+        if !root.done: Text {
+            text: root.clock;
+            font-size: 38px;
+            font-weight: 600;
+            color: Theme.ink;
+            horizontal-alignment: center;
+        }
+        if !root.done: Text {
+            text: root.caption;
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.muted-2;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component StudySheet inherits Rectangle {
+    in property <StudyData> data;
+    callback dismiss();
+    callback mode(bool);
+    callback minutes(int);
+    callback type-minutes(string);
+    callback focus-pick(int);
+    callback rounds(int);
+    callback begin();
+    callback toggle();
+    callback stop();
+    callback zen(bool);
+    callback finish();
+    callback again();
+
+    property <bool> setup: data.phase == "setup";
+    property <bool> done: data.phase == "done";
+
+    if !root.data.zen: SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Study";
+        sheet-width: 460px;
+        dismiss => { root.dismiss(); }
+
+        VerticalLayout {
+            spacing: 4px;
+            Eyebrow { text: root.data.eyebrow; }
+            Text {
+                text: root.data.title;
+                font-size: 17px;
+                font-weight: 600;
+                color: Theme.ink;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if root.setup: VerticalLayout {
+            spacing: 14px;
+            Rectangle {
+                height: 44px;
+                border-radius: 14px;
+                background: Theme.surface-2;
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    Segment { text: "One block"; on: !root.data.pomodoro; clicked => { root.mode(false); } }
+                    Segment { text: "Pomodoro"; on: root.data.pomodoro; clicked => { root.mode(true); } }
+                }
+            }
+            if !root.data.pomodoro: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    for p in root.data.presets: PickTile {
+                        big: p;
+                        small: "min";
+                        label: p + " minutes";
+                        on: p == root.data.minutes;
+                        clicked => {
+                            root.minutes(p);
+                            own.text = root.data.minutes-text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: "OR SET"; font-size: 11.5px; font-weight: 700; color: Theme.muted-2; vertical-alignment: center; }
+                    own := LineEdit {
+                        text: root.data.minutes-text;
+                        input-type: number;
+                        accessible-label: "Minutes";
+                        font-size: 15px;
+                        horizontal-stretch: 1;
+                        edited(t) => { root.type-minutes(t); }
+                    }
+                    Text { text: "min"; font-size: 13.5px; color: Theme.muted; vertical-alignment: center; }
+                }
+            }
+            if root.data.pomodoro: VerticalLayout {
+                spacing: 10px;
+                Eyebrow { text: "FOCUS BLOCK"; horizontal-alignment: left; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    for p in root.data.presets: PickTile {
+                        big: p;
+                        small: "min";
+                        label: p + " minute focus blocks";
+                        on: p == root.data.focus;
+                        clicked => { root.focus-pick(p); }
+                    }
+                }
+                Eyebrow { text: "ROUNDS"; horizontal-alignment: left; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    for r in root.data.round-choices: PickTile {
+                        big: r;
+                        small: "";
+                        label: r + " rounds";
+                        on: r == root.data.rounds;
+                        clicked => { root.rounds(r); }
+                    }
+                }
+                Text {
+                    text: root.data.summary;
+                    font-size: 13px;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                }
+            }
+            PillButton { text: root.data.start-label; height: 50px; clicked => { root.begin(); } }
+            PillButton { text: "Not now"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+        }
+
+        if !root.setup: VerticalLayout {
+            spacing: 16px;
+            alignment: start;
+            if root.data.dots.length > 0: HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                accessible-role: text;
+                accessible-label: root.data.zen-heading;
+                for d in root.data.dots: Rectangle {
+                    width: d == 1 ? 20px : 8px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: d == 0 ? Theme.brand : d == 1 ? (root.data.is-break ? Theme.good : Theme.brand) : Theme.line-strong;
+                    animate width { duration: 200ms; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Ring {
+                    arc: root.data.ring;
+                    is-break: root.data.is-break;
+                    clock: root.data.clock;
+                    caption: root.data.caption;
+                    done-line: root.data.done-line;
+                    done: root.done;
+                }
+            }
+            if root.done: VerticalLayout {
+                spacing: 10px;
+                if root.data.can-finish: PillButton { text: "Mark it done"; height: 50px; clicked => { root.finish(); } }
+                PillButton { text: "Another session"; kind: PillKind.soft; clicked => { root.again(); } }
+                PillButton { text: "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            }
+            if !root.done: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    PillButton { text: "Stop"; kind: PillKind.soft; horizontal-stretch: 1; clicked => { root.stop(); } }
+                    PillButton { text: root.data.toggle-label; horizontal-stretch: 1; clicked => { root.toggle(); } }
+                }
+                PillButton { text: "Focus mode"; kind: PillKind.soft; clicked => { root.zen(true); } }
+            }
+        }
+    }
+
+    // Focus mode: everything the window can lose, lost. Just the block and a
+    // way back out (Esc works too).
+    if root.data.zen: Rectangle {
+        background: Theme.canvas;
+        accessible-role: groupbox;
+        accessible-label: "Focus mode: " + root.data.title;
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            Eyebrow { text: root.data.zen-heading; }
+            Text {
+                text: root.data.title;
+                font-size: 15px;
+                font-weight: 500;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.clock;
+                font-size: 72px;
+                font-weight: 600;
+                color: root.data.is-break ? Theme.good : Theme.brand-ink;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                PillButton { text: root.data.toggle-label; kind: PillKind.soft; clicked => { root.toggle(); } }
+                PillButton { text: "Exit"; kind: PillKind.soft; clicked => { root.zen(false); } }
+            }
+        }
+    }
+}

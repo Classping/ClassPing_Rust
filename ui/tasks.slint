@@ -46,6 +46,10 @@ export struct TaskEditorData {
     repeat: string,
     repeat-until: string,
     error: string,
+    // A saved task's focus time ("40 min recorded"); empty for a new one.
+    focused: string,
+    // Open, saved and not a reminder: "Start studying" shows.
+    can-study: bool,
 }
 
 component Section inherits VerticalLayout {
@@ -87,6 +91,7 @@ export component TaskEditor inherits Rectangle {
     callback remove-subtask(int);
     callback save();
     callback delete();
+    callback study();
 
     SheetFrame {
         width: root.width;
@@ -101,6 +106,21 @@ export component TaskEditor inherits Rectangle {
             form := VerticalLayout {
                 padding-right: 14px;
                 spacing: 18px;
+                if root.data.focused != "": HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: "Focused: " + root.data.focused;
+                        font-size: 14px;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if root.data.can-study: PillButton {
+                        text: "Start studying";
+                        kind: PillKind.soft;
+                        clicked => { root.study(); }
+                    }
+                }
                 ChoiceRow {
                     items: root.data.kinds;
                     selected: root.data.kind;
