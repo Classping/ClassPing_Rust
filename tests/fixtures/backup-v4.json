@@ -1,0 +1,118 @@
+{
+  "app": "ClassPing",
+  "schemaVersion": 4,
+  "exportedAt": "2026-11-19T12:00:00.000Z",
+  "data": {
+    "classes": [
+      {
+        "id": "c1",
+        "name": "Chemistry",
+        "short": "CHEM",
+        "color": "teal",
+        "days": [
+          0,
+          2
+        ],
+        "start": 540,
+        "end": 615,
+        "remindBefore": 15,
+        "alarm": true,
+        "room": "Sci 204",
+        "instructor": "Dr. Okafor",
+        "credits": 4,
+        "additionalMeetings": [
+          {
+            "id": "lab",
+            "days": [
+              3
+            ],
+            "start": 780,
+            "end": 900,
+            "room": "Lab 2",
+            "label": "Lab"
+          }
+        ]
+      },
+      {
+        "id": "c2",
+        "name": "Seminar",
+        "short": "Semin",
+        "color": "amber",
+        "days": [],
+        "start": 600,
+        "end": 660,
+        "remindBefore": 10,
+        "alarm": false,
+        "archived": true,
+        "meetingUrl": "https://zoom.us/j/1",
+        "deletedAt": 1790000000000
+      }
+    ],
+    "tasks": [
+      {
+        "id": "t1",
+        "title": "Essay",
+        "classId": "c1",
+        "due": "2026-09-07",
+        "dueTime": "23:30",
+        "reminder": true,
+        "done": false,
+        "kind": "exam",
+        "estimateMinutes": 90,
+        "notes": "Ch 1-4",
+        "repeat": "weekly",
+        "subtasks": [
+          {
+            "id": "s1",
+            "title": "Outline",
+            "done": true
+          }
+        ]
+      },
+      {
+        "id": "t2",
+        "title": "Buy pens",
+        "classId": "",
+        "due": null,
+        "reminder": false,
+        "done": true
+      }
+    ],
+    "grades": [
+      {
+        "id": "g1",
+        "classId": "c1",
+        "title": "Midterm",
+        "score": 82,
+        "max": 100,
+        "weight": 30,
+        "date": "2026-09-01"
+      }
+    ],
+    "notes": [
+      {
+        "id": "n1",
+        "classId": "c1",
+        "date": "2026-09-01",
+        "title": "Lecture 1",
+        "body": "Ionic bonds",
+        "updatedAt": 1
+      }
+    ],
+    "taskPlans": [],
+    "studySessions": [],
+    "profile": {
+      "username": "kel",
+      "theme": "dark",
+      "accent": "ocean",
+      "finalsDate": "2026-12-10",
+      "gradeScale": "standard",
+      "termStart": "2026-09-01",
+      "termEnd": "2026-12-18",
+      "termName": "Fall 2026"
+    },
+    "xp": {
+      "total": 120
+    }
+  }
+}

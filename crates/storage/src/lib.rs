@@ -626,6 +626,44 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// 1f end to end: the web's own backup file, restored into SQLite and
+    /// exported again, comes back class for class and task for task.
+    #[test]
+    fn a_web_backup_survives_the_database() {
+        use classping_domain::backup::{Mode, apply_restore, build_backup, validate_backup};
+        let raw = include_str!("../../../tests/fixtures/backup-v4.json");
+        let file = validate_backup(raw).unwrap();
+        let mut db = Database::open_in_memory().unwrap();
+        let r = apply_restore(&file, &db.profile().unwrap(), &db.kept().unwrap(), Mode::Merge);
+        let snap = Snapshot {
+            classes: r.classes,
+            tasks: r.tasks,
+            profile: Some(r.profile),
+            kept: r.kept,
+        };
+        db.restore(&snap, false, 1).unwrap();
+
+        let out = build_backup(
+            &db.classes().unwrap(),
+            &db.tasks().unwrap(),
+            &db.profile().unwrap(),
+            &db.kept().unwrap(),
+            "2026-11-19T12:00:00.000Z",
+            "test",
+        );
+        let again = validate_backup(&out.to_string()).unwrap();
+        let by_id = |mut v: Vec<ClassItem>| {
+            v.sort_by(|a, b| a.id.cmp(&b.id));
+            v
+        };
+        assert_eq!(by_id(again.classes), by_id(file.classes));
+        let mut tasks = again.tasks;
+        tasks.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(tasks, file.tasks);
+        assert_eq!(again.kept, file.kept);
+        assert_eq!(db.profile().unwrap().username, "kel");
+    }
+
     #[test]
     fn refuses_a_database_from_a_newer_app() {
         let dir = std::env::temp_dir().join(format!("classping-test-{}", std::process::id()));

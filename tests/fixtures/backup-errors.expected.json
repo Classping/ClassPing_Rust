@@ -1,0 +1,12 @@
+{
+  "notJson": "That file isn't valid JSON, it may be damaged.",
+  "notObject": "That file doesn't look like a ClassPing backup.",
+  "otherApp": "That file wasn't exported from ClassPing.",
+  "future": "That backup was made by a newer version of ClassPing. Update the app, then try again.",
+  "empty": "That backup is empty, there's nothing to restore.",
+  "badMeeting": "This backup contains invalid class meeting times. Correct the file before restoring.",
+  "v1Warnings": [
+    "This is an older backup. It doesn't contain lecture notes or progress, those were added to backups later.",
+    "1 item in this file have no identifier and will be skipped."
+  ]
+}

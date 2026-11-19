@@ -1,0 +1,75 @@
+{
+  "merge": {
+    "plan": {
+      "mode": "merge",
+      "entities": {
+        "class": {
+          "added": 1,
+          "identical": 0,
+          "conflicting": 1,
+          "onlyHere": 0
+        },
+        "task": {
+          "added": 1,
+          "identical": 1,
+          "conflicting": 0,
+          "onlyHere": 1
+        },
+        "grade": {
+          "added": 1,
+          "identical": 0,
+          "conflicting": 0,
+          "onlyHere": 0
+        },
+        "note": {
+          "added": 1,
+          "identical": 0,
+          "conflicting": 0,
+          "onlyHere": 0
+        }
+      },
+      "planning": {
+        "taskPlans": {
+          "added": 0,
+          "identical": 0,
+          "conflicting": 0,
+          "onlyHere": 0
+        },
+        "studySessions": {
+          "added": 0,
+          "identical": 0,
+          "conflicting": 0,
+          "onlyHere": 0
+        }
+      },
+      "restoresPreferences": true,
+      "restoresProgress": true,
+      "warnings": [],
+      "totalChanges": 5
+    },
+    "lines": [
+      "classes: 1 new, 1 updated",
+      "assignments: 1 new, 1 already here",
+      "grade: 1 new",
+      "note: 1 new"
+    ],
+    "restoredProfile": {
+      "username": "kel",
+      "theme": "dark",
+      "accent": "ocean",
+      "finalsDate": "2026-12-10",
+      "gradeScale": "standard",
+      "termStart": "2026-09-01",
+      "termEnd": "2026-12-18",
+      "termName": "Fall 2026"
+    }
+  },
+  "replace": {
+    "lines": [
+      "classes: 1 new, 1 updated",
+      "assignments: 1 new, 1 already here, 1 removed",
+      "grade: 1 new",
+      "note: 1 new"
+    ]
+  }
+}

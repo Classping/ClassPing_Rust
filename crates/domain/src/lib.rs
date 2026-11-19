@@ -11,6 +11,7 @@
 //! crate has a bug.
 
 pub mod attention;
+pub mod backup;
 pub mod class_form;
 pub mod deadline;
 pub mod estimate;
@@ -18,6 +19,7 @@ pub mod initials;
 pub mod meetings;
 pub mod model;
 pub mod online;
+pub mod profile_form;
 pub mod recovery;
 pub mod task_form;
 pub mod task_view;
