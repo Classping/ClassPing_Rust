@@ -257,6 +257,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
+    wire_scale(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
     wire_notes(window, state);
@@ -1216,8 +1217,11 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 Err(e) => s.settings.error = format!("Could not save: {e}"),
                 Ok(()) => {
                     s.profile = p;
-                    // Show what was actually stored (finals may have moved).
+                    // Show what was actually stored (finals may have moved),
+                    // but keep the scale rows as typed: they save themselves.
+                    let scale = std::mem::take(&mut s.settings.scale);
                     s.settings = settings::Form::open(&s.profile);
+                    s.settings.scale = scale;
                     s.settings.status = "Saved.".into();
                     refresh(w, s);
                 }
@@ -1396,7 +1400,104 @@ fn show_settings(w: &AppWindow, s: &State) {
         ocean: s.profile.accent == Accent::Ocean,
         error: f.error.clone().into(),
         status: f.status.clone().into(),
+        scale: classping_domain::gpa::scale_id(&s.profile).as_str().into(),
+        scale_note: classping_domain::grade_form::scale_note(classping_domain::gpa::scale_id(&s.profile))
+            .into(),
     });
+    // Safe here: typing in a band only redraws the check, never this.
+    show_scale_rows(w, s);
+    show_scale_check(w, s);
+}
+
+/// The custom scale's rows. Only called when rows come or go: redrawing
+/// them while someone types would rebuild the fields under their cursor.
+fn show_scale_rows(w: &AppWindow, s: &State) {
+    w.set_scale_rows(model(
+        s.settings
+            .scale
+            .rows
+            .iter()
+            .map(|r| BandRow {
+                letter: r.letter.clone().into(),
+                min: r.min.clone().into(),
+                points: r.points.clone().into(),
+            })
+            .collect(),
+    ));
+}
+
+fn show_scale_check(w: &AppWindow, s: &State) {
+    let e = &s.settings.scale;
+    let text = |v: Vec<String>| model(v.into_iter().map(SharedString::from).collect());
+    w.set_scale_check(ScaleCheck {
+        issues: text(e.issues()),
+        preview: text(e.preview().unwrap_or_default()),
+        can_add: e.can_add(),
+        points_note: classping_domain::grade_form::points_note().into(),
+    });
+}
+
+/// The grading scale: the switch and the custom editor both save at once.
+fn wire_scale(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    use classping_domain::gpa::{ScaleId, default_scale, simple_scale};
+    use classping_domain::grade_form::{BandField, ScaleEditor, with_custom_scale, with_scale};
+    // Apply `f` to the editor, save the bands, redraw (the rows too if `rows`).
+    let edit = |rows: bool| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |f: &dyn Fn(&mut ScaleEditor)| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            f(&mut s.settings.scale);
+            s.profile = with_custom_scale(&s.profile, &s.settings.scale);
+            report(s.db.save_profile(&s.profile, now_ms()));
+            if rows {
+                show_scale_rows(&w, &s);
+            }
+            show_scale_check(&w, &s);
+            refresh(&w, &s);
+        }
+    };
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_scale(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.profile = with_scale(&s.profile, ScaleId::parse(&id));
+            report(s.db.save_profile(&s.profile, now_ms()));
+            show_settings(&w, &s);
+            refresh(&w, &s);
+        });
+    }
+    {
+        let typed = edit(false);
+        window.on_scale_band(move |i, field, text| {
+            let field = match field.as_str() {
+                "letter" => BandField::Letter,
+                "min" => BandField::Min,
+                _ => BandField::Points,
+            };
+            typed(&|e| e.set(usize::try_from(i).unwrap_or(usize::MAX), field, &text));
+        });
+    }
+    {
+        let shaped = edit(true);
+        window.on_scale_add(move || shaped(&ScaleEditor::add_row));
+    }
+    {
+        let shaped = edit(true);
+        window.on_scale_remove(move |i| shaped(&|e| e.remove_row(usize::try_from(i).unwrap_or(usize::MAX))));
+    }
+    {
+        let shaped = edit(true);
+        window.on_scale_start(move |id| {
+            let bands = if id == "simple" {
+                simple_scale()
+            } else {
+                default_scale()
+            };
+            shaped(&|e| *e = ScaleEditor::from_bands(&bands));
+        });
+    }
 }
 
 fn show_restore(w: &AppWindow, s: &State) {

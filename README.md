@@ -23,10 +23,14 @@ dark mode, Archivo font). The plan it follows is [docs/RustPrep.md](docs/RustPre
 - Tasks: Overdue, Today, Next 7 days, Later and No deadline, with tabs and
   filters. Ticking off offers Undo.
 - Deleting goes to Recently Deleted for 30 days, with Undo and Restore.
-- Settings: name, term dates, finals, attention window, look, and backups
-  in the web's format (export, and restore with a preview).
-- Everything saves to an on-device SQLite database. Rich note formatting,
-  grades, sign-in, sync and reminders come in later phases (see [docs/PHASES.md](docs/PHASES.md)).
+- Grades: GPA for the current term (credit-weighted), a goal per class with
+  "what do I still need?", past terms with their own GPA, and adding,
+  editing and deleting grades with a weight budget.
+- Settings: name, term dates, finals, attention window, grading scale
+  (A / A−, A / B / C, or your own bands), look, and backups in the web's
+  format (export, and restore with a preview).
+- Everything saves to an on-device SQLite database. Sign-in, sync and
+  reminders come in later phases (see [docs/PHASES.md](docs/PHASES.md)).
 
 ## Run it
 
@@ -47,7 +51,7 @@ Developer switches:
 | `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
 | `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
-| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task` |
+| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade` |
 | `CLASSPING_NOTE=read` | Open the newest note in the reader (`read`) or its source (`edit`) |
 | `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
 
