@@ -50,7 +50,9 @@ export global Theme {
     // The soft veil behind a menu or sheet (the web's `.menu-backdrop`), and
     // the text drawn straight on it.
     out property <color> backdrop: dark ? #000000A6 : #3A35304D;
-    out property <color> on-backdrop: #FFFFFFE6;
+    // Light mode's veil is a pale grey, so its text is dark (white measured
+    // 1.95:1 there); on black the veil is darker still, so white stays.
+    out property <color> on-backdrop: dark ? #FFFFFFE6 : #2A2622;
 
     // The Undo bar: a dark pill in both themes, like a system toast.
     out property <color> toast-bg: dark ? #26242A : #3A3530;
