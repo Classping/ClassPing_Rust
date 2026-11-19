@@ -83,6 +83,12 @@ struct State {
     study: Option<study::Run>,
     /// Ticks twice a second, only while a study block is running.
     study_clock: Timer,
+    /// The week planner: weeks from this one, and whether "starts soon" was
+    /// dismissed (kept while the app is open, like the web's page state).
+    week_offset: i64,
+    week_banner_dismissed: bool,
+    /// The block whose class sheet is open: (meeting key, column).
+    class_detail: Option<(String, usize)>,
 }
 
 impl State {
@@ -156,6 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         study_sessions: Vec::new(),
         study: None,
         study_clock: Timer::default(),
+        week_offset: 0,
+        week_banner_dismissed: false,
+        class_detail: None,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -207,6 +216,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
+            // "class-detail" opens the week grid's first block.
+            "class-detail" => {
+                let classes = active_classes(&s);
+                let g = classping_domain::week::build(&classes, &s.profile, now(), 0);
+                if let Some(b) = g.blocks.first() {
+                    s.screen = nav::Screen::Week;
+                    s.class_detail = Some((b.key.clone(), b.column));
+                    s.sheet = nav::Sheet::ClassDetail;
+                }
+            }
             // "study" opens the timer on the first open task; "study-run" has
             // it seven minutes into a block, "study-zen" in focus mode.
             mode if mode.starts_with("study") => {
@@ -289,6 +308,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_settings(window, state);
     wire_notes(window, state);
     wire_study(window, state);
+    wire_week(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -1163,6 +1183,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::GradeEditor => Sheet::GradeEditor,
         nav::Sheet::Restore => Sheet::Restore,
         nav::Sheet::Study => Sheet::Study,
+        nav::Sheet::ClassDetail => Sheet::ClassDetail,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -1189,6 +1210,7 @@ fn to_slint_screen(s: nav::Screen) -> Screen {
         nav::Screen::Settings => Screen::Settings,
         nav::Screen::About => Screen::About,
         nav::Screen::Trash => Screen::Trash,
+        nav::Screen::Week => Screen::Week,
     }
 }
 
@@ -1201,6 +1223,7 @@ fn from_slint_screen(s: Screen) -> nav::Screen {
         Screen::Settings => nav::Screen::Settings,
         Screen::About => nav::Screen::About,
         Screen::Trash => nav::Screen::Trash,
+        Screen::Week => nav::Screen::Week,
     }
 }
 
@@ -1888,6 +1911,133 @@ fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// A failed write must never pass silently; the UI shows it once sync status
 /// grows an error state for local failures (phase 1 follow-up).
+/// The classes the week grid draws: live and not archived (`activeClasses`).
+fn active_classes(s: &State) -> Vec<ClassItem> {
+    s.classes
+        .iter()
+        .filter(|c| !c.archived && c.deleted_at.is_none())
+        .cloned()
+        .collect()
+}
+
+/// Draw the week planner and, when one is open, a class's sheet.
+fn show_week(w: &AppWindow, s: &State) {
+    use classping_domain::week;
+    let classes = active_classes(s);
+    let g = week::build(&classes, &s.profile, now(), s.week_offset);
+    let banner = g.banner.as_ref().filter(|_| !s.week_banner_dismissed);
+    w.set_week(WeekData {
+        label: g.label.into(),
+        range: g.range.into(),
+        heads: model(
+            g.heads
+                .iter()
+                .map(|h| WeekHead {
+                    name: h.name.into(),
+                    date: h.date.to_string().into(),
+                    today: h.today,
+                })
+                .collect(),
+        ),
+        hours: model(
+            g.hours
+                .iter()
+                .map(|h| WeekHour {
+                    label: h.label.clone().into(),
+                    y: h.y,
+                })
+                .collect(),
+        ),
+        height: g.height,
+        blocks: model(
+            g.blocks
+                .iter()
+                .map(|b| WeekBlock {
+                    key: b.key.clone().into(),
+                    column: b.column as i32,
+                    short: b.short.clone().into(),
+                    time: b.time.clone().into(),
+                    top: b.top,
+                    height: b.height,
+                    color: b.color as i32,
+                    label: b.label.clone().into(),
+                })
+                .collect(),
+        ),
+        has_now: g.now_y.is_some(),
+        now_y: g.now_y.unwrap_or(0.0),
+        out_of_term: g.out_of_term.clone().unwrap_or_default().into(),
+        unscheduled: model(
+            g.unscheduled
+                .iter()
+                .map(|(id, name)| WeekChip {
+                    id: id.clone().into(),
+                    name: name.clone().into(),
+                })
+                .collect(),
+        ),
+        banner_title: banner.map(|b| b.title.clone()).unwrap_or_default().into(),
+        banner_detail: banner.map(|b| b.detail.clone()).unwrap_or_default().into(),
+    });
+    let detail = s
+        .class_detail
+        .as_ref()
+        .and_then(|(key, col)| week::class_detail(&classes, key, *col, &g.dates));
+    if let Some(d) = detail {
+        w.set_class_detail(ClassDetailData {
+            class_id: d.class_id.into(),
+            name: d.name.into(),
+            short: d.short.into(),
+            color: d.color as i32,
+            day_line: d.day_line.into(),
+            rows: model(
+                d.rows
+                    .into_iter()
+                    .map(|r| DetailLine {
+                        label: r.label.into(),
+                        value: r.value.into(),
+                        hint: r.hint.into(),
+                        muted: r.muted,
+                    })
+                    .collect(),
+            ),
+            note: d.note.unwrap_or_default().into(),
+        });
+    }
+}
+
+fn wire_week(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_week_step(move |step| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.week_offset += i64::from(step);
+            show_week(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_week_open(move |key, col| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.class_detail = Some((key.to_string(), usize::try_from(col).unwrap_or(0)));
+            s.sheet = nav::Sheet::ClassDetail;
+            show_week(&w, &s);
+            show_place(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_week_dismiss_banner(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.week_banner_dismissed = true;
+            show_week(&w, &s);
+        });
+    }
+}
+
 /// Draw the study sheet from the timer at this moment.
 fn show_study(w: &AppWindow, s: &State) {
     let Some(run) = &s.study else { return };
@@ -2123,6 +2273,7 @@ fn refresh(w: &AppWindow, s: &State) {
     w.set_classes_active(model(active.into_iter().map(class_card).collect()));
     w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
     show_notes(w, s);
+    show_week(w, s);
     let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, &s.grades, now_ms())
         .into_iter()
         .map(|r| TrashRow {

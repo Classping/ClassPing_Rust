@@ -125,7 +125,17 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Known gaps: no ambient sounds (needs an audio crate), no OS notification
     when a block ends until 4a's notifier, no XP (gamification is off on
     desktop), no progress bar in focus mode.
-- ☐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
+- ◐ **2e. Week grid.** The full week planner. Web: `app/(app)/week`.
+  - ☑ `domain::week`: week labels, a grid that hugs the timetable, blocks
+    per column (term days only), the now line, "starts soon" banner,
+    "Not yet scheduled", the out-of-term note and the class sheet's rows.
+  - ☑ Week screen ("Planner" on Today's week strip; Today stays lit in the
+    sidebar, as on the web) and the class sheet with Edit class. Rendered
+    with `CLASSPING_SCREEN=week` and `CLASSPING_SHEET=class-detail`.
+  - ☐ Kelvin's click-through.
+  - Known gaps: the class editor has no Teacher or Note field yet, so the
+    sheet shows them when a backup brought them but can't add them; the
+    Join banner and live dot are 2f.
 - ☐ **2f. Recent pings and online classes.** `recentPings`, `pingsReadAt`,
   Join button window (`lib/today.ts`, `lib/online-class.ts`).
 - ☐ **2g. Accessibility pass.** Every control reachable by keyboard with a

@@ -13,11 +13,12 @@ import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, 
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
+import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -136,6 +137,8 @@ export component AppWindow inherits Window {
     in property <ScaleCheck> scale-check;
     in property <GradeEditorData> grade-editor;
     in property <StudyData> study;
+    in property <WeekData> week;
+    in property <ClassDetailData> class-detail;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -209,6 +212,10 @@ export component AppWindow inherits Window {
     callback task-remove-subtask(int);
     callback task-save();
     callback task-delete();
+    // The week planner (crates/domain/src/week.rs).
+    callback week-step(int);
+    callback week-open(string, int);
+    callback week-dismiss-banner();
     // The study timer (crates/app/src/study.rs), opened from the task sheet.
     callback task-study();
     callback study-mode(bool);
@@ -369,7 +376,7 @@ export component AppWindow inherits Window {
                         Rectangle { height: 20px; }
                         VerticalLayout {
                             spacing: 4px;
-                            NavItem { text: "Today"; icon: IconName.home; active: root.screen == Screen.today; expanded: root.expanded; clicked => { root.go(Screen.today); } }
+                            NavItem { text: "Today"; icon: IconName.home; active: root.screen == Screen.today || root.screen == Screen.week; expanded: root.expanded; clicked => { root.go(Screen.today); } }
                             NavItem { text: "Notes"; icon: IconName.book; active: root.screen == Screen.notes; expanded: root.expanded; clicked => { root.go(Screen.notes); } }
                             NavItem { text: "Tasks"; icon: IconName.checklist; active: root.screen == Screen.tasks; expanded: root.expanded; badge: root.open-tasks; clicked => { root.go(Screen.tasks); } }
                             NavItem { text: "Grades"; icon: IconName.cap; active: root.screen == Screen.grades; expanded: root.expanded; clicked => { root.go(Screen.grades); } }
@@ -508,6 +515,13 @@ export component AppWindow inherits Window {
                     add-sample => { root.add-sample(); }
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
+                }
+                if root.screen == Screen.week: WeekScreen {
+                    data: root.week;
+                    step(n) => { root.week-step(n); }
+                    open-block(key, col) => { root.week-open(key, col); }
+                    edit-class(id) => { root.edit-class(id); }
+                    dismiss-banner => { root.week-dismiss-banner(); }
                 }
                 if root.screen == Screen.notes: NotesScreen {
                     rows: root.note-rows;
@@ -650,6 +664,13 @@ export component AppWindow inherits Window {
             save => { root.task-save(); }
             delete => { root.task-delete(); }
             study => { root.task-study(); }
+        }
+        if root.sheet == Sheet.class-detail: ClassDetailSheet {
+            width: root.width;
+            height: root.height;
+            data: root.class-detail;
+            dismiss => { root.close-sheet(); }
+            edit(id) => { root.edit-class(id); }
         }
         if root.sheet == Sheet.study: StudySheet {
             width: root.width;

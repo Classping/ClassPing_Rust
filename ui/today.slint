@@ -92,6 +92,7 @@ component WeekStrip inherits GlassCard {
     in property <[DayCell]> days;
     callback select(int);
     callback step(int);
+    callback planner();
 
     VerticalLayout {
         padding: 18px;
@@ -142,6 +143,22 @@ component WeekStrip inherits GlassCard {
                 focus-radius: 16px;
                 clicked => { root.step(7); }
                 Text { text: "›"; font-size: 20px; color: Theme.muted; }
+            }
+            // The full grid, like the web's "Planner" link on the strip.
+            Pressable {
+                label: "Open the week planner";
+                height: 32px;
+                width: planner-text.preferred-width + 24px;
+                border-radius: 16px;
+                focus-radius: 16px;
+                background: Theme.brand-soft;
+                clicked => { root.planner(); }
+                planner-text := Text {
+                    text: "Planner";
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Theme.brand-ink;
+                }
             }
         }
         HorizontalLayout {
@@ -796,6 +813,7 @@ export component TodayScreen inherits Rectangle {
                         days: root.data.days;
                         select(o) => { root.select-day(o); }
                         step(n) => { root.step-week(n); }
+                        planner => { root.navigate(Screen.week); }
                     }
                     if !root.wide: VerticalLayout {
                         padding-top: 20px;
