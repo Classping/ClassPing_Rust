@@ -12,11 +12,12 @@ import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.sli
 import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
+import { StudySheet, StudyData } from "study.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -134,6 +135,7 @@ export component AppWindow inherits Window {
     in property <[BandRow]> scale-rows;
     in property <ScaleCheck> scale-check;
     in property <GradeEditorData> grade-editor;
+    in property <StudyData> study;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -207,6 +209,19 @@ export component AppWindow inherits Window {
     callback task-remove-subtask(int);
     callback task-save();
     callback task-delete();
+    // The study timer (crates/app/src/study.rs), opened from the task sheet.
+    callback task-study();
+    callback study-mode(bool);
+    callback study-minutes(int);
+    callback study-type(string);
+    callback study-focus(int);
+    callback study-rounds(int);
+    callback study-start();
+    callback study-toggle();
+    callback study-stop();
+    callback study-zen(bool);
+    callback study-finish();
+    callback study-again();
 
     // Recently Deleted and Undo (crates/app/src/trash.rs).
     callback tasks-tab(string);
@@ -634,6 +649,24 @@ export component AppWindow inherits Window {
             remove-subtask(i) => { root.task-remove-subtask(i); }
             save => { root.task-save(); }
             delete => { root.task-delete(); }
+            study => { root.task-study(); }
+        }
+        if root.sheet == Sheet.study: StudySheet {
+            width: root.width;
+            height: root.height;
+            data: root.study;
+            dismiss => { root.close-sheet(); }
+            mode(p) => { root.study-mode(p); }
+            minutes(m) => { root.study-minutes(m); }
+            type-minutes(t) => { root.study-type(t); }
+            focus-pick(m) => { root.study-focus(m); }
+            rounds(r) => { root.study-rounds(r); }
+            begin => { root.study-start(); }
+            toggle => { root.study-toggle(); }
+            stop => { root.study-stop(); }
+            zen(on) => { root.study-zen(on); }
+            finish => { root.study-finish(); }
+            again => { root.study-again(); }
         }
     }
 }

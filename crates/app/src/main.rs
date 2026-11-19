@@ -17,6 +17,7 @@ mod note_view;
 mod sample;
 mod settings;
 mod snapshot;
+mod study;
 mod tasks;
 mod today;
 mod trash;
@@ -76,6 +77,12 @@ struct State {
     /// The class last picked on the Grades screen, kept while the app is open.
     grade_pick: Option<String>,
     grade_editor: grades::Editor,
+    /// Every finished focus block (the task sheet's "Focused" line).
+    study_sessions: Vec<classping_domain::study::StudySession>,
+    /// The study timer, while its sheet is open.
+    study: Option<study::Run>,
+    /// Ticks twice a second, only while a study block is running.
+    study_clock: Timer,
 }
 
 impl State {
@@ -84,6 +91,7 @@ impl State {
         self.tasks = self.db.tasks()?;
         self.notes = self.db.notes_all()?;
         self.grades = self.db.grades_all()?;
+        self.study_sessions = self.db.study_sessions()?;
         self.profile = self.db.profile()?;
         Ok(())
     }
@@ -145,6 +153,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         restore: None,
         grade_pick: None,
         grade_editor: grades::Editor::new_grade(&[], &[], None, now().date()),
+        study_sessions: Vec::new(),
+        study: None,
+        study_clock: Timer::default(),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -196,6 +207,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
+            // "study" opens the timer on the first open task; "study-run" has
+            // it seven minutes into a block, "study-zen" in focus mode.
+            mode if mode.starts_with("study") => {
+                if let Some(t) = s.tasks.iter().find(|t| study::can_study(t)).cloned() {
+                    s.task_editor = tasks::Editor::edit(&t);
+                    let mut run = study::Run::open(&t);
+                    if mode != "study" {
+                        run.timer.start(now_ms() - 7 * 60_000);
+                        run.timer.zen = mode == "study-zen";
+                    }
+                    s.study = Some(run);
+                    s.sheet = nav::Sheet::Study;
+                    show_study(&window, &s);
+                }
+            }
             "task" => run_command(
                 &window,
                 &mut s,
@@ -262,6 +288,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_task_list(window, state);
     wire_settings(window, state);
     wire_notes(window, state);
+    wire_study(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -392,6 +419,10 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
 }
 
 fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
+    if cmd == nav::Command::Close && s.sheet == nav::Sheet::Study {
+        close_study(w, s);
+        return;
+    }
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
@@ -746,6 +777,11 @@ fn choices(items: Vec<tasks::Choice>) -> ModelRc<Choice> {
 
 fn show_task_editor(w: &AppWindow, s: &State) {
     let v = s.task_editor.view(&s.classes, now().date());
+    let saved = s
+        .task_editor
+        .editing
+        .as_ref()
+        .and_then(|id| s.tasks.iter().find(|t| &t.id == id));
     w.set_task_editor(TaskEditorData {
         heading: v.heading.into(),
         editing: v.editing,
@@ -778,6 +814,10 @@ fn show_task_editor(w: &AppWindow, s: &State) {
         repeat: v.repeat.into(),
         repeat_until: v.repeat_until.into(),
         error: v.error.into(),
+        focused: saved
+            .map_or_else(String::new, |t| study::focused_line(&s.study_sessions, &t.id))
+            .into(),
+        can_study: saved.is_some_and(study::can_study),
     });
     w.set_task_can_repeat(v.show_repeat);
 }
@@ -1122,6 +1162,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::TaskEditor => Sheet::TaskEditor,
         nav::Sheet::GradeEditor => Sheet::GradeEditor,
         nav::Sheet::Restore => Sheet::Restore,
+        nav::Sheet::Study => Sheet::Study,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -1842,6 +1883,204 @@ fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// A failed write must never pass silently; the UI shows it once sync status
 /// grows an error state for local failures (phase 1 follow-up).
+/// Draw the study sheet from the timer at this moment.
+fn show_study(w: &AppWindow, s: &State) {
+    let Some(run) = &s.study else { return };
+    let v = study::sheet_view(run, now_ms());
+    let ints = |v: Vec<i32>| model(v);
+    w.set_study(StudyData {
+        phase: v.phase.into(),
+        pomodoro: v.pomodoro,
+        eyebrow: v.eyebrow.into(),
+        title: v.title.into(),
+        presets: ints(v.presets),
+        minutes: v.minutes,
+        minutes_text: v.minutes_text.into(),
+        focus: v.focus,
+        rounds: v.rounds,
+        round_choices: ints(v.round_choices),
+        summary: v.summary.into(),
+        start_label: v.start_label.into(),
+        clock: v.clock.into(),
+        caption: v.caption.into(),
+        ring: v.ring.into(),
+        is_break: v.is_break,
+        dots: ints(v.dots),
+        done_line: v.done_line.into(),
+        can_finish: v.can_finish,
+        toggle_label: v.toggle_label.into(),
+        zen: v.zen,
+        zen_heading: v.zen_heading.into(),
+    });
+}
+
+/// Run the half-second clock only while a block is running, so an idle
+/// sheet (or no sheet) never wakes the CPU.
+fn sync_study_clock(s: &State) {
+    let running = s
+        .study
+        .as_ref()
+        .is_some_and(|r| r.timer.phase == classping_domain::study::Phase::Running);
+    if running && !s.study_clock.running() {
+        s.study_clock.restart();
+    } else if !running && s.study_clock.running() {
+        s.study_clock.stop();
+    }
+}
+
+/// Esc or Close on the study sheet. Focus mode goes first; then the sheet
+/// closes back to the task it was opened from. Closing mid-block drops that
+/// block, as on the web: only finished focus blocks are recorded.
+fn close_study(w: &AppWindow, s: &mut State) {
+    let leave = s.study.as_mut().is_none_or(|r| r.timer.escape());
+    if !leave {
+        show_study(w, s);
+        return;
+    }
+    s.study = None;
+    sync_study_clock(s);
+    s.sheet = nav::Sheet::TaskEditor;
+    show_task_editor(w, s);
+    show_place(w, s);
+}
+
+fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        // The clock: one tick reads the time, lets the timer move on if the
+        // block ended, and records a finished focus block straight away, so
+        // stopping later can't lose it.
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        let tick = move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let at = now_ms();
+            let advance = s.study.as_mut().and_then(|r| {
+                let title = r.title.clone();
+                r.timer.tick(at, &title)
+            });
+            if let Some(advance) = advance {
+                // `advance.title`/`body` are the web's notification; they reach
+                // the OS once the notifier exists (phase 4a).
+                let record = s.study.as_ref().and_then(|r| r.record(&advance, new_id(), at));
+                if let Some(session) = record {
+                    report(s.db.add_study_session(&session));
+                    report(s.reload());
+                }
+                sync_study_clock(&s);
+            }
+            show_study(&w, &s);
+        };
+        let s = state.borrow();
+        s.study_clock
+            .start(TimerMode::Repeated, Duration::from_millis(500), tick);
+        s.study_clock.stop();
+    }
+    // Every tap: change the timer, keep the clock in step, redraw.
+    let act = |f: fn(&mut classping_domain::study::Timer, i64)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            if let Some(run) = s.study.as_mut() {
+                f(&mut run.timer, now_ms());
+            }
+            sync_study_clock(&s);
+            show_study(&w, &s);
+        }
+    };
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_task_study(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(task) = s
+                .task_editor
+                .editing
+                .as_ref()
+                .and_then(|id| s.tasks.iter().find(|t| &t.id == id))
+            else {
+                return;
+            };
+            s.study = Some(study::Run::open(task));
+            s.sheet = nav::Sheet::Study;
+            show_study(&w, &s);
+            show_place(&w, &s);
+        });
+    }
+    window.on_study_start(act(|t, now| t.start(now)));
+    window.on_study_toggle(act(|t, now| t.toggle(now)));
+    window.on_study_stop(act(|t, _| t.reset()));
+    window.on_study_again(act(|t, _| t.reset()));
+    // A pick in setup: change the choice and redraw (no clock involved).
+    let pick = |f: fn(&mut classping_domain::study::Timer, i32)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |n: i32| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            if let Some(run) = s.study.as_mut() {
+                f(&mut run.timer, n);
+            }
+            show_study(&w, &s);
+        }
+    };
+    let mode = pick(|t, pomodoro| {
+        use classping_domain::study::StudyMode;
+        t.mode = if pomodoro != 0 {
+            StudyMode::Pomodoro
+        } else {
+            StudyMode::Timer
+        };
+    });
+    window.on_study_mode(move |pomodoro| mode(i32::from(pomodoro)));
+    // Slint ints are i32; the picks are always small and positive.
+    window.on_study_minutes(pick(|t, m| t.set_minutes(u32::try_from(m).unwrap_or(1))));
+    window.on_study_focus(pick(|t, m| t.set_focus(u32::try_from(m).unwrap_or(1))));
+    window.on_study_rounds(pick(|t, r| t.set_rounds(u32::try_from(r).unwrap_or(1))));
+    {
+        // Typing: keep the draft, but don't redraw under the caret.
+        let st = Rc::clone(state);
+        window.on_study_type(move |text| {
+            if let Some(run) = st.borrow_mut().study.as_mut() {
+                run.timer.type_minutes(&text);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_study_zen(move |on| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            if let Some(run) = s.study.as_mut() {
+                run.timer.zen = on;
+            }
+            show_study(&w, &s);
+        });
+    }
+    {
+        // "Mark it done": tick the task off, close the timer, offer Undo.
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_study_finish(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(run) = s.study.take() else { return };
+                sync_study_clock(&s);
+                report(s.db.set_task_done(&run.task_id, true, now_ms()).map(|_| ()));
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Complete,
+                    label: format!("{} done", run.title),
+                    id: run.task_id,
+                    at: now_ms(),
+                }
+            };
+            offer_undo(&w, &st, undo);
+        });
+    }
+}
+
 fn report<T>(r: Result<T, classping_storage::StorageError>) {
     if let Err(e) = r {
         eprintln!("ClassPing storage error: {e}");
