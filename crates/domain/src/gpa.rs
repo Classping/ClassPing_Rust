@@ -266,12 +266,16 @@ impl BandDraft {
         }
     }
 
-    /// The draft as the JSON `normalizeScale` reads (`fromDraft`).
+    /// The draft as the JSON `normalizeScale` reads (`fromDraft`). The
+    /// numbers stay as typed text: [`normalize_scale`] applies `Number()` to
+    /// strings itself. Converting here would turn "abc" into NaN, which JSON
+    /// can only hold as `null`, and `Number(null)` is 0, a valid minimum the
+    /// web never sees.
     pub fn to_json(&self) -> Value {
         serde_json::json!({
             "letter": self.letter,
-            "min": js_number(&self.min),
-            "points": js_number(&self.points),
+            "min": self.min,
+            "points": self.points,
         })
     }
 }
