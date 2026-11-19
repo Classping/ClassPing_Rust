@@ -21,6 +21,8 @@ chrono.workspace = true
 directories.workspace = true
 slint.workspace = true
 uuid.workspace = true
+rfd.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

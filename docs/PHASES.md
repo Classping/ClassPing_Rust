@@ -47,11 +47,11 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 - ☑ **1e. Tasks screen.** Open / Done / Reminders tabs, buckets Overdue /
   Today / Upcoming / No deadline, filter by class, tick with Undo. Web:
   `app/(app)/tasks/page.tsx`, `components/TaskFilterBar.tsx`.
-- ☐ **1f. Backup import/export (format v4).** Read and write the web's backup
+- ☑ **1f. Backup import/export (format v4).** Read and write the web's backup
   JSON exactly (`lib/backup.ts` + tests): preview additions/collisions,
   preserve ids and timestamps, refuse future versions, all-or-nothing import.
   Use golden fixtures in `tests/fixtures/` exported from the web code.
-- ☐ **1g. Settings: you and the term.** Name, term start/end, finals date,
+- ☑ **1g. Settings: you and the term.** Name, term start/end, finals date,
   attention window 3/4, theme, accent. Web: `app/(app)/settings`.
 
 ## Phase 2: planner parity

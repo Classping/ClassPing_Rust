@@ -54,6 +54,8 @@ pub enum Sheet {
     NewMenu,
     ClassEditor,
     TaskEditor,
+    /// The restore preview, after a backup file is picked.
+    Restore,
 }
 
 /// Something the student asked for, by key or by menu.

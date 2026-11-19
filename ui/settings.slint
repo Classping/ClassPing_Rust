@@ -1,0 +1,208 @@
+// Settings: you, the term, Today, the look, and your data (the web's
+// app/(app)/settings), plus the restore preview sheet (lib/backup.ts).
+//
+// Layout only. Rust validates and saves (domain profile_form.rs, backup.rs).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, Field, FormError } from "forms.slint";
+
+export struct SettingsData {
+    username: string,
+    term-name: string,
+    term-start: string,
+    term-end: string,
+    finals: string,
+    // "Starts in 12 days", "Week 9 of 16", or nothing.
+    term-note: string,
+    attention: int,
+    dark: bool,
+    ocean: bool,
+    error: string,
+    // "Saved." or "Backup saved to …": the quiet good news.
+    status: string,
+}
+
+export struct RestoreData {
+    file-name: string,
+    exported: string,
+    lines: [string],
+    warnings: [string],
+    replace: bool,
+    error: string,
+}
+
+component Card inherits GlassCard {
+    in property <string> title;
+    in property <string> hint;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        Text { text: root.title; font-size: 19px; font-weight: 700; color: Theme.ink; }
+        if root.hint != "": Text { text: root.hint; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+        @children
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <SettingsData> data;
+    callback field(string, string);
+    callback save();
+    callback attention(int);
+    callback set-theme(bool);
+    callback set-accent(bool);
+    callback export();
+    callback import();
+    callback open-trash();
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 18px;
+            alignment: start;
+            Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            Card {
+                title: "You and the term";
+                hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
+                Field {
+                    label: "Name";
+                    placeholder: "What should ClassPing call you?";
+                    text: root.data.username;
+                    edited(t) => { root.field("username", t); }
+                }
+                Field {
+                    label: "Current term (optional)";
+                    placeholder: "e.g. Fall 2026";
+                    text: root.data.term-name;
+                    edited(t) => { root.field("term-name", t); }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Field {
+                        label: "Semester starts";
+                        placeholder: "2026-09-01";
+                        text: root.data.term-start;
+                        edited(t) => { root.field("term-start", t); }
+                    }
+                    Field {
+                        label: "Semester ends";
+                        placeholder: "2026-12-18";
+                        text: root.data.term-end;
+                        edited(t) => { root.field("term-end", t); }
+                    }
+                    Field {
+                        label: "Finals begin";
+                        placeholder: "2026-12-10";
+                        text: root.data.finals;
+                        edited(t) => { root.field("finals", t); }
+                    }
+                }
+                if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
+                FormError { message: root.data.error; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    PillButton { text: "Save"; clicked => { root.save(); } }
+                    if root.data.status != "": Text {
+                        text: root.data.status;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.good;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Card {
+                title: "Needs attention";
+                hint: "How far ahead Today looks for work due soon.";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: "3 days"; on: root.data.attention == 3; clicked => { root.attention(3); } }
+                    Chip { text: "4 days"; on: root.data.attention == 4; clicked => { root.attention(4); } }
+                }
+            }
+            Card {
+                title: "Look";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: "Light"; on: !root.data.dark; clicked => { root.set-theme(false); } }
+                    Chip { text: "Dark"; on: root.data.dark; clicked => { root.set-theme(true); } }
+                    Rectangle { width: 16px; }
+                    Chip { text: "Baby Pink"; on: !root.data.ocean; clicked => { root.set-accent(false); } }
+                    Chip { text: "Ocean"; on: root.data.ocean; clicked => { root.set-accent(true); } }
+                }
+            }
+            Card {
+                title: "Your data";
+                hint: "Everything is saved on this device. A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton { text: "Export backup"; clicked => { root.export(); } }
+                    PillButton { text: "Restore from backup"; kind: PillKind.soft; clicked => { root.import(); } }
+                    PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+                }
+            }
+        }
+    }
+}
+
+// "Here's what this file would change", before anything moves.
+export component RestoreSheet inherits Rectangle {
+    in property <RestoreData> data;
+    callback dismiss();
+    callback set-replace(bool);
+    callback confirm();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Restore from backup";
+        sheet-width: 600px;
+        dismiss => { root.dismiss(); }
+        VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: root.data.file-name + (root.data.exported == "" ? "" : " · exported " + root.data.exported);
+                font-size: 14px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+            for w in root.data.warnings: Text { text: w; font-size: 14px; color: Theme.warn-ink; wrap: word-wrap; }
+            Rectangle {
+                border-radius: 16px;
+                background: Theme.surface-2.with-alpha(0.55);
+                min-height: lines.preferred-height;
+                lines := VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    for l in root.data.lines: Text { text: l; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Chip { text: "Merge"; on: !root.data.replace; clicked => { root.set-replace(false); } }
+                Chip { text: "Replace everything"; on: root.data.replace; clicked => { root.set-replace(true); } }
+            }
+            Text {
+                text: root.data.replace
+                    ? "Replace makes this device match the file exactly: anything not in it is removed."
+                    : "Merge adds what's missing and updates what changed. Nothing only on this device is removed.";
+                font-size: 14px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            FormError { message: root.data.error; }
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle { horizontal-stretch: 1; }
+                PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+                PillButton { text: root.data.replace ? "Replace" : "Restore"; clicked => { root.confirm(); } }
+            }
+        }
+    }
+}

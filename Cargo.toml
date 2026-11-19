@@ -38,6 +38,9 @@ slint-build = "1.19"
 directories = "6"
 # Ids for new rows: the web uses crypto.randomUUID(), so the same shape.
 uuid = { version = "1", features = ["v4"] }
+# Native Open/Save dialogs for backups (NSOpenPanel on macOS, the common
+# item dialog on Windows), no web view.
+rfd = "0.15"
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,

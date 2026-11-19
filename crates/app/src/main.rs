@@ -13,6 +13,7 @@
 mod classes;
 mod nav;
 mod sample;
+mod settings;
 mod snapshot;
 mod tasks;
 mod today;
@@ -51,6 +52,8 @@ struct State {
     /// The Tasks screen's tab and filters, kept while the app is open.
     task_tab: classping_domain::task_view::Tab,
     task_filters: classping_domain::task_view::TaskFilters,
+    settings: settings::Form,
+    restore: Option<settings::PendingRestore>,
 }
 
 impl State {
@@ -107,6 +110,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
+        settings: settings::Form::default(),
+        restore: None,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -141,7 +146,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|v| nav::Screen::parse(&v))
     {
-        state.borrow_mut().screen = screen;
+        let mut s = state.borrow_mut();
+        s.screen = screen;
+        s.settings = settings::Form::open(&s.profile);
     }
     // Dev-only: open with a sheet up ("class", "task", "edit-class") for snapshots.
     if let Ok(sheet) = std::env::var("CLASSPING_SHEET") {
@@ -164,6 +171,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     show_place(&window, &state.borrow());
+    show_settings(&window, &state.borrow());
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
     wire_callbacks(&window, &state);
@@ -199,6 +207,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_task_editor(window, state);
     wire_recovery(window, state);
     wire_task_list(window, state);
+    wire_settings(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -332,6 +341,10 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
+    }
+    if cmd == nav::Command::Go(nav::Screen::Settings) {
+        s.settings = settings::Form::open(&s.profile);
+        show_settings(w, s);
     }
     if let nav::Command::NewTask(kind) = cmd {
         s.task_editor = tasks::Editor::new_task(kind, now().date());
@@ -723,6 +736,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::NewMenu => Sheet::NewMenu,
         nav::Sheet::ClassEditor => Sheet::ClassEditor,
         nav::Sheet::TaskEditor => Sheet::TaskEditor,
+        nav::Sheet::Restore => Sheet::Restore,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -806,6 +820,225 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
                 refresh(&w, &s);
             }
         }
+    });
+}
+
+/// Settings: the form, the instant switches, and backups in and out.
+fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let act = |f: fn(&AppWindow, &mut State)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move || {
+            if let Some(w) = weak.upgrade() {
+                let mut s = st.borrow_mut();
+                f(&w, &mut s);
+                show_settings(&w, &s);
+            }
+        }
+    };
+    {
+        let st = Rc::clone(state);
+        window.on_settings_field(move |f, t| st.borrow_mut().settings.set_text(&f, &t));
+    }
+    window.on_settings_save(act(|w, s| {
+        let today = now().date();
+        match classping_domain::profile_form::apply(&s.profile, &s.settings.draft, today) {
+            Err(e) => s.settings.error = e,
+            Ok(p) => match s.db.save_profile(&p, now_ms()) {
+                Err(e) => s.settings.error = format!("Could not save: {e}"),
+                Ok(()) => {
+                    s.profile = p;
+                    // Show what was actually stored (finals may have moved).
+                    s.settings = settings::Form::open(&s.profile);
+                    s.settings.status = "Saved.".into();
+                    refresh(w, s);
+                }
+            },
+        }
+    }));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_attention(move |n| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            classping_domain::profile_form::set_attention(&mut s.profile, u8::try_from(n).unwrap_or(3));
+            report(s.db.save_profile(&s.profile, now_ms()));
+            refresh(&w, &s);
+            show_settings(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_theme(move |dark| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.profile.theme = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+            report(s.db.save_profile(&s.profile, now_ms()));
+            apply_theme(&w, &s.profile);
+            show_settings(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_accent(move |ocean| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.profile.accent = if ocean { Accent::Ocean } else { Accent::Pink };
+            report(s.db.save_profile(&s.profile, now_ms()));
+            apply_theme(&w, &s.profile);
+            show_settings(&w, &s);
+        });
+    }
+    window.on_export_backup(act(|_, s| {
+        s.settings.status = match export_backup(s) {
+            Ok(Some(path)) => format!("Backup saved to {}.", path.display()),
+            Ok(None) => String::new(),
+            Err(e) => {
+                s.settings.error = e;
+                String::new()
+            }
+        };
+    }));
+    window.on_import_backup(act(|w, s| {
+        s.settings.error.clear();
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Restore from a ClassPing backup")
+            .add_filter("ClassPing backup", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let read = std::fs::read_to_string(&path).map_err(|e| format!("Could not read that file: {e}"));
+        match read.and_then(|raw| classping_domain::backup::validate_backup(&raw)) {
+            Err(e) => s.settings.error = e,
+            Ok(file) => {
+                s.restore = Some(settings::PendingRestore {
+                    file,
+                    file_name: path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    mode: classping_domain::backup::Mode::Merge,
+                    error: String::new(),
+                });
+                show_restore(w, s);
+                s.sheet = nav::Sheet::Restore;
+                show_place(w, s);
+            }
+        }
+    }));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_restore_mode(move |replace| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            if let Some(r) = s.restore.as_mut() {
+                r.mode = if replace {
+                    classping_domain::backup::Mode::Replace
+                } else {
+                    classping_domain::backup::Mode::Merge
+                };
+            }
+            show_restore(&w, &s);
+        });
+    }
+    window.on_restore_confirm(act(|w, s| {
+        use classping_domain::backup::{Mode, apply_restore, plan_restore};
+        let Some(r) = s.restore.clone() else { return };
+        let kept = match s.db.kept() {
+            Ok(k) => k,
+            Err(e) => {
+                s.settings.error = format!("Could not read this device's data: {e}");
+                return;
+            }
+        };
+        let plan = plan_restore(&r.file, &s.classes, &s.tasks, &kept, r.mode);
+        let out = apply_restore(&r.file, &s.profile, &kept, r.mode);
+        let snap = classping_storage::Snapshot {
+            classes: out.classes,
+            tasks: out.tasks,
+            profile: Some(out.profile),
+            kept: out.kept,
+        };
+        match s.db.restore(&snap, r.mode == Mode::Replace, now_ms()) {
+            Err(e) => {
+                // Nothing was written: the restore is one transaction.
+                if let Some(p) = s.restore.as_mut() {
+                    p.error = format!("Nothing was changed: {e}");
+                }
+                show_restore(w, s);
+            }
+            Ok(()) => {
+                report(s.reload());
+                s.restore = None;
+                s.sheet = nav::Sheet::None;
+                s.settings = settings::Form::open(&s.profile);
+                s.settings.status = settings::restored_message(plan.total_changes);
+                apply_theme(w, &s.profile);
+                show_place(w, s);
+                refresh(w, s);
+            }
+        }
+    }));
+}
+
+/// Ask where to save, then write the file. `Ok(None)` when cancelled.
+fn export_backup(s: &State) -> Result<Option<PathBuf>, String> {
+    let today = now().date();
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Export a ClassPing backup")
+        .set_file_name(classping_domain::backup::backup_filename(today))
+        .add_filter("ClassPing backup", &["json"])
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    let kept =
+        s.db.kept()
+            .map_err(|e| format!("Could not read this device's data: {e}"))?;
+    let exported_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let file = classping_domain::backup::build_backup(
+        &s.classes,
+        &s.tasks,
+        &s.profile,
+        &kept,
+        &exported_at,
+        env!("CARGO_PKG_VERSION"),
+    );
+    let text = serde_json::to_string_pretty(&file).map_err(|e| format!("Could not write the backup: {e}"))?;
+    std::fs::write(&path, text + "\n").map_err(|e| format!("Could not save the backup: {e}"))?;
+    Ok(Some(path))
+}
+
+fn show_settings(w: &AppWindow, s: &State) {
+    let f = &s.settings;
+    w.set_settings(SettingsData {
+        username: f.draft.username.clone().into(),
+        term_name: f.draft.term_name.clone().into(),
+        term_start: f.draft.term_start.clone().into(),
+        term_end: f.draft.term_end.clone().into(),
+        finals: f.draft.finals.clone().into(),
+        term_note: settings::term_note(&s.profile, now().date()).into(),
+        attention: i32::from(classping_domain::attention::normalize_attention_days(
+            s.profile.attention_days,
+        )),
+        dark: s.profile.theme == ThemeMode::Dark,
+        ocean: s.profile.accent == Accent::Ocean,
+        error: f.error.clone().into(),
+        status: f.status.clone().into(),
+    });
+}
+
+fn show_restore(w: &AppWindow, s: &State) {
+    let Some(r) = &s.restore else { return };
+    let kept = s.db.kept().unwrap_or_default();
+    let v = settings::restore_view(r, &s.classes, &s.tasks, &kept);
+    w.set_restore(RestoreData {
+        file_name: v.file_name.into(),
+        exported: v.exported.into(),
+        lines: model(v.lines.into_iter().map(SharedString::from).collect()),
+        warnings: model(v.warnings.into_iter().map(SharedString::from).collect()),
+        replace: v.replace,
+        error: v.error.into(),
     });
 }
 

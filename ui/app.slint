@@ -11,9 +11,10 @@ import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
+import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -140,6 +141,8 @@ export component AppWindow inherits Window {
     in property <TaskEditorData> task-editor;
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
+    in property <SettingsData> settings;
+    in property <RestoreData> restore;
     // "Essay deleted": the Undo bar shows while this isn't empty.
     in property <string> undo-message;
 
@@ -186,6 +189,15 @@ export component AppWindow inherits Window {
     callback tasks-tab(string);
     callback tasks-filter(string, string);
     callback untick(string);
+    callback settings-field(string, string);
+    callback settings-save();
+    callback settings-attention(int);
+    callback settings-theme(bool);
+    callback settings-accent(bool);
+    callback export-backup();
+    callback import-backup();
+    callback restore-mode(bool);
+    callback restore-confirm();
     callback trash-restore(string);
     callback trash-purge(string);
     callback trash-empty();
@@ -488,9 +500,16 @@ export component AppWindow inherits Window {
                     title: "Grades";
                     body: "Grades, GPA with your scale, goals and the what-if calculator come in phase 2.";
                 }
-                if root.screen == Screen.settings: ComingSoon {
-                    title: "Profile";
-                    body: "Your name, the term dates, finals, the attention window and the look arrive in the next update.";
+                if root.screen == Screen.settings: SettingsScreen {
+                    data: root.settings;
+                    field(f, t) => { root.settings-field(f, t); }
+                    save => { root.settings-save(); }
+                    attention(n) => { root.settings-attention(n); }
+                    set-theme(d) => { root.settings-theme(d); }
+                    set-accent(o) => { root.settings-accent(o); }
+                    export => { root.export-backup(); }
+                    import => { root.import-backup(); }
+                    open-trash => { root.go(Screen.trash); }
                 }
             }
         }
@@ -526,6 +545,14 @@ export component AppWindow inherits Window {
             remind(n) => { root.class-remind(n); }
             save => { root.class-save(); }
             delete => { root.class-delete(); }
+        }
+        if root.sheet == Sheet.restore: RestoreSheet {
+            width: root.width;
+            height: root.height;
+            data: root.restore;
+            dismiss => { root.close-sheet(); }
+            set-replace(r) => { root.restore-mode(r); }
+            confirm => { root.restore-confirm(); }
         }
         if root.sheet == Sheet.task-editor: TaskEditor {
             width: root.width;
