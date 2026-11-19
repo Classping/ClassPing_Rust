@@ -32,14 +32,10 @@ Updated 2026-11-19. Where the next session starts:
    hands-on test of the `windows-preview` build on a PC.
 2. **2c Recurrence** is built on `feat/2c-recurrence` (not pushed): Kelvin
    clicks through it, then push and open its PR.
-3. **2b Grades** is in progress on `feat/2b-grades` (not pushed). Done:
-   `domain::gpa` (port of `lib/gpa.ts` with its tests), schema v4 grade
-   rows with recovery and backups, `domain::grade_view`, and the Grades
-   screen (GPA card, By class, past terms, class panel, goal chips, delete
-   with Undo). Still to do: the grade editor sheet (add/edit, quick edit of
-   score/max/weight/kind, `GradeFields.tsx`), "Grade" in the New menu and
-   an Add grade button, the scale setting (`GradeScaleEditor.tsx`), then
-   update the About text, which still says grades come later.
+3. **2b Grades** is built on `feat/2b-grades` (not pushed): Kelvin clicks
+   through it (add, edit, Save & add another, goal chips, delete and Undo,
+   the custom scale), then push and open its PR. `docs/PHASES.md` will
+   conflict with 2c's copy; keep both sets of notes.
 4. Then on through phase 2 in order.
 
 ---
