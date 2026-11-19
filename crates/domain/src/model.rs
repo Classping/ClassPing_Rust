@@ -241,6 +241,87 @@ impl TaskKind {
     }
 }
 
+/// What a graded item was (`GradeKind`). `None` on grades logged before the
+/// web had the field; the title was the only clue then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GradeKind {
+    Exam,
+    Quiz,
+    Assignment,
+    Project,
+}
+
+impl GradeKind {
+    pub const ALL: [Self; 4] = [Self::Exam, Self::Quiz, Self::Assignment, Self::Project];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Exam => "Exam",
+            Self::Quiz => "Quiz",
+            Self::Assignment => "Assignment",
+            Self::Project => "Project",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Exam => "exam",
+            Self::Quiz => "quiz",
+            Self::Assignment => "assignment",
+            Self::Project => "project",
+        }
+    }
+
+    /// The web's spelling, or `None` for anything else.
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+}
+
+/// A graded event belonging to a class (`GradeItem` in `lib/store.tsx`).
+///
+/// Numbers are `f64` because the web's are JavaScript numbers: a score of
+/// 17.5 or a weight of 12.5 is ordinary. `date` stays the web's text, as a
+/// note's does, so a backup round trip can't reshape it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradeItem {
+    pub id: String,
+    /// `""` when the class is unknown (the web's `class_id ?? ""`).
+    pub class_id: String,
+    pub title: String,
+    /// Points earned. Above `max` is extra credit, not an error.
+    pub score: f64,
+    /// Points possible. 0 makes the grade unusable for averages.
+    pub max: f64,
+    /// Share of the class, in percent. 0 makes it unusable for averages.
+    pub weight: f64,
+    /// ISO date of the graded event.
+    pub date: String,
+    pub kind: Option<GradeKind>,
+    pub deleted_at: Option<i64>,
+}
+
+impl GradeItem {
+    pub fn new(id: impl Into<String>, class_id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            class_id: class_id.into(),
+            title: title.into(),
+            score: 0.0,
+            max: 100.0,
+            weight: 0.0,
+            date: String::new(),
+            kind: None,
+            deleted_at: None,
+        }
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.deleted_at.is_none()
+    }
+}
+
 /// One line of a task's small checklist (`TaskSubtask` on the web).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Subtask {
