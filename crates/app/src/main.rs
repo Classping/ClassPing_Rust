@@ -34,6 +34,7 @@ use classping_domain::notes::{
     MAX_NOTES, Note, PREVIEW_CHARS, day_label, fits_budget, js_len, matches_search, note_preview, note_title,
 };
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
+use classping_domain::recurrence;
 use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_integrations::{LinkOpener, SystemLinkOpener};
 use classping_storage::Database;
@@ -1157,7 +1158,15 @@ fn tick(weak: &slint::Weak<AppWindow>, state: &Rc<RefCell<State>>, id: String) {
     Timer::single_shot(Duration::from_millis(650), move || {
         let undo = {
             let mut s = st.borrow_mut();
-            report(s.db.set_task_done(&id, true, now_ms()).map(|_| ()));
+            // A repeating task brings its next occurrence with it (web
+            // toggleTask). Undo only un-ticks; the copy stays, and the "no
+            // live copy" rule stops the next tick spawning a second one.
+            let next = s
+                .tasks
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| recurrence::next_occurrence(t, &s.tasks, new_id()));
+            report(s.db.complete_task(&id, next.as_ref(), now_ms()).map(|_| ()));
             report(s.reload());
             let title = s.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone());
             PendingUndo {
