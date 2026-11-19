@@ -1,0 +1,362 @@
+//! The planner's records: classes, tasks and the profile.
+//!
+//! Mirrors `ClassItem`, `TaskItem` and `Profile` in the web's `lib/store.tsx`.
+//! Only the fields the desktop uses so far are here; the rest arrive with the
+//! features that need them, keeping the same names so backups and sync rows
+//! map one to one.
+
+use chrono::{Datelike, NaiveDate, NaiveTime};
+use serde::{Deserialize, Serialize};
+
+/// A weekday, Monday = 0 through Sunday = 6: the app's one day convention.
+///
+/// A newtype rather than a bare `u8` so an out-of-range day (7, 255) can't be
+/// built at all. `chrono` counts from Monday too, so converting is a lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct DayIndex(u8);
+
+impl DayIndex {
+    pub const MONDAY: Self = Self(0);
+    pub const SUNDAY: Self = Self(6);
+
+    /// `None` for anything outside 0..=6.
+    pub fn new(index: u8) -> Option<Self> {
+        (index <= 6).then_some(Self(index))
+    }
+
+    pub fn of(date: NaiveDate) -> Self {
+        // `num_days_from_monday` is 0..=6 by definition, so this never fails.
+        Self(date.weekday().num_days_from_monday() as u8)
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+
+    pub fn is_weekend(self) -> bool {
+        self.0 >= 5
+    }
+
+    pub fn short_name(self) -> &'static str {
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][usize::from(self.0)]
+    }
+
+    pub fn long_name(self) -> &'static str {
+        [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ][usize::from(self.0)]
+    }
+}
+
+impl TryFrom<u8> for DayIndex {
+    type Error = String;
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        Self::new(v).ok_or_else(|| format!("day index {v} is outside 0..=6"))
+    }
+}
+
+impl From<DayIndex> for u8 {
+    fn from(d: DayIndex) -> u8 {
+        d.0
+    }
+}
+
+/// A class's colour, the student's choice per class (`lib/palette.ts`).
+///
+/// Stored as the same lowercase words the web and the database use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SubjectColor {
+    Amber,
+    #[default]
+    Indigo,
+    Coral,
+    Teal,
+    Pink,
+    Violet,
+    Mint,
+    Ocean,
+    Slate,
+}
+
+impl SubjectColor {
+    pub const ALL: [Self; 9] = [
+        Self::Amber,
+        Self::Indigo,
+        Self::Coral,
+        Self::Teal,
+        Self::Pink,
+        Self::Violet,
+        Self::Mint,
+        Self::Ocean,
+        Self::Slate,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Amber => "amber",
+            Self::Indigo => "indigo",
+            Self::Coral => "coral",
+            Self::Teal => "teal",
+            Self::Pink => "pink",
+            Self::Violet => "violet",
+            Self::Mint => "mint",
+            Self::Ocean => "ocean",
+            Self::Slate => "slate",
+        }
+    }
+
+    /// Unknown words fall back to indigo, the web's default for a missing class.
+    pub fn parse(s: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.as_str() == s)
+            .unwrap_or_default()
+    }
+
+    /// Position in [`Self::ALL`]; the UI keeps its colour table in this order.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|c| *c == self).unwrap_or(1)
+    }
+}
+
+/// One weekly time slot. Minutes from local midnight, `start < end < 1440`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassMeeting {
+    /// `"primary"` for the class's own days/start/end, anything else for extras.
+    pub id: String,
+    pub days: Vec<DayIndex>,
+    pub start: u16,
+    pub end: u16,
+    pub room: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassItem {
+    pub id: String,
+    pub name: String,
+    pub short: String,
+    pub color: SubjectColor,
+    pub days: Vec<DayIndex>,
+    /// Minutes from midnight, 8:30 is 510.
+    pub start: u16,
+    pub end: u16,
+    pub room: Option<String>,
+    pub additional_meetings: Vec<ClassMeeting>,
+    /// Minutes before class to remind.
+    pub remind_before: u16,
+    pub archived: bool,
+    /// http(s) link to a live online session.
+    pub meeting_url: Option<String>,
+    /// Self-paced online: no meetings on purpose.
+    pub async_online: bool,
+    /// Epoch ms when moved to Recently Deleted; `None` while live.
+    pub deleted_at: Option<i64>,
+}
+
+impl ClassItem {
+    /// A live, in-term class with the web's defaults for everything optional.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            short: String::new(),
+            color: SubjectColor::default(),
+            days: Vec::new(),
+            start: 9 * 60,
+            end: 10 * 60,
+            room: None,
+            additional_meetings: Vec::new(),
+            remind_before: 10,
+            archived: false,
+            meeting_url: None,
+            async_online: false,
+            deleted_at: None,
+        }
+    }
+
+    /// Shown on Today and the week strip: not archived and not deleted.
+    pub fn is_active(&self) -> bool {
+        !self.archived && self.deleted_at.is_none()
+    }
+}
+
+/// What a task is. Absent on old rows, which means assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskKind {
+    #[default]
+    Assignment,
+    Quiz,
+    Exam,
+    /// A non-graded nudge ("bring goggles"), never on the Tonight list.
+    Reminder,
+}
+
+impl TaskKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Assignment => "Assignment",
+            Self::Quiz => "Quiz",
+            Self::Exam => "Exam",
+            Self::Reminder => "Reminder",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Assignment => "assignment",
+            Self::Quiz => "quiz",
+            Self::Exam => "exam",
+            Self::Reminder => "reminder",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "quiz" => Self::Quiz,
+            "exam" => Self::Exam,
+            "reminder" => Self::Reminder,
+            _ => Self::Assignment,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskItem {
+    pub id: String,
+    pub title: String,
+    /// The class it belongs to, or `""` for an Inbox task.
+    pub class_id: String,
+    /// Local calendar day it's due. `None` means undated.
+    pub due: Option<NaiveDate>,
+    /// Local wall-clock time on that day. `None` means all-day.
+    pub due_time: Option<NaiveTime>,
+    pub done: bool,
+    pub kind: TaskKind,
+    /// Rough effort in whole minutes, 1..=1440.
+    pub estimate_minutes: Option<u16>,
+    pub deleted_at: Option<i64>,
+}
+
+impl TaskItem {
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            class_id: String::new(),
+            due: None,
+            due_time: None,
+            done: false,
+            kind: TaskKind::default(),
+            estimate_minutes: None,
+            deleted_at: None,
+        }
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.deleted_at.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+/// The app-wide accent: Baby Pink by default, Ocean as the switch (C-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Pink,
+    Ocean,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub username: String,
+    pub theme: Theme,
+    pub accent: Accent,
+    /// How far ahead "Needs attention" looks: 3 or 4 days.
+    pub attention_days: u8,
+    pub term_start: Option<NaiveDate>,
+    pub term_end: Option<NaiveDate>,
+    pub finals_date: Option<NaiveDate>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            username: String::new(),
+            theme: Theme::default(),
+            accent: Accent::default(),
+            attention_days: 3,
+            term_start: None,
+            term_end: None,
+            finals_date: None,
+        }
+    }
+}
+
+impl Profile {
+    /// "kelvin.wilch" greets as "kelvin", the same split the web uses.
+    pub fn first_name(&self) -> &str {
+        self.username
+            .split(['.', ' ', '_', '-'])
+            .find(|s| !s.is_empty())
+            .unwrap_or(&self.username)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn day_index_rejects_out_of_range() {
+        assert!(DayIndex::new(6).is_some());
+        assert!(DayIndex::new(7).is_none());
+        assert!(serde_json::from_str::<DayIndex>("9").is_err());
+    }
+
+    #[test]
+    fn day_index_is_monday_first() {
+        let monday = NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
+        let sunday = NaiveDate::from_ymd_opt(2026, 11, 22).unwrap();
+        assert_eq!(DayIndex::of(monday), DayIndex::MONDAY);
+        assert_eq!(DayIndex::of(sunday), DayIndex::SUNDAY);
+        assert!(DayIndex::SUNDAY.is_weekend());
+    }
+
+    #[test]
+    fn subject_colour_round_trips_and_defaults() {
+        for c in SubjectColor::ALL {
+            assert_eq!(SubjectColor::parse(c.as_str()), c);
+        }
+        assert_eq!(SubjectColor::parse("neon"), SubjectColor::Indigo);
+    }
+
+    #[test]
+    fn first_name_splits_like_the_web() {
+        let mut p = Profile {
+            username: "kelvin.wilch".into(),
+            ..Profile::default()
+        };
+        assert_eq!(p.first_name(), "kelvin");
+        p.username = "Kelvin Wilch".into();
+        assert_eq!(p.first_name(), "Kelvin");
+        p.username = String::new();
+        assert_eq!(p.first_name(), "");
+    }
+}
