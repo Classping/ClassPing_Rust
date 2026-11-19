@@ -13,6 +13,7 @@
 
 pub mod client;
 pub mod columns;
+pub mod engine;
 pub mod hash;
 pub mod map;
 pub mod merge;

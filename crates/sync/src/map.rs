@@ -759,6 +759,80 @@ pub fn profile_to_row(p: &Obj, user_id: &str) -> Row {
         .col("pings_read_at", read_at)
 }
 
+/// `rowToProfile`: a partial profile in the web's shape (keys the web
+/// leaves undefined are left out), to lay over the current one.
+pub fn row_to_profile(r: &Obj) -> Obj {
+    let mut o = Obj::new();
+    let mut put = |k: &str, v: Option<Value>| {
+        if let Some(v) = v {
+            o.insert(k.into(), v);
+        }
+    };
+    put("username", r.get("username").cloned());
+    put("avatarUrl", r.get("avatar_url").cloned());
+    put(
+        "theme",
+        Some(json!(if r.get("theme") == Some(&json!("dark")) {
+            "dark"
+        } else {
+            "light"
+        })),
+    );
+    put(
+        "accent",
+        Some(json!(if r.get("accent") == Some(&json!("ocean")) {
+            "ocean"
+        } else {
+            "babypink"
+        })),
+    );
+    put("postClassNudge", r.get("post_class_nudge").cloned());
+    let quiet_in = json!({"start": r.get("quiet_start"), "end": r.get("quiet_end")});
+    put(
+        "quietHours",
+        Some(
+            normalize_quiet_hours(Some(&quiet_in))
+                .map_or(Value::Null, |(s, e)| json!({"start": s, "end": e})),
+        ),
+    );
+    put("finalsDate", r.get("finals_date").cloned());
+    put("gradeScale", present(r, "grade_scale").cloned());
+    put("termStart", r.get("term_start").cloned());
+    put("termEnd", r.get("term_end").cloned());
+    put("termName", present(r, "term_name").cloned());
+    put("termSetupPrompted", r.get("term_setup_prompted").cloned());
+    put("feeds", Some(normalize_feeds(r.get("import_feeds"))));
+    put(
+        "customScale",
+        r.get("custom_scale").and_then(normalize_scale).map(|bands| {
+            json!(
+                bands
+                    .iter()
+                    .map(|b| json!({"letter": b.letter, "min": b.min, "points": b.points}))
+                    .collect::<Vec<_>>()
+            )
+        }),
+    );
+    put("quotes", Some(normalize_quotes(r.get("quotes"))));
+    put(
+        "attentionDays",
+        Some(json!(if r.get("attention_days") == Some(&json!(4)) {
+            4
+        } else {
+            3
+        })),
+    );
+    put(
+        "pingsReadAt",
+        r.get("pings_read_at")
+            .and_then(Value::as_str)
+            .and_then(ms_of_iso)
+            .filter(|ms| *ms > 0)
+            .map(Value::from),
+    );
+    o
+}
+
 /// `gameStateToRow`.
 pub fn game_state_to_row(progress: &Obj, user_id: &str) -> Row {
     let pick = |k: &str| progress.get(k).cloned();
