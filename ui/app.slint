@@ -10,9 +10,10 @@ import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow } from "tasks.slint";
+import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -137,6 +138,9 @@ export component AppWindow inherits Window {
     in property <[ClassCard]> classes-active;
     in property <[ClassCard]> classes-archived;
     in property <TaskEditorData> task-editor;
+    in property <[TrashRow]> trash-rows;
+    // "Essay deleted": the Undo bar shows while this isn't empty.
+    in property <string> undo-message;
 
     callback select-day(int);
     callback step-week(int);
@@ -176,6 +180,13 @@ export component AppWindow inherits Window {
     callback task-remove-subtask(int);
     callback task-save();
     callback task-delete();
+
+    // Recently Deleted and Undo (crates/app/src/trash.rs).
+    callback trash-restore(string);
+    callback trash-purge(string);
+    callback trash-empty();
+    callback undo();
+    callback dismiss-undo();
 
     forward-focus: keys;
 
@@ -449,6 +460,13 @@ export component AppWindow inherits Window {
                     archived: root.classes-archived;
                     edit(id) => { root.edit-class(id); }
                     add => { root.menu-choose("class"); }
+                    open-trash => { root.go(Screen.trash); }
+                }
+                if root.screen == Screen.trash: TrashScreen {
+                    rows: root.trash-rows;
+                    restore(k) => { root.trash-restore(k); }
+                    purge(k) => { root.trash-purge(k); }
+                    empty => { root.trash-empty(); }
                 }
                 if root.screen == Screen.tasks: ComingSoon {
                     title: "Tasks";
@@ -464,6 +482,14 @@ export component AppWindow inherits Window {
                     body: "Your name, the term dates, finals, the attention window and the look arrive in the next update.";
                 }
             }
+        }
+
+        if root.undo-message != "": UndoBar {
+            x: (root.width - self.width) / 2 + (root.expanded ? 140px : 52px);
+            y: root.height - self.height - 28px;
+            message: root.undo-message;
+            undo => { root.undo(); }
+            dismiss => { root.dismiss-undo(); }
         }
 
         // What floats on top. Drawn last so it covers everything.

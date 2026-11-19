@@ -1,0 +1,132 @@
+// Recently Deleted and the Undo bar (the web's lib/recovery.ts layers 1–2).
+//
+// Layout only: Rust decides what's in the list, how long each item has left,
+// and what Undo reverses (crates/app/src/trash.rs, domain recovery.rs).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+
+export struct TrashRow {
+    key: string,
+    title: string,
+    detail: string,
+    can-restore: bool,
+}
+
+export component TrashScreen inherits Rectangle {
+    in property <[TrashRow]> rows;
+    callback restore(string);
+    callback purge(string);
+    callback empty();
+    ScrollView {
+        VerticalLayout {
+            padding: 48px;
+            spacing: 16px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Recently Deleted"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
+                if root.rows.length > 0: PillButton {
+                    text: "Delete all now";
+                    kind: PillKind.soft;
+                    clicked => { root.empty(); }
+                }
+            }
+            Text {
+                text: "Deleted classes and tasks wait here for 30 days, then they're gone for good. Restoring a class brings back the tasks deleted with it.";
+                font-size: 15px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            if root.rows.length == 0: GlassCard {
+                VerticalLayout {
+                    padding: 24px;
+                    Text { text: "Nothing here. Deleted things wait here for 30 days."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+                }
+            }
+            for r in root.rows: GlassCard {
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: r.title; font-size: 16.5px; font-weight: 650; color: Theme.ink; overflow: elide; }
+                        Text { text: r.detail; font-size: 14px; color: Theme.muted; overflow: elide; }
+                    }
+                    if r.can-restore: PillButton {
+                        text: "Restore";
+                        kind: PillKind.soft;
+                        clicked => { root.restore(r.key); }
+                    }
+                    if r.can-restore: PillButton {
+                        text: "Delete now";
+                        kind: PillKind.soft;
+                        clicked => { root.purge(r.key); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// "Essay deleted · Undo", floating at the foot of the window for 8 seconds.
+export component UndoBar inherits Rectangle {
+    in property <string> message;
+    callback undo();
+    callback dismiss();
+    width: bar.preferred-width + 16px;
+    height: 60px;
+    border-radius: 30px;
+    background: Theme.toast-bg;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Theme.toast-shadow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: message;
+    bar := HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text {
+            text: root.message;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.toast-ink;
+            vertical-alignment: center;
+        }
+        Pressable {
+            label: "Undo";
+            width: undo-text.preferred-width + 32px;
+            height: 44px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 22px;
+            focus-radius: 22px;
+            background: self.hovered ? Theme.toast-hover : transparent;
+            clicked => { root.undo(); }
+            undo-text := Text { text: "Undo"; font-size: 15px; font-weight: 700; color: Theme.brand-bright; }
+        }
+        Pressable {
+            label: "Dismiss";
+            width: 44px;
+            height: 44px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 22px;
+            focus-radius: 22px;
+            background: self.hovered ? Theme.toast-hover : transparent;
+            clicked => { root.dismiss(); }
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M5 5l14 14M19 5L5 19";
+                stroke: Theme.toast-ink-soft;
+                stroke-width: 2.4px;
+                stroke-line-cap: round;
+            }
+        }
+    }
+}

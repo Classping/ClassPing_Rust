@@ -41,7 +41,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 - ☑ **1c. Task editor.** Add/edit a task: title, class or Inbox, kind, due
   date + optional time, estimate, notes, subtasks. Web: `app/(app)/tasks/new`,
   `lib/deadline.ts` (`makeDeadline`), `lib/estimate.ts`.
-- ☐ **1d. Soft delete and Recently Deleted.** Delete moves to Recently Deleted
+- ☑ **1d. Soft delete and Recently Deleted.** Delete moves to Recently Deleted
   (`deleted_at`), restore, purge after 30 days. Web: `lib/recovery.ts` + tests.
   Migration 0002 if columns are needed.
 - ☐ **1e. Tasks screen.** Open / Done / Reminders tabs, buckets Overdue /

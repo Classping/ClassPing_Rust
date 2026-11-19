@@ -291,6 +291,7 @@ export component ClassListScreen inherits Rectangle {
     in property <[ClassCard]> archived;
     callback edit(string);
     callback add();
+    callback open-trash();
     ScrollView {
         VerticalLayout {
             padding: 48px;
@@ -299,6 +300,7 @@ export component ClassListScreen inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 Text { text: "Classes"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
+                PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
                 PillButton { text: "Add class"; clicked => { root.add(); } }
             }
             Text {

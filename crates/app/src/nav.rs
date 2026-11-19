@@ -22,6 +22,8 @@ pub enum Screen {
     /// `/settings`, reached from your name at the foot of the column.
     Settings,
     About,
+    /// Recently Deleted, reached from Settings and the class list.
+    Trash,
 }
 
 impl Screen {
@@ -38,6 +40,7 @@ impl Screen {
             "3" | "grades" => Some(Self::Grades),
             "4" | "about" => Some(Self::About),
             "5" | "settings" => Some(Self::Settings),
+            "trash" | "deleted" => Some(Self::Trash),
             _ => None,
         }
     }
@@ -264,6 +267,7 @@ mod tests {
         assert_eq!(Screen::parse(" About "), Some(Screen::About));
         assert_eq!(Screen::parse("4"), Some(Screen::About));
         assert_eq!(Screen::parse("settings"), Some(Screen::Settings));
+        assert_eq!(Screen::parse("trash"), Some(Screen::Trash));
         assert_eq!(Screen::parse("week"), None);
     }
 }

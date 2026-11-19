@@ -16,6 +16,7 @@ mod sample;
 mod snapshot;
 mod tasks;
 mod today;
+mod trash;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
+use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::{Accent, ClassItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
@@ -44,6 +46,8 @@ struct State {
     menu_more: bool,
     class_editor: classes::Editor,
     task_editor: tasks::Editor,
+    /// What the Undo bar can reverse, while it shows.
+    undo: Option<PendingUndo>,
 }
 
 impl State {
@@ -97,7 +101,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu_more: false,
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
+        undo: None,
     };
+    // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
+    report(state.db.purge_expired(now_ms()));
     state.reload()?;
     // `--sample` fills an empty planner with the sample week, for demos and
     // screenshots. It never touches a planner that already has classes.
@@ -185,6 +192,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
     wire_task_editor(window, state);
+    wire_recovery(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -434,15 +442,24 @@ fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_class_delete(move || {
             let Some(w) = weak.upgrade() else { return };
-            let mut s = st.borrow_mut();
-            let Some(id) = s.class_editor.editing.clone() else {
-                return;
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(id) = s.class_editor.editing.clone() else {
+                    return;
+                };
+                let at = now_ms();
+                report(s.db.delete_class(&id, at));
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Class),
+                    label: format!("{} deleted", s.class_editor.draft.name.trim()),
+                    id,
+                    at,
+                }
             };
-            report(s.db.delete_class(&id, now_ms()));
-            report(s.reload());
-            s.sheet = nav::Sheet::None;
-            show_place(&w, &s);
-            refresh(&w, &s);
+            offer_undo(&w, &st, undo);
         });
     }
 }
@@ -573,15 +590,24 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_task_delete(move || {
             let Some(w) = weak.upgrade() else { return };
-            let mut s = st.borrow_mut();
-            let Some(id) = s.task_editor.editing.clone() else {
-                return;
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(id) = s.task_editor.editing.clone() else {
+                    return;
+                };
+                let at = now_ms();
+                report(s.db.delete_task(&id, at));
+                report(s.reload());
+                s.sheet = nav::Sheet::None;
+                show_place(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Task),
+                    label: format!("{} deleted", s.task_editor.draft.title.trim()),
+                    id,
+                    at,
+                }
             };
-            report(s.db.delete_task(&id, now_ms()));
-            report(s.reload());
-            s.sheet = nav::Sheet::None;
-            show_place(&w, &s);
-            refresh(&w, &s);
+            offer_undo(&w, &st, undo);
         });
     }
 }
@@ -716,6 +742,7 @@ fn to_slint_screen(s: nav::Screen) -> Screen {
         nav::Screen::Grades => Screen::Grades,
         nav::Screen::Settings => Screen::Settings,
         nav::Screen::About => Screen::About,
+        nav::Screen::Trash => Screen::Trash,
     }
 }
 
@@ -727,6 +754,7 @@ fn from_slint_screen(s: Screen) -> nav::Screen {
         Screen::Grades => nav::Screen::Grades,
         Screen::Settings => nav::Screen::Settings,
         Screen::About => nav::Screen::About,
+        Screen::Trash => nav::Screen::Trash,
     }
 }
 
@@ -737,16 +765,102 @@ fn tick(weak: &slint::Weak<AppWindow>, state: &Rc<RefCell<State>>, id: String) {
     w.set_celebrating_id(id.clone().into());
     let (weak, st) = (weak.clone(), Rc::clone(state));
     Timer::single_shot(Duration::from_millis(650), move || {
-        {
+        let undo = {
             let mut s = st.borrow_mut();
             report(s.db.set_task_done(&id, true, now_ms()).map(|_| ()));
             report(s.reload());
-        }
+            let title = s.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone());
+            PendingUndo {
+                action: UndoAction::Complete,
+                label: format!("{} done", title.unwrap_or_else(|| "Task".into())),
+                id: id.clone(),
+                at: now_ms(),
+            }
+        };
         if let Some(w) = weak.upgrade() {
             w.set_celebrating_id(SharedString::new());
-            refresh(&w, &st.borrow());
+            offer_undo(&w, &st, undo);
         }
     });
+}
+
+/// Show the Undo bar for `undo`, and take it away after the window unless a
+/// newer undo has replaced it by then.
+fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
+    let at = undo.at;
+    state.borrow_mut().undo = Some(undo);
+    refresh(w, &state.borrow());
+    let (weak, st) = (w.as_weak(), Rc::clone(state));
+    let wait = u64::try_from(UNDO_WINDOW_MS).unwrap_or(8_000) + 100;
+    Timer::single_shot(Duration::from_millis(wait), move || {
+        let mut s = st.borrow_mut();
+        if s.undo.as_ref().is_some_and(|u| u.at == at) {
+            s.undo = None;
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        }
+    });
+}
+
+/// Undo, Restore, Delete now and Delete all now.
+fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let act = |f: fn(&mut State, &str)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |key: SharedString| {
+            let mut s = st.borrow_mut();
+            f(&mut s, key.as_str());
+            report(s.reload());
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &s);
+            }
+        }
+    };
+    {
+        let undo = act(|s, _| {
+            let Some(u) = s.undo.take() else { return };
+            let now = now_ms();
+            let r = match u.action {
+                UndoAction::Delete(EntityKind::Class) => s.db.restore_class(&u.id, now),
+                UndoAction::Delete(EntityKind::Task) => s.db.restore_task(&u.id, now),
+                UndoAction::Complete => s.db.set_task_done(&u.id, false, now).map(|_| ()),
+            };
+            report(r);
+        });
+        window.on_undo(move || undo(SharedString::new()));
+    }
+    {
+        let dismiss = act(|s, _| s.undo = None);
+        window.on_dismiss_undo(move || dismiss(SharedString::new()));
+    }
+    window.on_trash_restore(act(|s, key| {
+        let now = now_ms();
+        match trash::parse_key(key) {
+            Some((EntityKind::Class, id)) => report(s.db.restore_class(id, now)),
+            Some((EntityKind::Task, id)) => report(s.db.restore_task(id, now)),
+            None => {}
+        }
+    }));
+    window.on_trash_purge(act(|s, key| match trash::parse_key(key) {
+        Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
+        Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
+        None => {}
+    }));
+    {
+        let empty = act(|s, _| {
+            // Purging a class takes the tasks that went with it.
+            let rows = trash::rows(&s.classes, &s.tasks, now_ms());
+            for r in rows.iter().filter(|r| r.can_restore) {
+                match trash::parse_key(&r.key) {
+                    Some((EntityKind::Class, id)) => report(s.db.purge_class(id)),
+                    Some((EntityKind::Task, id)) => report(s.db.purge_task(id)),
+                    None => {}
+                }
+            }
+            s.undo = None;
+        });
+        window.on_trash_empty(move || empty(SharedString::new()));
+    }
 }
 
 /// A failed write must never pass silently; the UI shows it once sync status
@@ -788,6 +902,24 @@ fn refresh(w: &AppWindow, s: &State) {
     let (active, archived) = classes::cards(&s.classes);
     w.set_classes_active(model(active.into_iter().map(class_card).collect()));
     w.set_classes_archived(model(archived.into_iter().map(class_card).collect()));
+    w.set_trash_rows(model(
+        trash::rows(&s.classes, &s.tasks, now_ms())
+            .into_iter()
+            .map(|r| TrashRow {
+                key: r.key.into(),
+                title: r.title.into(),
+                detail: r.detail.into(),
+                can_restore: r.can_restore,
+            })
+            .collect(),
+    ));
+    w.set_undo_message(
+        s.undo
+            .as_ref()
+            .map(|u| u.label.clone())
+            .unwrap_or_default()
+            .into(),
+    );
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
