@@ -18,6 +18,7 @@ pub mod estimate;
 pub mod initials;
 pub mod meetings;
 pub mod model;
+pub mod notes;
 pub mod online;
 pub mod profile_form;
 pub mod recovery;

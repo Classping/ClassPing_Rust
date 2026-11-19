@@ -19,14 +19,14 @@ dark mode, Archivo font). The plan it follows is [docs/RustPrep.md](docs/RustPre
   ⇧⌘/Ctrl+N new class, ⌘/Ctrl+1–4 screens, ⌘/Ctrl+, settings, Esc closes.
 - Add and edit classes (any number of meetings, colour, meeting link,
   reminder, archive) and tasks (due shortcuts, time, estimate, notes,
-  checklist). Notes lists your classes for now.
+  checklist). Notes now has a searchable Markdown editor and class filters.
 - Tasks: Overdue, Today, Next 7 days, Later and No deadline, with tabs and
   filters. Ticking off offers Undo.
 - Deleting goes to Recently Deleted for 30 days, with Undo and Restore.
 - Settings: name, term dates, finals, attention window, look, and backups
   in the web's format (export, and restore with a preview).
-- Everything saves to an on-device SQLite database. Notes, grades, sign-in,
-  sync and reminders come in later phases (see [docs/PHASES.md](docs/PHASES.md)).
+- Everything saves to an on-device SQLite database. Rich note formatting,
+  grades, sign-in, sync and reminders come in later phases (see [docs/PHASES.md](docs/PHASES.md)).
 
 ## Run it
 

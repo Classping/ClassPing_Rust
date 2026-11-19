@@ -8,13 +8,14 @@ import { GlassCard, Icon, IconName, Pressable } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
-import { ClassEditor, ClassEditorData, MeetingRow, ClassCard, ClassListScreen } from "classes.slint";
+import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
+import { NotesScreen, NoteRow, NoteEditorData } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData } from "settings.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -102,7 +103,7 @@ component AboutScreen inherits Rectangle {
                 spacing: 6px;
                 Text { text: "ClassPing for desktop, version " + root.version; font-size: 17px; font-weight: 600; color: Theme.ink; }
                 Text {
-                    text: "Your classes and deadlines, right on time. On this device: Today, your classes and tasks, Recently Deleted, settings and backups the web app can read. Notes, grades, sign-in and sync arrive in later updates.";
+                    text: "Your classes and deadlines, right on time. On this device: Today, classes, tasks, Markdown notes, Recently Deleted, settings and backups the web app can read. Grades, sign-in and sync arrive in later updates.";
                     font-size: 15px;
                     color: Theme.muted;
                     wrap: word-wrap;
@@ -138,6 +139,10 @@ export component AppWindow inherits Window {
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
     in property <[ClassCard]> classes-archived;
+    in property <[NoteRow]> note-rows;
+    in property <NoteEditorData> note-editor;
+    in property <string> note-query;
+    in property <string> note-filter;
     in property <TaskEditorData> task-editor;
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
@@ -173,6 +178,14 @@ export component AppWindow inherits Window {
     callback class-remind(int);
     callback class-save();
     callback class-delete();
+    callback note-search(string);
+    callback note-filter-change(string);
+    callback note-create();
+    callback note-select(string);
+    callback note-field(string, string);
+    callback note-class(string);
+    callback note-save();
+    callback note-delete();
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
@@ -471,12 +484,23 @@ export component AppWindow inherits Window {
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
                 }
-                if root.screen == Screen.notes: ClassListScreen {
-                    active: root.classes-active;
+                if root.screen == Screen.notes: NotesScreen {
+                    rows: root.note-rows;
+                    classes: root.classes-active;
                     archived: root.classes-archived;
-                    edit(id) => { root.edit-class(id); }
-                    add => { root.menu-choose("class"); }
-                    open-trash => { root.go(Screen.trash); }
+                    editor: root.note-editor;
+                    query: root.note-query;
+                    selected-class: root.note-filter;
+                    search(t) => { root.note-search(t); }
+                    filter(id) => { root.note-filter-change(id); }
+                    create => { root.note-create(); }
+                    select(id) => { root.note-select(id); }
+                    field(f, t) => { root.note-field(f, t); }
+                    class-pick(id) => { root.note-class(id); }
+                    save => { root.note-save(); }
+                    remove => { root.note-delete(); }
+                    edit-class(id) => { root.edit-class(id); }
+                    add-class => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.trash: TrashScreen {
                     rows: root.trash-rows;

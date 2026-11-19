@@ -56,7 +56,10 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 2: planner parity
 
-- ☐ **2a. Notes.** Per-class notes list and editor, search. Web: `lib/notes.ts`,
+- ◐ **2a. Notes.** Searchable class-filtered notes, Markdown source editor,
+  SQLite rows, recovery and backup round trips are in progress. Remaining:
+  rich formatting/reader parity with the web, the web's full note test cases,
+  and an interactive editor pass. Web: `lib/notes.ts`,
   `components/NoteEditor.tsx`, `components/NoteReader.tsx`.
 - ☐ **2b. Grades and GPA.** Grades per class, weights, scales (standard,
   simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests, `app/(app)/grades`.

@@ -29,6 +29,7 @@ pub fn is_purgeable(deleted_at: i64, now_ms: i64) -> bool {
 pub enum EntityKind {
     Class,
     Task,
+    Note,
 }
 
 /// One row in Recently Deleted.

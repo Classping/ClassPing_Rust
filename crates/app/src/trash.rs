@@ -21,6 +21,7 @@ pub fn key(kind: EntityKind, id: &str) -> String {
     match kind {
         EntityKind::Class => format!("class:{id}"),
         EntityKind::Task => format!("task:{id}"),
+        EntityKind::Note => format!("note:{id}"),
     }
 }
 
@@ -29,6 +30,7 @@ pub fn parse_key(key: &str) -> Option<(EntityKind, &str)> {
     match key.split_once(':')? {
         ("class", id) => Some((EntityKind::Class, id)),
         ("task", id) => Some((EntityKind::Task, id)),
+        ("note", id) => Some((EntityKind::Note, id)),
         _ => None,
     }
 }
@@ -48,6 +50,7 @@ pub fn rows(classes: &[ClassItem], tasks: &[TaskItem], now_ms: i64) -> Vec<Row> 
             let kind = match e.kind {
                 EntityKind::Class => "Class",
                 EntityKind::Task => "Task",
+                EntityKind::Note => "Note",
             };
             let mut bits = vec![kind.to_string()];
             bits.extend(e.detail.clone());
