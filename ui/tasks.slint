@@ -41,6 +41,10 @@ export struct TaskEditorData {
     notes: string,
     subtasks: [SubtaskRow],
     subtask-count: string,
+    // None · Weekly · Monthly, and the optional inclusive end date.
+    repeats: [Choice],
+    repeat: string,
+    repeat-until: string,
     error: string,
 }
 
@@ -71,6 +75,9 @@ component ChoiceRow inherits Flickable {
 
 export component TaskEditor inherits Rectangle {
     in property <TaskEditorData> data;
+    // Its own property, not in `data`: Rust updates it as the due date is
+    // typed, without rebinding (and so jumping the caret in) every field.
+    in property <bool> can-repeat;
     callback dismiss();
     callback field(string, string);
     callback pick(string, string);
@@ -152,6 +159,25 @@ export component TaskEditor inherits Rectangle {
                                 font-size: 15px;
                                 edited(t) => { root.field("due-time", t); }
                             }
+                        }
+                    }
+                }
+                if root.can-repeat: Section {
+                    title: "Repeat";
+                    ChoiceRow {
+                        items: root.data.repeats;
+                        selected: root.data.repeat;
+                        choose(id) => { root.pick("repeat", id); }
+                    }
+                    if root.data.repeat != "none": VerticalLayout {
+                        spacing: 6px;
+                        Text { text: "Repeat until (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                        LineEdit {
+                            text: root.data.repeat-until;
+                            placeholder-text: "Runs on, or 2026-12-11";
+                            accessible-label: "Repeat until";
+                            font-size: 15px;
+                            edited(t) => { root.field("repeat-until", t); }
                         }
                     }
                 }
