@@ -18,6 +18,8 @@ export struct SettingsData {
     // "Starts in 12 days", "Week 9 of 16", or nothing.
     term-note: string,
     attention: int,
+    quiet-hours: bool,
+    post-class: bool,
     dark: bool,
     ocean: bool,
     error: string,
@@ -219,6 +221,8 @@ export component SettingsScreen inherits Rectangle {
     callback field(string, string);
     callback save();
     callback attention(int);
+    callback reminders-quiet(bool);
+    callback reminders-post-class(bool);
     callback set-theme(bool);
     callback set-accent(bool);
     callback export();
@@ -431,6 +435,16 @@ export component SettingsScreen inherits Rectangle {
                 }
                 FormError { message: root.data.import-error; }
                 if root.data.import-status != "": Text { text: root.data.import-status; font-size: 13.5px; color: Theme.good; wrap: word-wrap; }
+            }
+            Card {
+                title: "Reminders";
+                hint: "Quiet hours hold task nudges overnight. A class alarm still rings: you set that class for that morning.";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: "Quiet 10 PM – 7 AM"; on: root.data.quiet-hours; clicked => { root.reminders-quiet(!root.data.quiet-hours); } }
+                    Chip { text: "Ask about homework after class"; on: root.data.post-class; clicked => { root.reminders-post-class(!root.data.post-class); } }
+                }
             }
             Card {
                 title: "Needs attention";

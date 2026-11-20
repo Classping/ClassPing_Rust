@@ -43,7 +43,8 @@ use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAc
 use classping_domain::recurrence;
 use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
 use classping_integrations::{
-    LinkOpener, MemorySecretStore, SecretStore, SystemLinkOpener, SystemSecretStore,
+    LinkOpener, MemorySecretStore, Notifier, RecordingNotifier, SecretStore, SystemLinkOpener,
+    SystemNotifier, SystemSecretStore,
 };
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
@@ -109,6 +110,8 @@ struct State {
     secrets: Arc<dyn SecretStore>,
     /// Settings' schedule import: the open preview and any feed request.
     imports: imports::State,
+    /// Where reminders go: the OS, or a recorder for snapshots.
+    notifier: Arc<dyn Notifier>,
 }
 
 impl State {
@@ -153,6 +156,12 @@ fn database_path() -> PathBuf {
 }
 
 const PLANNER_ON_DEVICE: &str = "sync.plannerOnDevice";
+/// Reminder dedupe keys already shown from this planner on this computer.
+/// Per installation like the web's localStorage map, so two computers each
+/// show a reminder once rather than one silencing the other.
+const FIRED_REMINDERS: &str = "reminders.fired";
+/// The macOS bundle id and the Windows AppUserModelID set by the installer.
+const NOTICE_APP_ID: &str = "space.classping.native";
 
 /// Account ids never become directories; each account receives one sibling
 /// database so a stale worker cannot upload another account's planner rows.
@@ -180,6 +189,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(MemorySecretStore::default())
     } else {
         Arc::new(SystemSecretStore::new("space.classping.ClassPing"))
+    };
+    // Snapshots and scripted runs must not ring real notifications.
+    let notifier: Arc<dyn Notifier> = if std::env::var_os("CLASSPING_SNAPSHOT").is_some()
+        || std::env::var_os("CLASSPING_NO_NOTICES").is_some()
+    {
+        Arc::new(RecordingNotifier::default())
+    } else {
+        Arc::new(SystemNotifier::new(NOTICE_APP_ID))
     };
     let mut auth_state = auth::State::default();
     match secrets.get(auth::SECRET_KEY) {
@@ -247,6 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         auth: Arc::new(Mutex::new(auth_state)),
         secrets,
         imports: imports::State::default(),
+        notifier,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -361,6 +379,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sync_clock.start(TimerMode::Repeated, Duration::from_millis(800), move || {
         let Some(w) = weak.upgrade() else { return };
         sync_tick(&w, &mut st.borrow_mut());
+    });
+
+    // Reminders: the web's 30-second loop, run at once and then on a timer.
+    // It lives on the event loop, not the window, so it keeps ringing while
+    // the window is hidden (phase 4b keeps the app running in the tray).
+    reminder_tick(&state.borrow());
+    let reminder_clock = Timer::default();
+    let st = Rc::clone(&state);
+    reminder_clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
+        reminder_tick(&st.borrow());
     });
 
     // Keep the countdowns and "Now" badges honest while the window is open.
@@ -1483,6 +1511,27 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_settings(&w, &s);
         });
     }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_reminders_quiet(move |on| {
+            use classping_domain::reminders::{DEFAULT_QUIET_HOURS, with_quiet_hours};
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.profile = with_quiet_hours(&s.profile, on.then_some(DEFAULT_QUIET_HOURS));
+            report(s.db.save_profile(&s.profile, now_ms()));
+            show_settings(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_reminders_post_class(move |on| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.profile = classping_domain::reminders::with_post_class_nudge(&s.profile, on);
+            report(s.db.save_profile(&s.profile, now_ms()));
+            show_settings(&w, &s);
+        });
+    }
     window.on_export_backup(act(|_, s| {
         s.settings.status = match export_backup(s) {
             Ok(Some(path)) => format!("Backup saved to {}.", path.display()),
@@ -1620,6 +1669,8 @@ fn show_settings(w: &AppWindow, s: &State) {
         attention: i32::from(classping_domain::attention::normalize_attention_days(
             s.profile.attention_days,
         )),
+        quiet_hours: classping_domain::reminders::profile_quiet_hours(&s.profile).is_some(),
+        post_class: classping_domain::reminders::post_class_nudge(&s.profile),
         dark: s.profile.theme == ThemeMode::Dark,
         ocean: s.profile.accent == Accent::Ocean,
         error: f.error.clone().into(),
@@ -3036,6 +3087,47 @@ fn show_sync_chip(w: &AppWindow, status: &SyncStatus) {
         }
         .into(),
     );
+}
+
+/// Show every reminder that's due and remember it as shown.
+///
+/// The fired set is saved *before* anything is shown: a crash in between
+/// costs at most one missed notice, never the same one twice.
+fn reminder_tick(s: &State) {
+    use classping_domain::reminders::{due_now, next_fired};
+    let (now, at) = (now(), now_ms());
+    let stored: std::collections::BTreeSet<String> =
+        s.db.device_setting(FIRED_REMINDERS)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+    let due = due_now(&s.classes, &s.tasks, &s.profile, now, at, &stored);
+    let next = next_fired(&stored, due.iter().map(|r| r.key.as_str()), now.date(), &s.tasks);
+    if next != stored {
+        let raw = serde_json::to_string(&next).unwrap_or_else(|_| "[]".into());
+        if let Err(error) = s.db.save_device_setting(FIRED_REMINDERS, &raw) {
+            // Without a record the next tick would repeat them: show nothing.
+            eprintln!("could not record reminders: {error}");
+            return;
+        }
+    }
+    if due.is_empty() {
+        return;
+    }
+    // Showing a notice can block briefly inside the OS, so not on the UI thread.
+    let notifier = Arc::clone(&s.notifier);
+    std::thread::spawn(move || {
+        for reminder in due {
+            let notice = classping_integrations::Notice {
+                title: reminder.title,
+                body: reminder.body,
+            };
+            if let Err(error) = notifier.notify(notice) {
+                eprintln!("could not show a reminder: {error}");
+            }
+        }
+    });
 }
 
 fn sync_tick(w: &AppWindow, s: &mut State) {
