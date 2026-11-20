@@ -1,5 +1,19 @@
 # Push a tag like v0.1.0 → build the Mac .dmg and the Windows installer on
 # real runners, then attach both to a GitHub Release for that tag.
+#
+# Every signing step is optional and runs only when its secrets exist
+# (Dashboard.md §3, §4, §7). Without them the build is exactly what it was:
+# an ad-hoc signed Mac app, an unsigned Windows installer, no update manifest.
+#
+#   Mac (Dashboard §3):     MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD,
+#                           APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_P8
+#   Windows (Dashboard §4): AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+#                           AZURE_TRUSTED_SIGNING_ENDPOINT,
+#                           AZURE_TRUSTED_SIGNING_ACCOUNT,
+#                           AZURE_TRUSTED_SIGNING_PROFILE
+#   Updates (Dashboard §7): CLASSPING_UPDATE_SECRET_KEY,
+#                           CLASSPING_UPDATE_KEY_PASSWORD, BLOB_READ_WRITE_TOKEN
+#                           and the variable CLASSPING_UPDATE_PUBLIC_KEY
 name: Release
 
 on:
@@ -9,16 +23,55 @@ on:
 permissions:
   contents: write
 
+# Built into the app: the public half of the update key (not a secret). An
+# empty value builds an app that reports "updates aren't set up".
+env:
+  CLASSPING_UPDATE_PUBLIC_KEY: ${{ vars.CLASSPING_UPDATE_PUBLIC_KEY }}
+
 jobs:
   macos:
     runs-on: macos-latest
+    env:
+      HAS_APPLE: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.APPLE_API_KEY_P8 != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+      - name: Import the Developer ID certificate
+        if: env.HAS_APPLE == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          # A throwaway keychain that lives only for this job.
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)"/\1/')"
+          test -n "$IDENTITY"
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
       - run: packaging/macos/package.sh "${GITHUB_REF_NAME#v}"
+      - name: Notarise and staple
+        if: env.HAS_APPLE == 'true'
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          printf '%s' "$KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          DMG="dist/ClassPing-${GITHUB_REF_NAME#v}-macOS.dmg"
+          xcrun notarytool submit "$DMG" --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait
+          xcrun stapler staple "$DMG"
+          rm "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -26,17 +79,49 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TRUSTED_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p classping-app
+      - name: Sign the app
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_TRUSTED_SIGNING_PROFILE }}
+          files-folder: target/release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
       - name: Build the installer
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           $version = "${{ github.ref_name }}".TrimStart("v")
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" "/DAppVersion=$version" packaging\windows\ClassPing.iss
+      - name: Sign the installer
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_TRUSTED_SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -45,11 +130,29 @@ jobs:
   release:
     needs: [macos, windows]
     runs-on: ubuntu-latest
+    env:
+      HAS_UPDATE_KEY: ${{ secrets.CLASSPING_UPDATE_SECRET_KEY != '' && vars.CLASSPING_UPDATE_PUBLIC_KEY != '' }}
+      HAS_BLOB: ${{ secrets.BLOB_READ_WRITE_TOKEN != '' }}
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Write and sign the update manifest
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          CLASSPING_UPDATE_SECRET_KEY: ${{ secrets.CLASSPING_UPDATE_SECRET_KEY }}
+          CLASSPING_UPDATE_KEY_PASSWORD: ${{ secrets.CLASSPING_UPDATE_KEY_PASSWORD }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          MAC="ClassPing-$VERSION-macOS.dmg"
+          WIN="ClassPing-$VERSION-Windows-x64-Setup.exe"
+          cargo run --release -p update-sign -- manifest dist/native-latest.json "$VERSION" \
+            "Improvements and fixes for ClassPing." \
+            "macos=dist/$MAC=$BASE/$MAC" "windows-x64=dist/$WIN=$BASE/$WIN"
+          cargo run --release -p update-sign -- sign dist/native-latest.json
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,4 +161,25 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "ClassPing $GITHUB_REF_NAME" \
-            --notes "Early native build for macOS (Apple Silicon and Intel) and Windows 10/11 (64-bit). Today works on this device; notes, tasks, grades, sign-in and sync arrive in later updates. Not code-signed yet: on a Mac right-click the app and choose Open the first time; on Windows choose More info → Run anyway."
+            --notes "Native ClassPing for macOS (Apple Silicon and Intel) and Windows 10/11 (64-bit). If this build isn't code-signed yet: on a Mac right-click the app and choose Open the first time; on Windows choose More info → Run anyway."
+      # Published last, after the files it names exist: installed apps read
+      # classping.space/desktop/native-latest.json (the web rewrites /desktop/*
+      # to this Blob store, lib/desktop-release.ts).
+      - name: Publish the update manifest
+        if: env.HAS_UPDATE_KEY == 'true' && env.HAS_BLOB == 'true'
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+        run: |
+          npm install --no-save --no-package-lock @vercel/blob@2.7.0
+          node --input-type=module -e '
+            import { put } from "@vercel/blob";
+            import { readFile } from "node:fs/promises";
+            const options = { access: "public", addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
+            // Two uploads can't be atomic: for up to a minute an app may see a
+            // new signature with the old manifest. It refuses that pair and
+            // simply finds the update on its next check.
+            for (const file of ["native-latest.json.minisig", "native-latest.json"]) {
+              const { url } = await put(`desktop/${file}`, await readFile(`dist/${file}`), options);
+              console.log(url);
+            }
+          '

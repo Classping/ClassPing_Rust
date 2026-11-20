@@ -2,9 +2,11 @@
 # Build ClassPing.app (Apple Silicon + Intel in one binary) and a .dmg.
 # Usage: packaging/macos/package.sh <version>   → dist/ClassPing-<version>-macOS.dmg
 #
-# The app is ad-hoc signed only: Apple Silicon refuses to run unsigned code at
-# all, and ad-hoc is enough for that. It is NOT notarized (that needs a paid
-# Developer ID), so the first launch needs right-click → Open.
+# Signing: with MACOS_SIGN_IDENTITY set (a "Developer ID Application: …"
+# certificate in the keychain, phase 4e) the app and the .dmg are signed with
+# the hardened runtime and a timestamp, ready for notarisation. Without it the
+# app is ad-hoc signed: Apple Silicon refuses to run unsigned code at all, and
+# ad-hoc is enough for that, but the first launch needs right-click → Open.
 set -euo pipefail
 VERSION="${1:?version, e.g. 0.1.0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,7 +23,12 @@ lipo -create -output "$APP/Contents/MacOS/classping" \
   target/x86_64-apple-darwin/release/classping
 sed "s/__VERSION__/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 cp packaging/macos/ClassPing.icns "$APP/Contents/Resources/"
-codesign --force --deep --sign - "$APP"
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 
 # The disk image: the app plus a shortcut to drag it into Applications.
 STAGE="dist/dmg"
@@ -30,4 +37,7 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "ClassPing" -srcfolder "$STAGE" -ov -format UDZO "dist/ClassPing-$VERSION-macOS.dmg"
 rm -rf "$STAGE"
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "dist/ClassPing-$VERSION-macOS.dmg"
+fi
 echo "dist/ClassPing-$VERSION-macOS.dmg"
