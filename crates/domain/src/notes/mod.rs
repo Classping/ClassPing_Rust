@@ -15,6 +15,7 @@
 //! where the web's `.slice` could split an emoji's surrogate pair; that is
 //! the one deliberate difference.
 
+pub mod document;
 pub mod editor;
 pub mod markdown;
 pub mod reader;

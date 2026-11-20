@@ -9,7 +9,7 @@ import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint"
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
-import { NotesScreen, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus } from "notes.slint";
+import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
@@ -161,6 +161,7 @@ export component AppWindow inherits Window {
     in property <[ClassCard]> classes-active;
     in property <[ClassCard]> classes-archived;
     in property <[NoteRow]> note-rows;
+    in property <[NoteClassRow]> note-classes;
     in property <NoteEditorData> note-editor;
     in property <string> note-query;
     in property <string> note-filter;
@@ -215,6 +216,7 @@ export component AppWindow inherits Window {
     callback note-search(string);
     callback note-filter-change(string);
     callback note-create();
+    callback note-close();
     callback note-select(string);
     callback note-field(string, string);
     callback note-class(string);
@@ -226,6 +228,8 @@ export component AppWindow inherits Window {
     callback note-format(string, string, int, int) -> NoteEdit;
     callback note-table-tab(string, int, bool) -> NoteEdit;
     callback note-caret(string, int);
+    callback note-print();
+    callback note-export-word();
 
     // The Grades screen (crates/domain/src/grade_view.rs).
     callback grades-select(string);
@@ -603,6 +607,7 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.notes: NotesScreen {
                     rows: root.note-rows;
+                    note-classes: root.note-classes;
                     classes: root.classes-active;
                     archived: root.classes-archived;
                     editor: root.note-editor;
@@ -611,6 +616,7 @@ export component AppWindow inherits Window {
                     search(t) => { root.note-search(t); }
                     filter(id) => { root.note-filter-change(id); }
                     create => { root.note-create(); }
+                    close => { root.note-close(); }
                     select(id) => { root.note-select(id); }
                     field(f, t) => { root.note-field(f, t); }
                     class-pick(id) => { root.note-class(id); }
@@ -625,6 +631,8 @@ export component AppWindow inherits Window {
                     caret(text, cursor) => { root.note-caret(text, cursor); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
+                    print-note => { root.note-print(); }
+                    export-word => { root.note-export-word(); }
                 }
                 if root.screen == Screen.trash: TrashScreen {
                     rows: root.trash-rows;

@@ -17,6 +17,7 @@ serde_json.workspace = true
 # WHATWG URL parsing, the same rules as the browser's `new URL()`, so a
 # meeting link normalises exactly as it does on the web (lib/online-class.ts).
 url.workspace = true
+zip = { version = "8.6", default-features = false }
 
 [lints]
 workspace = true

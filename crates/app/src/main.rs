@@ -357,6 +357,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let mut s = state.borrow_mut();
         s.screen = screen;
+        if screen == nav::Screen::Notes && std::env::var_os("CLASSPING_SNAPSHOT").is_some() {
+            s.note_draft = s.notes.first().cloned();
+            s.note_reading = false;
+        }
         s.settings = settings::Form::open(&s.profile);
     }
     // Dev-only: open with a sheet up ("class", "task", "edit-class") for snapshots.
@@ -1383,6 +1387,25 @@ fn class_card(c: classes::Card) -> ClassCard {
 }
 
 fn show_notes(w: &AppWindow, s: &State) {
+    let (active_classes, _) = classes::cards(&s.classes);
+    w.set_note_classes(model(
+        active_classes
+            .into_iter()
+            .map(|c| NoteClassRow {
+                count: i32::try_from(
+                    s.notes
+                        .iter()
+                        .filter(|n| n.deleted_at.is_none() && n.class_id == c.id)
+                        .count(),
+                )
+                .unwrap_or(i32::MAX),
+                id: c.id.into(),
+                name: c.name.into(),
+                initials: c.initials.into(),
+                color: i32::try_from(c.color).unwrap_or(0),
+            })
+            .collect(),
+    ));
     let rows = s
         .notes
         .iter()
@@ -1509,6 +1532,25 @@ fn save_note_draft(s: &mut State) {
 
 fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_close(move || {
+        let mut s = st.borrow_mut();
+        let blank_new = s.note_draft.as_ref().is_some_and(|draft| {
+            draft.title.trim().is_empty()
+                && draft.body.trim().is_empty()
+                && !s.notes.iter().any(|n| n.id == draft.id)
+        });
+        if !blank_new {
+            save_note_draft(&mut s);
+        }
+        if s.note_error.is_empty() {
+            s.note_draft = None;
+            s.note_filter = "*".into();
+        }
+        if let Some(w) = weak.upgrade() {
+            show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_search(move |query| {
         let mut s = st.borrow_mut();
         s.note_query = query.to_string();
@@ -1532,7 +1574,11 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.note_reading = false;
         s.note_draft = Some(Note {
             id: new_id(),
-            class_id: String::new(),
+            class_id: if s.note_filter == "*" {
+                String::new()
+            } else {
+                s.note_filter.clone()
+            },
             task_id: None,
             date: now().date().to_string(),
             title: String::new(),
@@ -1553,8 +1599,8 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             .find(|n| n.id == id.as_str() && n.deleted_at.is_none())
             .cloned();
         s.note_error.clear();
-        // An existing note opens to read, as the web's phone reader does.
-        s.note_reading = true;
+        // The desktop document opens ready for writing, like the reference.
+        s.note_reading = false;
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
         }
@@ -1648,6 +1694,55 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_export_word(move || {
+        let draft = st.borrow().note_draft.clone();
+        let Some(note) = draft else { return };
+        let name = note_title(&note)
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == ' ' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>();
+        let result = if let Some(path) = rfd::FileDialog::new()
+            .set_title("Export note as Microsoft Word")
+            .set_file_name(format!("{name}.docx"))
+            .add_filter("Microsoft Word document", &["docx"])
+            .save_file()
+        {
+            classping_domain::notes::document::word_bytes(&note)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string()))
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            let mut s = st.borrow_mut();
+            s.note_error = format!("Could not export this note: {error}");
+            if let Some(w) = weak.upgrade() {
+                show_notes(&w, &s);
+            }
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_note_print(move || {
+        let draft = st.borrow().note_draft.clone();
+        let Some(note) = draft else { return };
+        let path = std::env::temp_dir().join(format!("classping-note-{}.html", uuid::Uuid::new_v4()));
+        let result = std::fs::write(&path, classping_domain::notes::document::print_html(&note))
+            .and_then(|()| open_print_page(&path));
+        if let Err(error) = result {
+            let mut s = st.borrow_mut();
+            s.note_error = format!("Could not open the print dialog: {error}");
+            if let Some(w) = weak.upgrade() {
+                show_notes(&w, &s);
+            }
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_delete(move || {
         let undo = {
             let mut s = st.borrow_mut();
@@ -1685,6 +1780,23 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         }
     });
+}
+
+fn open_print_page(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(path).status()?;
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(path)
+        .status()?;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let status = std::process::Command::new("xdg-open").arg(path).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("the browser could not open the print page"))
+    }
 }
 
 /// The ids the Slint menu sends back; one place, so they can't drift.
