@@ -128,6 +128,32 @@ signed in.
 
 ---
 
+## 7. ☐ Updates: make the release signing key (phase 4d)
+
+**Why:** the native app only installs updates whose manifest is signed by
+*your* key. The public half is built into every copy, so losing the secret
+half means installed apps can never be updated again. Keep a backup.
+
+1. In the repo, pick a long password and run:
+   `CLASSPING_UPDATE_KEY_PASSWORD='…' cargo run -p update-sign -- keygen ~/ClassPing-update-key`
+   It writes `classping-update.key` (secret, encrypted) and
+   `classping-update.pub`, and prints the public key line.
+2. Back up that folder and the password somewhere safe (a password manager).
+   Never commit it.
+3. GitHub → `perzival-22/ClassPing_Rust` → Settings → Secrets and variables →
+   Actions:
+   - **Secrets:** `CLASSPING_UPDATE_SECRET_KEY` = the whole text of
+     `classping-update.key`; `CLASSPING_UPDATE_KEY_PASSWORD` = the password;
+     `BLOB_READ_WRITE_TOKEN` = the same token as §2 step 3.
+   - **Variables:** `CLASSPING_UPDATE_PUBLIC_KEY` = the printed public key line.
+4. Needs §2 (the Blob store and the `/desktop` rewrite) for the manifest to be
+   reachable at `classping.space/desktop/native-latest.json`.
+
+**Check:** after the next `v*` release, that URL shows JSON with the new
+version, and an older installed copy's About screen offers the update.
+
+---
+
 ## 6. ☐ After you approve items above, tell Claude
 
 Say "Dashboard items N done" and it will verify each one and continue the work

@@ -346,11 +346,34 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     and was refused as stale (no sign-in pending), as it should be. macOS
     won't bind a scheme to an app in a temp folder, so the `open <link>`
     route needs the app in /Applications. Windows is unverified.
-- ☐ **4d. Self-update.** Signed manifest (minisign/ed25519) on
+- ☑ **4d. Self-update.** Signed manifest (minisign/ed25519) on
   classping.space, check on launch, never auto-install without consent, fail
   safe offline.
-- ⛔ **4e. Signing and notarisation** in `release.yml`, used only when the
+  - ☑ `sync::update`: fetch `classping.space/desktop/native-latest.json` and
+    its `.minisig`, verify against the public key built in by CI
+    (`CLASSPING_UPDATE_PUBLIC_KEY`), parse only verified bytes, offer only a
+    newer semver with this platform's installer from github.com or
+    classping.space. Downloads are size-capped, SHA-256 checked against the
+    signed manifest, and deleted on mismatch.
+  - ☑ About: quiet check 5 s after launch (offline says nothing), "Check for
+    updates", and "Download and open" which saves to Downloads, verifies, and
+    opens the DMG / installer for the student. One OS notification per new
+    version. A build without the key says updates aren't set up.
+  - ☑ `update-sign` tool (not shipped): `keygen` (encrypted key, refuses to
+    overwrite), `manifest`, `sign`. Its test signs a manifest the app accepts.
+  - Checked: a debug build against a locally served manifest signed with a
+    throwaway key offered 9.9.9; a one-byte edit was refused. Not checked: a
+    real download, a real release, Windows.
+  - Needs Dashboard §7 (the key) and §2 (the Blob store + rewrite).
+- ◐ **4e. Signing and notarisation** in `release.yml`, used only when the
   Dashboard.md §3/§4 secrets exist (skip cleanly otherwise).
+  - ☑ Mac: imports the Developer ID into a job-only keychain, `package.sh`
+    signs app and DMG with the hardened runtime, `notarytool` + `stapler`.
+  - ☑ Windows: Azure Trusted Signing signs `ClassPing.exe` and the installer.
+  - ☑ Release: with the update key, writes and signs `native-latest.json`,
+    attaches it to the release and publishes it to the Blob store last.
+  - ⛔ Runs only once the Dashboard §3/§4/§7 secrets exist; never run yet.
+    Without them every step is skipped and releases build as before.
 
 ## Phase 5: migration release
 
@@ -370,6 +393,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 |---|---|
 | 3c live sign-in test | Dashboard.md §5 (Clerk redirect) |
 | 4e signing | Dashboard.md §3 (Apple) and §4 (Windows) |
+| 4d live updates | Dashboard.md §7 (update key) and §2 (Blob store) |
 | 5c Tauri retirement | Dashboard.md §2 (update channel) |
 
 ## Log
