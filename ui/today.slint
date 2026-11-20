@@ -663,6 +663,8 @@ component OnboardStep inherits GlassCard {
 
 export component TodayScreen inherits Rectangle {
     in property <TodayData> data;
+    in property <image> avatar-image;
+    in property <bool> has-avatar;
     in property <bool> wide: true;
     in property <string> celebrating-id;
     callback select-day(int);
@@ -691,7 +693,9 @@ export component TodayScreen inherits Rectangle {
                     height: 58px;
                     border-radius: 29px;
                     background: Theme.hero-grad;
-                    Text {
+                    clip: true;
+                    if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
+                    if !root.has-avatar: Text {
                         text: root.data.avatar;
                         font-size: 22px;
                         font-weight: 700;

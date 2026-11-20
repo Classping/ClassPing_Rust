@@ -241,6 +241,8 @@ component ProfileLink inherits Pressable {
 
 export component SettingsScreen inherits Rectangle {
     in property <SettingsData> data;
+    in property <image> avatar-image;
+    in property <bool> has-avatar;
     in property <[BandRow]> scale-rows;
     in property <ScaleCheck> scale-check;
     in property <[FeedRow]> feeds;
@@ -252,6 +254,8 @@ export component SettingsScreen inherits Rectangle {
     callback scale-start(string);
     callback field(string, string);
     callback save();
+    callback pick-avatar();
+    callback remove-avatar();
     callback attention(int);
     callback reminders-quiet(bool);
     callback reminders-post-class(bool);
@@ -303,7 +307,9 @@ export component SettingsScreen inherits Rectangle {
                                 Rectangle {
                                     width: 96px; height: 96px; border-radius: 24px;
                                     background: Theme.on-brand.with-alpha(0.28);
-                                    Text { text: "CP"; font-size: 32px; font-weight: 700; color: Theme.on-brand; horizontal-alignment: center; vertical-alignment: center; }
+                                    clip: true;
+                                    if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
+                                    if !root.has-avatar: Text { text: "CP"; font-size: 32px; font-weight: 700; color: Theme.on-brand; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -311,12 +317,19 @@ export component SettingsScreen inherits Rectangle {
                                     Text { text: "Your name"; font-size: 14px; color: Theme.on-brand; }
                                     Text { text: root.data.username == "" ? "Add your name" : root.data.username; font-size: 27px; font-weight: 700; color: Theme.on-brand; }
                                     Text { text: root.data.term-name == "" ? "Set your semester" : root.data.term-name; font-size: 14px; color: Theme.on-brand; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        PillButton { text: root.has-avatar ? "Change photo" : "Add photo"; kind: PillKind.white; clicked => { root.pick-avatar(); } }
+                                        if root.has-avatar: PillButton { text: "Remove"; kind: PillKind.white; clicked => { root.remove-avatar(); } }
+                                    }
+                                    if root.data.error != "": Text { text: root.data.error; font-size: 12px; color: Theme.on-brand; wrap: word-wrap; }
+                                    if root.data.status != "": Text { text: root.data.status; font-size: 12px; color: Theme.on-brand; wrap: word-wrap; }
                                 }
                             }
                             HorizontalLayout {
                                 spacing: 12px;
                                 Text { text: root.data.sync-detail == "" ? "This device" : root.data.sync-detail; font-size: 13px; color: Theme.on-brand; horizontal-stretch: 1; wrap: word-wrap; }
-                                PillButton { text: "Edit profile"; kind: PillKind.soft; clicked => { root.section = "semester"; } }
+                                PillButton { text: "Edit profile"; kind: PillKind.white; clicked => { root.section = "semester"; } }
                             }
                         }
                     }

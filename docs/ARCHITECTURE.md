@@ -39,6 +39,14 @@ between the visual document and the existing Markdown storage and sync format.
 The child view loads no remote content. `app::rich_editor` handles its messages,
 saves the resulting note, and uses the native Word export and print actions.
 
+## Profile photos
+
+Desktop photo selection crops and compresses the image to a 256 px JPEG. The
+small data URI is stored in the web-compatible `avatarUrl` profile key, which
+the existing account sync maps to `profiles.avatar_url`. Other devices receive
+it with the profile. Desktop also displays HTTPS photos uploaded by the web
+app; those images are fetched in the background with a size limit.
+
 ## Time
 
 Deadlines are local wall-clock values: a calendar day and an optional time,

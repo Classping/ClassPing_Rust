@@ -770,6 +770,27 @@ mod tests {
     }
 
     #[test]
+    fn profile_photo_reaches_another_device_and_can_be_removed() {
+        let server = Fake::default();
+        let (mut laptop, mut desktop) = (Device::new(), Device::new());
+        laptop
+            .planner
+            .profile
+            .extra
+            .insert("avatarUrl".into(), json!("data:image/jpeg;base64,/9j/4AAQ"));
+        laptop.sync(&server);
+        desktop.sync(&server);
+        assert_eq!(
+            desktop.planner.profile.extra["avatarUrl"],
+            json!("data:image/jpeg;base64,/9j/4AAQ")
+        );
+        laptop.planner.profile.extra.remove("avatarUrl");
+        laptop.sync(&server);
+        desktop.sync(&server);
+        assert!(desktop.planner.profile.extra["avatarUrl"].is_null());
+    }
+
+    #[test]
     fn a_failed_read_fails_the_whole_pull_and_a_quiet_device_sends_nothing() {
         let server = Fake::default();
         let mut a = Device::new();

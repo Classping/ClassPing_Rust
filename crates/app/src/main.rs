@@ -11,6 +11,7 @@
 )]
 
 mod auth;
+mod avatar;
 mod classes;
 mod grades;
 mod imports;
@@ -76,7 +77,7 @@ struct State {
     note_filter: String,
     note_draft: Option<Note>,
     note_error: String,
-    /// Whether the open note shows the reader (true) or the Markdown source.
+    /// Whether the open note shows the reader (true) or visual editor.
     note_reading: bool,
     profile: Profile,
     /// The day the week strip has selected, in days from today.
@@ -427,6 +428,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
     let rich_editor = Rc::new(RefCell::new(rich_editor::Controller::default()));
+    let avatar = Rc::new(RefCell::new(avatar::Controller::default()));
     wire_callbacks(&window, &state, &rich_editor);
 
     // The same 800 ms window as the web coalesces a burst of local writes
@@ -589,9 +591,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The native handle exists only after the window joins the event loop.
     // Keep the child editor aligned when the window or sidebar resizes.
     let rich_clock = Timer::default();
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(&state), Rc::clone(&rich_editor));
+    let (weak, st, rich, avatar) = (
+        window.as_weak(),
+        Rc::clone(&state),
+        Rc::clone(&rich_editor),
+        Rc::clone(&avatar),
+    );
     rich_clock.start(TimerMode::Repeated, Duration::from_millis(80), move || {
         let Some(w) = weak.upgrade() else { return };
+        avatar::sync(&mut avatar.borrow_mut(), &w, &st.borrow().profile);
         if let Err(error) = rich.borrow_mut().sync(&w, &st) {
             let mut s = st.borrow_mut();
             s.note_error = error;
@@ -2012,6 +2020,38 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
                     refresh(w, s);
                 }
             },
+        }
+    }));
+    window.on_settings_pick_avatar(act(|w, s| match avatar::pick() {
+        Ok(Some(url)) => {
+            let mut profile = s.profile.clone();
+            profile
+                .extra
+                .insert("avatarUrl".into(), serde_json::Value::String(url));
+            match s.db.save_profile(&profile, now_ms()) {
+                Ok(()) => {
+                    s.profile = profile;
+                    s.settings.error.clear();
+                    s.settings.status = "Photo saved.".into();
+                    refresh(w, s);
+                }
+                Err(error) => s.settings.error = format!("Could not save the photo: {error}"),
+            }
+        }
+        Ok(None) => {}
+        Err(error) => s.settings.error = error,
+    }));
+    window.on_settings_remove_avatar(act(|w, s| {
+        let mut profile = s.profile.clone();
+        profile.extra.remove("avatarUrl");
+        match s.db.save_profile(&profile, now_ms()) {
+            Ok(()) => {
+                s.profile = profile;
+                s.settings.error.clear();
+                s.settings.status = "Photo removed.".into();
+                refresh(w, s);
+            }
+            Err(error) => s.settings.error = format!("Could not remove the photo: {error}"),
         }
     }));
     {

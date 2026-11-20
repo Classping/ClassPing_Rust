@@ -171,6 +171,8 @@ export component AppWindow inherits Window {
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
+    in property <image> avatar-image;
+    in property <bool> has-avatar;
     in property <RestoreData> restore;
     in property <GradesData> grades;
     in property <[BandRow]> scale-rows;
@@ -289,6 +291,8 @@ export component AppWindow inherits Window {
     callback untick(string);
     callback settings-field(string, string);
     callback settings-save();
+    callback settings-pick-avatar();
+    callback settings-remove-avatar();
     callback settings-attention(int);
     callback settings-theme(bool);
     callback settings-accent(bool);
@@ -544,7 +548,9 @@ export component AppWindow inherits Window {
                                         height: 36px;
                                         border-radius: 18px;
                                         background: Theme.hero-grad;
-                                        Text {
+                                        clip: true;
+                                        if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
+                                        if !root.has-avatar: Text {
                                             text: root.today.avatar;
                                             font-size: 15px;
                                             font-weight: 700;
@@ -587,6 +593,8 @@ export component AppWindow inherits Window {
                 horizontal-stretch: 1;
                 if root.screen == Screen.today: TodayScreen {
                     data: root.today;
+                    avatar-image: root.avatar-image;
+                    has-avatar: root.has-avatar;
                     wide: root.width >= 1180px;
                     celebrating-id: root.celebrating-id;
                     select-day(o) => { root.select-day(o); }
@@ -672,6 +680,8 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
+                    avatar-image: root.avatar-image;
+                    has-avatar: root.has-avatar;
                     scale-rows: root.scale-rows;
                     scale-check: root.scale-check;
                     set-scale(id) => { root.settings-scale(id); }
@@ -681,6 +691,8 @@ export component AppWindow inherits Window {
                     scale-start(id) => { root.scale-start(id); }
                     field(f, t) => { root.settings-field(f, t); }
                     save => { root.settings-save(); }
+                    pick-avatar => { root.settings-pick-avatar(); }
+                    remove-avatar => { root.settings-remove-avatar(); }
                     attention(n) => { root.settings-attention(n); }
                     set-theme(d) => { root.settings-theme(d); }
                     set-accent(o) => { root.settings-accent(o); }
