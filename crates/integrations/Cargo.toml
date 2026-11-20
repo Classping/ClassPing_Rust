@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 keyring.workspace = true
+notify-rust.workspace = true
 
 [lints]
 workspace = true
