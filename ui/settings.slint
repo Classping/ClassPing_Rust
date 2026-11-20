@@ -35,6 +35,9 @@ export struct SettingsData {
     auth-busy: bool,
     auth-return-url: string,
     auth-error: string,
+    needs-adoption: bool,
+    planner-on-device: bool,
+    sync-detail: string,
 }
 
 // One band of a custom grading scale, as typed.
@@ -212,6 +215,8 @@ export component SettingsScreen inherits Rectangle {
     callback auth-return(string);
     callback finish-sign-in();
     callback sign-out();
+    callback adopt(bool);
+    callback storage(bool);
     ScrollView {
         VerticalLayout {
             padding: 48px;
@@ -265,6 +270,40 @@ export component SettingsScreen inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     PillButton { text: "Sign out"; kind: PillKind.soft; clicked => { root.sign-out(); } }
+                }
+                if root.data.needs-adoption: VerticalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "This planner was made before you signed in. Should this account bring it along?";
+                        font-size: 14px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        PillButton { text: "Bring this planner"; clicked => { root.adopt(true); } }
+                        PillButton { text: "Start fresh"; kind: PillKind.soft; clicked => { root.adopt(false); } }
+                    }
+                }
+                if root.data.signed-in && !root.data.needs-adoption: VerticalLayout {
+                    spacing: 10px;
+                    Text { text: "Planner storage on this device"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Chip {
+                            text: "Sync across devices";
+                            on: !root.data.planner-on-device;
+                            clicked => { root.storage(false); }
+                        }
+                        Chip {
+                            text: "This device only";
+                            on: root.data.planner-on-device;
+                            clicked => { root.storage(true); }
+                        }
+                    }
+                    Text { text: root.data.sync-detail; font-size: 13.5px; color: Theme.muted-2; wrap: word-wrap; }
                 }
                 FormError { message: root.data.auth-error; }
             }

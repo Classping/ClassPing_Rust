@@ -20,6 +20,7 @@ mod sample;
 mod settings;
 mod snapshot;
 mod study;
+mod sync_driver;
 mod tasks;
 mod today;
 mod trash;
@@ -40,7 +41,9 @@ use classping_domain::notes::{
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::recurrence;
 use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
-use classping_integrations::{LinkOpener, SecretStore, SystemLinkOpener, SystemSecretStore};
+use classping_integrations::{
+    LinkOpener, MemorySecretStore, SecretStore, SystemLinkOpener, SystemSecretStore,
+};
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -50,6 +53,13 @@ slint::include_modules!();
 /// Everything the window shows, owned in one place on the UI thread.
 struct State {
     db: Database,
+    db_path: PathBuf,
+    base_db_path: PathBuf,
+    /// `anonymous` or the Clerk user id that owns the open planner file.
+    scope: String,
+    /// C-8's device choice. Profile/progress still sync when this is true.
+    planner_on_device: bool,
+    sync: Arc<sync_driver::Runtime>,
     classes: Vec<ClassItem>,
     tasks: Vec<TaskItem>,
     notes: Vec<Note>,
@@ -139,9 +149,35 @@ fn database_path() -> PathBuf {
     dir.join("classping.sqlite")
 }
 
+const PLANNER_ON_DEVICE: &str = "sync.plannerOnDevice";
+
+/// Account ids never become directories; each account receives one sibling
+/// database so a stale worker cannot upload another account's planner rows.
+fn account_database_path(base: &std::path::Path, account: &str) -> PathBuf {
+    let safe: String = account
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("classping");
+    let extension = base.extension().and_then(|s| s.to_str()).unwrap_or("sqlite");
+    base.with_file_name(format!("{stem}-account-{safe}.{extension}"))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let db = Database::open(&database_path())?;
-    let secrets: Arc<dyn SecretStore> = Arc::new(SystemSecretStore::new("space.classping.ClassPing"));
+    let base_db_path = database_path();
+    // Snapshot automation must never open a real credential vault. Production
+    // has no such environment value and always uses the OS-backed adapter.
+    let secrets: Arc<dyn SecretStore> = if std::env::var_os("CLASSPING_MEMORY_SECRETS").is_some() {
+        Arc::new(MemorySecretStore::default())
+    } else {
+        Arc::new(SystemSecretStore::new("space.classping.ClassPing"))
+    };
     let mut auth_state = auth::State::default();
     match secrets.get(auth::SECRET_KEY) {
         Ok(Some(raw)) => match classping_sync::auth::Credential::from_secret(&raw) {
@@ -151,8 +187,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(None) => {}
         Err(error) => auth_state.error = format!("Couldn't open this computer's credential vault: {error}"),
     }
+    let scope = auth_state
+        .credential
+        .as_ref()
+        .map(|credential| credential.account.user_id.clone())
+        .unwrap_or_else(|| "anonymous".into());
+    let db_path = if scope == "anonymous" {
+        base_db_path.clone()
+    } else {
+        account_database_path(&base_db_path, &scope)
+    };
+    let base_db = Database::open(&base_db_path)?;
+    let planner_on_device = base_db
+        .device_setting(PLANNER_ON_DEVICE)?
+        .as_deref()
+        .map(|value| value == "true")
+        .unwrap_or(true);
+    drop(base_db);
+    let db = Database::open(&db_path)?;
     let mut state = State {
         db,
+        db_path,
+        base_db_path,
+        scope,
+        planner_on_device,
+        sync: Arc::new(sync_driver::Runtime::default()),
         classes: Vec::new(),
         tasks: Vec::new(),
         notes: Vec::new(),
@@ -290,6 +349,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
     wire_callbacks(&window, &state);
+
+    // The same 800 ms window as the web coalesces a burst of local writes
+    // into one push. This timer also notices reconnects and worker results.
+    let sync_clock = Timer::default();
+    let (weak, st) = (window.as_weak(), Rc::clone(&state));
+    sync_clock.start(TimerMode::Repeated, Duration::from_millis(800), move || {
+        let Some(w) = weak.upgrade() else { return };
+        sync_tick(&w, &mut st.borrow_mut());
+    });
 
     // Keep the countdowns and "Now" badges honest while the window is open.
     let clock = Timer::default();
@@ -1506,6 +1574,9 @@ fn export_backup(s: &State) -> Result<Option<PathBuf>, String> {
 
 fn show_settings(w: &AppWindow, s: &State) {
     let f = &s.settings;
+    // `sync_detail` briefly reads auth too, so compute it before holding the
+    // account guard rather than trying to lock the same mutex twice.
+    let sync_detail = sync_detail(s);
     let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
     w.set_settings(SettingsData {
         username: f.draft.username.clone().into(),
@@ -1532,6 +1603,9 @@ fn show_settings(w: &AppWindow, s: &State) {
         auth_busy: auth.busy,
         auth_return_url: auth.return_url.clone().into(),
         auth_error: auth.error.clone().into(),
+        needs_adoption: auth.needs_adoption,
+        planner_on_device: s.planner_on_device,
+        sync_detail: sync_detail.into(),
     });
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
@@ -1550,6 +1624,7 @@ fn show_auth(w: &AppWindow, auth: &auth::State) {
     data.auth_busy = auth.busy;
     data.auth_return_url = auth.return_url.clone().into();
     data.auth_error = auth.error.clone().into();
+    data.needs_adoption = auth.needs_adoption;
     w.set_settings(data);
 }
 
@@ -1643,6 +1718,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                             current.waiting = false;
                             current.return_url.clear();
                             current.error.clear();
+                            current.needs_adoption = true;
                         }
                         Err(error) => current.error = format!("Couldn't finish sign-in: {error}"),
                     }
@@ -1660,16 +1736,16 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_account_sign_out(move || {
             let Some(w) = weak.upgrade() else { return };
             let mut state = st.borrow_mut();
-            let account = state
-                .auth
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .credential
-                .as_ref()
-                .map(|credential| credential.account.user_id.clone());
             let deleted = state.secrets.delete(auth::SECRET_KEY);
-            if let Some(account) = account {
-                report(state.db.forget_sync(&account));
+            state.sync.reset();
+            match Database::open(&state.base_db_path) {
+                Ok(db) => {
+                    state.db = db;
+                    state.db_path = state.base_db_path.clone();
+                    state.scope = "anonymous".into();
+                    report(state.reload());
+                }
+                Err(error) => eprintln!("could not reopen the anonymous planner: {error}"),
             }
             let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
             *auth = auth::State::default();
@@ -1677,6 +1753,84 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 auth.error = format!("Couldn't remove the saved sign-in: {error}");
             }
             show_auth(&w, &auth);
+            drop(auth);
+            show_settings(&w, &state);
+            refresh(&w, &state);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_account_adopt(move |bring| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut state = st.borrow_mut();
+            let account = state
+                .auth
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .credential
+                .as_ref()
+                .map(|credential| credential.account.user_id.clone());
+            let Some(account) = account else { return };
+            let result = (|| {
+                let old = if bring {
+                    Some(classping_storage::Snapshot {
+                        classes: state.classes.clone(),
+                        tasks: state.tasks.clone(),
+                        profile: Some(state.profile.clone()),
+                        kept: state.db.kept()?,
+                    })
+                } else {
+                    None
+                };
+                let path = account_database_path(&state.base_db_path, &account);
+                let mut db = Database::open(&path)?;
+                if let Some(old) = old {
+                    db.restore(&old, true, now_ms())?;
+                }
+                state.sync.reset();
+                state.db = db;
+                state.db_path = path;
+                state.scope = account;
+                state.reload()?;
+                Ok::<_, classping_storage::StorageError>(())
+            })();
+            match result {
+                Ok(()) => {
+                    state
+                        .auth
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .needs_adoption = false;
+                }
+                Err(error) => {
+                    state.auth.lock().unwrap_or_else(|error| error.into_inner()).error =
+                        format!("Couldn't switch this planner: {error}");
+                }
+            }
+            show_settings(&w, &state);
+            apply_theme(&w, &state.profile);
+            refresh(&w, &state);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_account_storage(move |device_only| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut state = st.borrow_mut();
+            match Database::open(&state.base_db_path).and_then(|db| {
+                db.save_device_setting(PLANNER_ON_DEVICE, if device_only { "true" } else { "false" })
+            }) {
+                Ok(()) => {
+                    state.planner_on_device = device_only;
+                    state.sync.reset();
+                }
+                Err(error) => {
+                    state.auth.lock().unwrap_or_else(|error| error.into_inner()).error =
+                        format!("Couldn't save this device choice: {error}");
+                }
+            }
+            show_settings(&w, &state);
+            refresh(&w, &state);
         });
     }
 }
@@ -2497,6 +2651,122 @@ fn report<T>(r: Result<T, classping_storage::StorageError>) {
     }
 }
 
+fn show_sync_chip(w: &AppWindow, status: &SyncStatus) {
+    w.set_sync_label(status.label().into());
+    w.set_sync_tone(
+        match status.tone() {
+            Tone::Good => "good",
+            Tone::Warn => "warn",
+            Tone::Danger => "danger",
+        }
+        .into(),
+    );
+}
+
+fn sync_tick(w: &AppWindow, s: &mut State) {
+    if s.sync
+        .reload_needed
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        report(s.reload());
+        apply_theme(w, &s.profile);
+        refresh(w, s);
+        if s.screen == nav::Screen::Settings {
+            s.settings = settings::Form::open(&s.profile);
+            show_settings(w, s);
+        }
+    }
+    let (account, adopting) = {
+        let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
+        (
+            auth.credential
+                .as_ref()
+                .map(|credential| credential.account.user_id.clone()),
+            auth.needs_adoption,
+        )
+    };
+    let Some(account) = account else { return };
+    if adopting || s.scope != account || s.sync.should_wait(now_ms()) || !s.sync.try_start() {
+        return;
+    }
+    let kept = match s.db.kept() {
+        Ok(kept) => kept,
+        Err(error) => {
+            s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
+            s.sync.set_status(SyncStatus::Error {
+                message: Some(error.to_string()),
+            });
+            return;
+        }
+    };
+    let (planner, kept) = sync_driver::planner(
+        &s.classes,
+        &s.tasks,
+        &s.grades,
+        &s.notes,
+        &s.study_sessions,
+        &s.profile,
+        kept,
+    );
+    let snapshot = match s.db.sync_snapshot(&account) {
+        Ok(snapshot) => sync_driver::from_storage(snapshot),
+        Err(error) => {
+            s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
+            s.sync.set_status(SyncStatus::Error {
+                message: Some(error.to_string()),
+            });
+            return;
+        }
+    };
+    let include_lists = !s.planner_on_device;
+    let pending = classping_sync::engine::pending_count_scoped(&planner, &snapshot, &account, include_lists);
+    let pull = s.sync.needs_pull(&account);
+    if !pull && pending == 0 {
+        s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
+        s.sync.set_status(SyncStatus::Synced);
+        show_sync_chip(w, &SyncStatus::Synced);
+        return;
+    }
+    let runtime = Arc::clone(&s.sync);
+    let generation = runtime.generation();
+    let path = s.db_path.clone();
+    let auth = Arc::clone(&s.auth);
+    let secrets = Arc::clone(&s.secrets);
+    let account_for_worker = account.clone();
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        if pull {
+            sync_driver::pull(
+                Arc::clone(&runtime),
+                generation,
+                &path,
+                &account_for_worker,
+                planner,
+                kept,
+                include_lists,
+                auth,
+                secrets,
+                now_ms(),
+            );
+        } else {
+            sync_driver::push(
+                Arc::clone(&runtime),
+                generation,
+                &path,
+                &account_for_worker,
+                planner,
+                include_lists,
+                auth,
+                secrets,
+                now_ms(),
+            );
+        }
+        let result = Arc::clone(&runtime);
+        let _ = weak.upgrade_in_event_loop(move |window| show_sync_chip(&window, &result.status()));
+    });
+    show_sync_chip(w, &SyncStatus::Syncing);
+}
+
 fn apply_theme(w: &AppWindow, p: &Profile) {
     let theme = w.global::<Theme>();
     theme.set_dark(p.theme == ThemeMode::Dark);
@@ -2510,20 +2780,35 @@ fn apply_theme(w: &AppWindow, p: &Profile) {
         });
 }
 
+fn sync_status(s: &State) -> SyncStatus {
+    let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
+    if auth.credential.is_none() || auth.needs_adoption {
+        SyncStatus::Saved { pending: 0 }
+    } else {
+        s.sync.status()
+    }
+}
+
+fn sync_detail(s: &State) -> String {
+    let status = sync_status(s);
+    let last = (s.scope != "anonymous")
+        .then(|| s.db.sync_snapshot(&s.scope).ok()?.last_synced_at)
+        .flatten()
+        .and_then(|at| classping_sync::relative_time(at, now_ms()));
+    let detail = status.detail(last.as_deref());
+    if s.planner_on_device && s.scope != "anonymous" {
+        format!("Classes, tasks, grades and notes stay here. Profile and progress sync. {detail}")
+    } else {
+        detail
+    }
+}
+
 fn refresh(w: &AppWindow, s: &State) {
     let view = today::build(&s.classes, &s.tasks, &s.profile, now(), s.offset);
-    let status = SyncStatus::Saved { pending: 0 };
+    let status = sync_status(s);
     w.set_open_tasks(view.open_tasks as i32);
     w.set_username(s.profile.username.clone().into());
-    w.set_sync_label(status.label().into());
-    w.set_sync_tone(
-        match status.tone() {
-            Tone::Good => "good",
-            Tone::Warn => "warn",
-            Tone::Danger => "danger",
-        }
-        .into(),
-    );
+    show_sync_chip(w, &status);
     let pings = pings::build(&s.classes, &s.tasks, &s.profile, now(), pings_read_at(&s.profile));
     let mut today_data = to_slint(view, &s.profile);
     today_data.bell_dot = pings.unread > 0;
@@ -2718,5 +3003,39 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         finals_title: v.finals.title.into(),
         finals_subtitle: v.finals.subtitle.into(),
         finals_progress: v.finals.progress.map_or(-1.0, |p| p as f32),
+    }
+}
+
+#[cfg(test)]
+mod account_scope_tests {
+    use super::*;
+
+    #[test]
+    fn account_database_paths_are_siblings_and_safe() {
+        let base = PathBuf::from("/tmp/classping.sqlite");
+        assert_eq!(
+            account_database_path(&base, "user/../two"),
+            PathBuf::from("/tmp/classping-account-user____two.sqlite")
+        );
+    }
+
+    #[test]
+    fn account_files_do_not_inherit_anonymous_or_other_account_rows() {
+        let base = std::env::temp_dir().join(format!("classping-scope-{}.sqlite", uuid::Uuid::new_v4()));
+        let a = account_database_path(&base, "user_a");
+        let b = account_database_path(&base, "user_b");
+        let mut anonymous = Database::open(&base).unwrap();
+        anonymous.import(&sample::classes()[..1], &[], 1).unwrap();
+        let account_a = Database::open(&a).unwrap();
+        let account_b = Database::open(&b).unwrap();
+        assert_eq!(anonymous.classes().unwrap().len(), 1);
+        assert!(account_a.classes().unwrap().is_empty());
+        assert!(account_b.classes().unwrap().is_empty());
+        drop((anonymous, account_a, account_b));
+        for path in [&base, &a, &b] {
+            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+            let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+        }
     }
 }

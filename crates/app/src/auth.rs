@@ -17,6 +17,9 @@ pub struct State {
     pub return_url: String,
     pub waiting: bool,
     pub busy: bool,
+    /// A newly signed-in account cannot see or upload anonymous planner rows
+    /// until the student makes the C-8 adoption choice.
+    pub needs_adoption: bool,
     pub error: String,
 }
 
