@@ -25,6 +25,7 @@ mod mock;
 pub mod notes;
 pub mod planner;
 pub mod row;
+pub mod update;
 
 use classping_domain::recovery::is_cache_stale;
 
