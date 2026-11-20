@@ -10,9 +10,10 @@ Phase 3c implements the native half. The behaviour source is the web repo's
    state in memory, and opens
    `https://classping.space/desktop-auth?state=…&client=native` in the system
    browser. `client=native` makes the web answer on `classping-native://`.
-2. For phase 3 development, the student pastes the returned
-   `classping-native://auth?ticket=…&state=…` URL into Settings. Phase 4c will
-   register the scheme and hand that URL to the same parser automatically.
+2. The browser opens `classping-native://auth?ticket=…&state=…`. Phase 4c
+   registers the scheme (Info.plist, the Inno installer) and hands the link to
+   the same parser automatically. Pasting it into Settings remains a fallback
+   for unregistered development builds.
 3. The parser accepts one ticket and one state only. The state expires after
    ten minutes, is compared in constant time, and is consumed once.
 4. The app redeems the 60-second, single-use ticket through Clerk's public
@@ -50,8 +51,8 @@ Web repo branch `feat/desktop-native-callback`, commit `c90c020`:
 
 - Dashboard.md §5: done by Kelvin (2026-11-19). The web change above must
   be deployed before a real-account test can pass.
-- Phase 4c must register the scheme in macOS Info.plist and the Windows
-  installer before automatic return can be tested.
+- Phase 4c registers the scheme (done locally). Automatic return with a real
+  ticket still needs the deployed web change and an installed build.
 - Real Clerk redemption, token rotation, live Supabase RLS, and Windows
   Credential Manager remain unverified. Unit tests use a local HTTP server and
   never contain a real ticket, token, publishable key, or student data.

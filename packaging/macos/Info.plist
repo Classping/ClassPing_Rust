@@ -15,6 +15,16 @@
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
     <key>NSHighResolutionCapable</key><true/>
+    <!-- Phase 4c: browser sign-in returns on classping-native:// (the Tauri
+         app keeps classping://, so the two never fight over a link). -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>space.classping.native</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>classping-native</string></array>
+        </dict>
+    </array>
     <key>NSHumanReadableCopyright</key><string>© 2026 Kelvin Wilch</string>
 </dict>
 </plist>

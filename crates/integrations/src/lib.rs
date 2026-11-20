@@ -8,6 +8,7 @@
 
 use std::sync::Mutex;
 
+pub mod deep_link;
 pub mod instance;
 pub mod login;
 
