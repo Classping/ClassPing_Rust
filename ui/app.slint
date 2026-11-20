@@ -271,6 +271,9 @@ export component AppWindow inherits Window {
     callback feed-remove(string);
     // Internal: a background feed request finished (main.rs posts this).
     callback import-arrived();
+    // Internal: a tray click or a later launch ("show", "login", "quit", "open <url>").
+    callback external(string);
+    callback settings-login(bool);
     callback restore-mode(bool);
     callback restore-confirm();
     callback trash-restore(string);
@@ -633,6 +636,7 @@ export component AppWindow inherits Window {
                     storage(device-only) => { root.account-storage(device-only); }
                     reminders-quiet(on) => { root.reminders-quiet(on); }
                     reminders-post-class(on) => { root.reminders-post-class(on); }
+                    open-at-login(on) => { root.settings-login(on); }
                     feeds: root.feeds;
                     import-choices: root.import-choices;
                     import-ics => { root.import-ics(); }

@@ -25,6 +25,7 @@ mod sync_driver;
 mod tasks;
 mod today;
 mod trash;
+mod tray;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -42,6 +43,8 @@ use classping_domain::notes::{
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::recurrence;
 use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
+use classping_integrations::instance::{self, Claim, Message};
+use classping_integrations::login::{HIDDEN_ARG, LoginItem, MemoryLoginItem, SystemLoginItem};
 use classping_integrations::{
     LinkOpener, MemorySecretStore, Notifier, RecordingNotifier, SecretStore, SystemLinkOpener,
     SystemNotifier, SystemSecretStore,
@@ -112,6 +115,11 @@ struct State {
     imports: imports::State,
     /// Where reminders go: the OS, or a recorder for snapshots.
     notifier: Arc<dyn Notifier>,
+    /// "Open at login" (opt-in): the OS's login items, or a fake in scripted runs.
+    login: Box<dyn LoginItem>,
+    /// The menu-bar / tray icon. `None` when the OS has none, and then
+    /// closing the window quits as it always did.
+    tray: Option<tray::Tray>,
 }
 
 impl State {
@@ -162,6 +170,13 @@ const PLANNER_ON_DEVICE: &str = "sync.plannerOnDevice";
 const FIRED_REMINDERS: &str = "reminders.fired";
 /// The macOS bundle id and the Windows AppUserModelID set by the installer.
 const NOTICE_APP_ID: &str = "space.classping.native";
+/// The login entry's name: the LaunchAgent label on macOS, the `Run` value
+/// on Windows (where it is what Task Manager's Startup tab shows).
+const LOGIN_LABEL: &str = if cfg!(target_os = "windows") {
+    "ClassPing"
+} else {
+    NOTICE_APP_ID
+};
 
 /// Account ids never become directories; each account receives one sibling
 /// database so a stale worker cannot upload another account's planner rows.
@@ -183,6 +198,36 @@ fn account_database_path(base: &std::path::Path, account: &str) -> PathBuf {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let base_db_path = database_path();
+    let scripted = std::env::var_os("CLASSPING_SNAPSHOT").is_some();
+    // One running copy per planner folder. A second launch hands its message
+    // to the first and exits; a scratch CLASSPING_DB gets its own folder, so
+    // test runs never meet the real app.
+    let primary = if scripted {
+        None
+    } else {
+        let dir = base_db_path.parent().unwrap_or(std::path::Path::new("."));
+        match instance::claim(dir, &launch_message()) {
+            Ok(Claim::Forwarded) => return Ok(()),
+            Ok(Claim::Primary(primary)) => Some(primary),
+            Err(error) => {
+                // Better two copies than none: carry on without the guard.
+                eprintln!("could not check for a running ClassPing: {error}");
+                None
+            }
+        }
+    };
+    let login: Box<dyn LoginItem> = match std::env::current_exe() {
+        Ok(exe) if !scripted && std::env::var_os("CLASSPING_NO_NOTICES").is_none() => {
+            match SystemLoginItem::new(LOGIN_LABEL, &exe) {
+                Ok(item) => Box::new(item),
+                Err(error) => {
+                    eprintln!("open at login unavailable: {error}");
+                    Box::new(MemoryLoginItem::default())
+                }
+            }
+        }
+        _ => Box::new(MemoryLoginItem::default()),
+    };
     // Snapshot automation must never open a real credential vault. Production
     // has no such environment value and always uses the OS-backed adapter.
     let secrets: Arc<dyn SecretStore> = if std::env::var_os("CLASSPING_MEMORY_SECRETS").is_some() {
@@ -265,6 +310,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         secrets,
         imports: imports::State::default(),
         notifier,
+        login,
+        tray: None,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -441,11 +488,115 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 let _ = w.hide();
             }
+            let _ = slint::quit_event_loop();
         });
     }
 
-    window.run()?;
+    // Later launches (and, from 4c, deep links) arrive here off the UI thread.
+    if let Some(primary) = primary {
+        let weak = window.as_weak();
+        primary.serve(move |message| {
+            let text = message.encode();
+            let _ = weak.upgrade_in_event_loop(move |w| w.invoke_external(text.into()));
+        });
+    }
+    // The tray needs the OS event loop running (macOS creates its status item
+    // there), so it is built on the loop's first turn.
+    if !scripted {
+        let (weak, st) = (window.as_weak(), Rc::clone(&state));
+        Timer::single_shot(Duration::ZERO, move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let on = s.login.is_enabled().unwrap_or(false);
+            let post_to = w.as_weak();
+            s.tray = tray::build(on, move |action| {
+                let _ = post_to.upgrade_in_event_loop(move |w| w.invoke_external(action.into()));
+            });
+            // A login launch starts quietly in the tray, if there is one.
+            let hidden = std::env::args().any(|a| a == HIDDEN_ARG) && s.tray.is_some();
+            drop(s);
+            if hidden {
+                hide_window(&w);
+            }
+        });
+    }
+    {
+        // Closing hides to the tray when there is one; otherwise it quits.
+        let st = Rc::clone(&state);
+        let weak = window.as_weak();
+        window.window().on_close_requested(move || {
+            if st.borrow().tray.is_some() {
+                if let Some(w) = weak.upgrade() {
+                    hide_window(&w);
+                }
+            } else {
+                let _ = slint::quit_event_loop();
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+
+    window.show()?;
+    // Runs until Quit, not until the last window closes: a hidden window is
+    // still ClassPing running, ringing reminders from the tray.
+    slint::run_event_loop_until_quit()?;
     Ok(())
+}
+
+/// What this launch asks of an already running copy.
+fn launch_message() -> Message {
+    Message::Show
+}
+
+fn show_window(w: &AppWindow) {
+    classping_integrations::set_dock_visible(true);
+    if let Err(error) = w.show() {
+        eprintln!("could not show the window: {error}");
+    }
+}
+
+fn hide_window(w: &AppWindow) {
+    let _ = w.hide();
+    classping_integrations::set_dock_visible(false);
+}
+
+/// Requests from outside the window: tray clicks and later launches.
+fn wire_external(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    window.on_external(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        match text.as_str() {
+            tray::QUIT => {
+                let _ = slint::quit_event_loop();
+            }
+            tray::LOGIN => {
+                let mut s = st.borrow_mut();
+                let next = !s.login.is_enabled().unwrap_or(false);
+                set_open_at_login(&mut s, next);
+                show_settings(&w, &s);
+            }
+            other => {
+                if let Some(Message::Open(url)) = Message::decode(other) {
+                    // Deep links are routed in phase 4c.
+                    eprintln!("ignoring a link this build can't open yet: {url}");
+                }
+                show_window(&w);
+            }
+        }
+    });
+}
+
+/// Turn "Open at login" on or off, keeping the tray's tick in step. A
+/// failure is shown in Settings rather than silently leaving it unchanged.
+fn set_open_at_login(s: &mut State, on: bool) {
+    match s.login.set_enabled(on) {
+        Ok(()) => s.settings.error.clear(),
+        Err(error) => s.settings.error = format!("Couldn't change Open at login: {error}"),
+    }
+    let now = s.login.is_enabled().unwrap_or(false);
+    if let Some(tray) = &s.tray {
+        tray.set_login(now);
+    }
 }
 
 fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -464,6 +615,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_pings(window, state);
     wire_auth(window, state);
     wire_imports(window, state);
+    wire_external(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -1524,6 +1676,15 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
     {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_login(move |on| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            set_open_at_login(&mut s, on);
+            show_settings(&w, &s);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_reminders_post_class(move |on| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
@@ -1671,6 +1832,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         )),
         quiet_hours: classping_domain::reminders::profile_quiet_hours(&s.profile).is_some(),
         post_class: classping_domain::reminders::post_class_nudge(&s.profile),
+        open_at_login: s.login.is_enabled().unwrap_or(false),
         dark: s.profile.theme == ThemeMode::Dark,
         ocean: s.profile.accent == Accent::Ocean,
         error: f.error.clone().into(),
