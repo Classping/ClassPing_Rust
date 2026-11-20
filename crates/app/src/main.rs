@@ -696,7 +696,16 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
                     // Verified against the signed manifest; the student asked
                     // for it, so open it for them to install.
                     s.update.status = match SystemLinkOpener.open(&file.display().to_string()) {
-                        Ok(()) => update::opened_message(&file),
+                        Ok(()) => {
+                            #[cfg(target_os = "windows")]
+                            Timer::single_shot(Duration::ZERO, || {
+                                // The installer cannot replace a running
+                                // ClassPing.exe. Leave through Slint's normal
+                                // event-loop path once this callback returns.
+                                let _ = slint::quit_event_loop();
+                            });
+                            update::opened_message(&file)
+                        }
                         Err(error) => {
                             format!("Downloaded to {}, but couldn't open it: {error}", file.display())
                         }

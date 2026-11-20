@@ -70,6 +70,9 @@ png = "0.18"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
+# Windows links and downloaded installers must go through the shell's default
+# app association. Spawning explorer.exe is not a browser-launch API.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,

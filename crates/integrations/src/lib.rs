@@ -187,29 +187,72 @@ pub trait LinkOpener {
     fn open(&self, url: &str) -> Result<(), String>;
 }
 
-/// The OS's own opener: `open` on macOS, `explorer` on Windows,
-/// `xdg-open` elsewhere. The URL goes as one argument, never through a shell,
-/// so characters like `&` in a query can't split it into commands.
+/// The OS's own default-app opener: `ShellExecuteW` on Windows, `open` on
+/// macOS and `xdg-open` elsewhere. The URL goes directly to an OS API or as
+/// one process argument, never through a command shell, so characters like
+/// `&` in a query cannot split it into commands.
 #[derive(Debug, Default)]
 pub struct SystemLinkOpener;
 
 impl LinkOpener for SystemLinkOpener {
     fn open(&self, url: &str) -> Result<(), String> {
-        let program = if cfg!(target_os = "macos") {
-            "open"
-        } else if cfg!(target_os = "windows") {
-            "explorer"
-        } else {
-            "xdg-open"
+        #[cfg(target_os = "windows")]
+        return windows::open(url);
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let program = if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            let mut child = std::process::Command::new(program)
+                .arg(url)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            // The opener exits at once; wait for it off the UI thread so it
+            // doesn't linger as a zombie process.
+            std::thread::spawn(move || child.wait());
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod windows {
+    //! The one Windows FFI call ClassPing needs for default-app launching.
+
+    use std::iter;
+    use std::ptr;
+
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    pub fn open(target: &str) -> Result<(), String> {
+        let verb: Vec<u16> = "open".encode_utf16().chain(iter::once(0)).collect();
+        let target: Vec<u16> = target.encode_utf16().chain(iter::once(0)).collect();
+        // SAFETY: both strings are NUL-terminated UTF-16 and live for the
+        // duration of the call. Null optional arguments ask the shell to use
+        // the current directory and no command-line parameters.
+        let result = unsafe {
+            ShellExecuteW(
+                ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
         };
-        let mut child = std::process::Command::new(program)
-            .arg(url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        // The opener exits at once; wait for it off the UI thread so it
-        // doesn't linger as a zombie process.
-        std::thread::spawn(move || child.wait());
-        Ok(())
+        if result as isize <= 32 {
+            Err(format!(
+                "Windows could not open the target (ShellExecuteW code {})",
+                result as isize
+            ))
+        } else {
+            Ok(())
+        }
     }
 }
 

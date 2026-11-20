@@ -12,12 +12,16 @@
 AppId={{6E2C3A1F-8B44-4C1E-9C73-2F5D0A9B7E41}
 AppName=ClassPing
 AppVersion={#AppVersion}
-AppPublisher=Kelvin Wilch
+AppPublisher=ClassPing
 AppPublisherURL=https://classping.space
 DefaultDirName={localappdata}\Programs\ClassPing
 DefaultGroupName=ClassPing
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; Ask Restart Manager to close a running ClassPing before replacing its exe.
+; The [Run] entry below owns the one intentional relaunch.
+CloseApplications=yes
+RestartApplications=no
 OutputDir=..\..\dist
 OutputBaseFilename=ClassPing-{#AppVersion}-Windows-x64-Setup
 SetupIconFile=ClassPing.ico

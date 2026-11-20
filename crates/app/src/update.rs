@@ -50,7 +50,7 @@ pub fn opened_message(file: &std::path::Path) -> String {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     if cfg!(target_os = "windows") {
-        format!("Opened {name}. Follow the installer; it closes ClassPing and updates it.")
+        format!("Opened {name}. ClassPing will quit so the installer can update it.")
     } else {
         format!("Opened {name}. Quit ClassPing, then drag the new ClassPing into Applications.")
     }

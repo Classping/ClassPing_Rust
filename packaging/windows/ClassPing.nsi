@@ -9,7 +9,9 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "StrFunc.nsh"
 !include "x64.nsh"
+${Using:StrFunc} StrStr
 
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -36,7 +38,7 @@ VIAddVersionKey "ProductName" "ClassPing"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "ClassPing Setup"
-VIAddVersionKey "CompanyName" "Kelvin Wilch"
+VIAddVersionKey "CompanyName" "ClassPing"
 VIAddVersionKey "LegalCopyright" "Kelvin Wilch"
 
 !define MUI_ICON "ClassPing.ico"
@@ -114,14 +116,63 @@ Function .onInit
     MessageBox MB_ICONSTOP "ClassPing needs 64-bit Windows 10 or 11."
     Abort
   ${EndIf}
+
+  ; An update launched by the app exits on its next event-loop turn. Give it
+  ; five seconds to leave. Older builds stay in the tray, so explain how to
+  ; quit them and offer only Retry or Cancel. Continuing with a locked main
+  ; executable previously produced NSIS's unsafe Abort/Retry/Ignore dialog.
+  StrCpy $2 0
+  wait_for_classping:
+    nsExec::ExecToStack /OEM /TIMEOUT=5000 '"$SYSDIR\tasklist.exe" /NH /FI "IMAGENAME eq ClassPing.exe"'
+    Pop $0
+    Pop $1
+    ${StrStr} $3 "$1" "ClassPing.exe"
+    ${If} $0 != 0
+    ${OrIf} $3 == ""
+      Goto classping_stopped
+    ${EndIf}
+    IntOp $2 $2 + 1
+    ${If} $2 < 20
+      Sleep 250
+      Goto wait_for_classping
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "ClassPing is still running. Open its system-tray menu and choose Quit, then press Retry." IDRETRY retry_wait IDCANCEL cancel_install
+  retry_wait:
+    StrCpy $2 0
+    Goto wait_for_classping
+  cancel_install:
+    Abort
+  classping_stopped:
 FunctionEnd
 
 Section "ClassPing (required)" SecApp
   SectionIn RO
   SetShellVarContext current
+  stage_executable:
   SetOutPath "$INSTDIR"
-  ; A running copy locks the .exe; NSIS then offers Retry once it's closed.
-  File "/oname=ClassPing.exe" "..\..\target\x86_64-pc-windows-msvc\release\classping.exe"
+  ; Stage under a private name, then replace the app. The preflight above
+  ; prevents a running executable from reaching NSIS's Abort/Retry/Ignore file
+  ; prompt; every rename is checked so a failed replacement cannot look sound.
+  File "/oname=ClassPing.installing.exe" "..\..\target\x86_64-pc-windows-msvc\release\classping.exe"
+  Delete "$INSTDIR\ClassPing.previous.exe"
+  IfFileExists "$INSTDIR\ClassPing.exe" 0 install_staged_exe
+  ClearErrors
+  Rename "$INSTDIR\ClassPing.exe" "$INSTDIR\ClassPing.previous.exe"
+  IfErrors replace_failed
+  install_staged_exe:
+    ClearErrors
+    Rename "$INSTDIR\ClassPing.installing.exe" "$INSTDIR\ClassPing.exe"
+    IfErrors restore_previous
+    Delete "$INSTDIR\ClassPing.previous.exe"
+    Goto executable_installed
+  restore_previous:
+    Rename "$INSTDIR\ClassPing.previous.exe" "$INSTDIR\ClassPing.exe"
+  replace_failed:
+    Delete "$INSTDIR\ClassPing.installing.exe"
+    MessageBox MB_RETRYCANCEL|MB_ICONSTOP "ClassPing could not be updated. Make sure it is closed, then press Retry." IDRETRY stage_executable IDCANCEL cancel_replacement
+  cancel_replacement:
+    Abort
+  executable_installed:
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\ClassPing.lnk" "$INSTDIR\ClassPing.exe"
@@ -137,7 +188,7 @@ Section "ClassPing (required)" SecApp
 
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "ClassPing"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Kelvin Wilch"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "ClassPing"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://classping.space"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" '"$INSTDIR\ClassPing.exe",0'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"

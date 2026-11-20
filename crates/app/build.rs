@@ -14,7 +14,8 @@ fn main() {
         res.set_icon("../../packaging/windows/ClassPing.ico")
             .set("ProductName", "ClassPing")
             .set("FileDescription", "ClassPing")
-            .set("CompanyName", "Kelvin Wilch");
+            .set("CompanyName", "ClassPing")
+            .set("LegalCopyright", "Copyright © Kelvin Wilch");
         res.compile()
             .expect("the Windows icon and version info should embed");
     }

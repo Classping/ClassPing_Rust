@@ -90,7 +90,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     tokens. Rendered in light and dark with `CLASSPING_SNAPSHOT`.
   - ☑ Editor pass (`notes/editor.rs`): toolbar for every web command except
     emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
-  - ☐ Windows check: build, the `explorer` link opener, Ctrl shortcuts.
+  - ☐ Windows check: build, the `ShellExecuteW` default-app opener, Ctrl shortcuts.
     CI uploads `windows-preview` (`classping.exe`) on every branch run.
   - ☑ Click-through on macOS (2026-11-19, scratch database): reader,
     links, toolbar, shortcuts and tables reported working. The checkbox
