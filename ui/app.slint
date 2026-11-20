@@ -257,6 +257,8 @@ export component AppWindow inherits Window {
     callback account-sign-out();
     callback account-adopt(bool);
     callback account-storage(bool);
+    callback reminders-quiet(bool);
+    callback reminders-post-class(bool);
     callback import-ics();
     callback import-csv();
     callback import-url(string);
@@ -629,6 +631,8 @@ export component AppWindow inherits Window {
                     sign-out => { root.account-sign-out(); }
                     adopt(bring) => { root.account-adopt(bring); }
                     storage(device-only) => { root.account-storage(device-only); }
+                    reminders-quiet(on) => { root.reminders-quiet(on); }
+                    reminders-post-class(on) => { root.reminders-post-class(on); }
                     feeds: root.feeds;
                     import-choices: root.import-choices;
                     import-ics => { root.import-ics(); }

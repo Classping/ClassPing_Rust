@@ -49,6 +49,9 @@ rfd = "0.15"
 # Keychain on macOS and Credential Manager on Windows, never SQLite.
 getrandom = "0.3"
 keyring = "4.2"
+# OS notifications for reminders: Notification Center on macOS, toasts on
+# Windows. Default features only add Linux D-Bus, which we don't ship.
+notify-rust = { version = "4.18", default-features = false }
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,

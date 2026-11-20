@@ -38,6 +38,41 @@ impl Notifier for RecordingNotifier {
     }
 }
 
+/// The real notifier: Notification Center on macOS, a toast on Windows.
+///
+/// `app_id` names the app to the OS. macOS uses the bundle identifier (an
+/// unbundled development run shows under Finder instead); Windows uses the
+/// AppUserModelID the installer stamps on the Start menu shortcut, without
+/// which Windows drops the toast.
+#[derive(Debug, Clone)]
+pub struct SystemNotifier {
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    app_id: String,
+}
+
+impl SystemNotifier {
+    pub fn new(app_id: impl Into<String>) -> Self {
+        let app_id = app_id.into();
+        #[cfg(target_os = "macos")]
+        {
+            // Only works for an identifier macOS knows (an installed bundle).
+            // Failing leaves the default, so a dev run still shows notices.
+            let _ = notify_rust::set_application(&app_id);
+        }
+        Self { app_id }
+    }
+}
+
+impl Notifier for SystemNotifier {
+    fn notify(&self, notice: Notice) -> Result<(), String> {
+        let mut n = notify_rust::Notification::new();
+        n.summary(&notice.title).body(&notice.body);
+        #[cfg(target_os = "windows")]
+        n.app_id(&self.app_id);
+        n.show().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
 /// Where tokens live: Keychain on macOS, Credential Manager on Windows.
 /// Never SQLite, logs or the repository (RustPrep, Identity).
 pub trait SecretStore: Send + Sync {

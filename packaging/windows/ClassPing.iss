@@ -35,8 +35,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "..\..\target\release\classping.exe"; DestDir: "{app}"; DestName: "ClassPing.exe"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ClassPing"; Filename: "{app}\ClassPing.exe"
-Name: "{autodesktop}\ClassPing"; Filename: "{app}\ClassPing.exe"; Tasks: desktopicon
+; AppUserModelID: Windows only shows a toast for an app it can name, and the
+; Start menu shortcut is where it learns it. Must match NOTICE_APP_ID in main.rs.
+Name: "{group}\ClassPing"; Filename: "{app}\ClassPing.exe"; AppUserModelID: "space.classping.native"
+Name: "{autodesktop}\ClassPing"; Filename: "{app}\ClassPing.exe"; Tasks: desktopicon; AppUserModelID: "space.classping.native"
 
 [Run]
 Filename: "{app}\ClassPing.exe"; Description: "Open ClassPing"; Flags: nowait postinstall skipifsilent
