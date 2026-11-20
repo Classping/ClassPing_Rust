@@ -384,10 +384,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match std::fs::read_to_string(&path) {
             Err(e) => s.imports.error = format!("Could not read that file: {e}"),
             Ok(text) if path.ends_with(".csv") => {
-                preview_one_time(&mut s, classping_domain::imports::parse_csv_default(&text), "No classes found.");
+                preview_one_time(
+                    &mut s,
+                    classping_domain::imports::parse_csv_default(&text),
+                    "No classes found.",
+                );
             }
             Ok(text) => {
-                preview_one_time(&mut s, classping_domain::imports::parse_ics_default(&text, now()), "Nothing found.");
+                preview_one_time(
+                    &mut s,
+                    classping_domain::imports::parse_ics_default(&text, now()),
+                    "Nothing found.",
+                );
             }
         }
         s.screen = nav::Screen::Settings;
