@@ -1,7 +1,7 @@
 //! The planner on this device: a single SQLite file.
 //!
 //! A write that returns `Ok` has been committed to disk, which is the only
-//! thing that lets the UI say "Saved on this device" (RustPrep, Local data).
+//! thing that lets the UI say "Saved on this device" (the plan, Local data).
 //! "Synced" is a different promise and belongs to the sync crate.
 //!
 //! Migrations are plain SQL files in `migrations/`, applied in order and

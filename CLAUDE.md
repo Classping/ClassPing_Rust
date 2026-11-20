@@ -1,7 +1,7 @@
 # ClassPing desktop (Rust)
 
 Native macOS/Windows client for ClassPing. Read `README.md`,
-`docs/RustPrep.md` (the plan and phases) and `docs/ARCHITECTURE.md` first.
+`docs/PHASES.md` (the plan, phases and log) and `docs/ARCHITECTURE.md` first.
 
 - The web app (`~/Desktop/classpingweb/ClassPing`) is the behaviour contract
   (C-1). Port rules from its `lib/` with their tests; name the source file.

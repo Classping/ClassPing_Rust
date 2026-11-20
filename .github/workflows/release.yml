@@ -2,7 +2,8 @@
 # real runners, then attach both to a GitHub Release for that tag.
 #
 # Every signing step is optional and runs only when its secrets exist
-# (Dashboard.md §3, §4, §7). Without them the build is exactly what it was:
+# (Dashboard §3, §4, §7, in the wiki note "ClassPing Desktop Dashboard").
+# Without them the build is exactly what it was:
 # an ad-hoc signed Mac app, an unsigned Windows installer, no update manifest.
 #
 #   Mac (Dashboard §3):     MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD,

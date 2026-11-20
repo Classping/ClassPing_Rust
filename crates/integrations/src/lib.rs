@@ -2,7 +2,7 @@
 //!
 //! Reminders, the tray, login startup, secure token storage and deep links all
 //! differ between macOS and Windows. Each gets a trait here and one adapter per
-//! OS (RustPrep phase 4), so the app and its tests depend on the trait, never on
+//! OS (phase 4), so the app and its tests depend on the trait, never on
 //! an OS API. The secure store uses Keychain on macOS and Credential Manager
 //! on Windows through `keyring`; tests use the in-memory fake.
 
@@ -105,7 +105,7 @@ impl Notifier for SystemNotifier {
 }
 
 /// Where tokens live: Keychain on macOS, Credential Manager on Windows.
-/// Never SQLite, logs or the repository (RustPrep, Identity).
+/// Never SQLite, logs or the repository (PHASES.md, Identity and data migration).
 pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, value: &str) -> Result<(), String>;

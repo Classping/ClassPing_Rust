@@ -8,7 +8,7 @@
 
 [Setup]
 ; A new AppId, not the Tauri app's: the two install side by side until the
-; native app replaces it (RustPrep, phase 5).
+; native app replaces it (PHASES.md, phase 5).
 AppId={{6E2C3A1F-8B44-4C1E-9C73-2F5D0A9B7E41}
 AppName=ClassPing
 AppVersion={#AppVersion}

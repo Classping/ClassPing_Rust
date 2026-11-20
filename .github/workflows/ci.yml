@@ -1,5 +1,5 @@
 # Build, lint and test on the two platforms we ship, on real runners
-# (RustPrep: "Build on actual macOS and Windows runners").
+# (the plan: "Build on actual macOS and Windows runners").
 name: CI
 
 on:

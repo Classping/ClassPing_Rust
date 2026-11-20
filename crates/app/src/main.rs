@@ -1,7 +1,7 @@
 //! ClassPing for macOS and Windows.
 //!
 //! Startup is local only: open the SQLite file in the OS's app-data folder,
-//! read the planner, draw Today. No network, no web view (RustPrep, Goal).
+//! read the planner, draw Today. No network, no web view (PHASES.md, Goal).
 //! The window is Slint, compiled from `ui/` into this binary by `build.rs`.
 
 // Release builds on Windows shouldn't open a console window next to the app.

@@ -6,7 +6,7 @@ view, no browser engine and no server needed to open, view or edit your planner.
 
 It's the desktop sibling of the ClassPing web app, iOS app and Android app, and
 follows the same design (Baby Pink or Ocean accent, warm light mode, true-black
-dark mode, Archivo font). The plan it follows is [docs/RustPrep.md](docs/RustPrep.md).
+dark mode, Archivo font). The plan it follows is [docs/PHASES.md](docs/PHASES.md).
 
 ## Where it stands
 
@@ -76,7 +76,7 @@ CI runs all four on macOS and Windows for every branch push.
 | `crates/integrations` | Traits for OS services (notifications, secret storage) |
 | `crates/app` | The window: `today.rs` builds the screen's data, `main.rs` wires it to Slint |
 | `ui/` | The Slint interface: `theme.slint` holds every colour token |
-| `docs/` | RustPrep (the plan) and the architecture notes |
+| `docs/` | PHASES (the plan and log), architecture and sign-in notes |
 
 Made with Slint, under its Royalty-free License 2.0. The required Slint badge
 is on classping.space/download (see decision R-1 in `docs/ARCHITECTURE.md`). Archivo is under the SIL Open Font

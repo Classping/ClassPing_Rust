@@ -1,5 +1,5 @@
 //! The Supabase REST (PostgREST) client: read a table, upsert changed rows,
-//! purge rows. RustPrep phase 3b.
+//! purge rows. Phase 3b.
 //!
 //! What it promises:
 //! - **Only the public key.** The project URL and its publishable (anon)
