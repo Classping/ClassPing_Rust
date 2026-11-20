@@ -20,6 +20,7 @@ export struct SettingsData {
     attention: int,
     quiet-hours: bool,
     post-class: bool,
+    open-at-login: bool,
     dark: bool,
     ocean: bool,
     error: string,
@@ -223,6 +224,7 @@ export component SettingsScreen inherits Rectangle {
     callback attention(int);
     callback reminders-quiet(bool);
     callback reminders-post-class(bool);
+    callback open-at-login(bool);
     callback set-theme(bool);
     callback set-accent(bool);
     callback export();
@@ -444,6 +446,17 @@ export component SettingsScreen inherits Rectangle {
                     alignment: start;
                     Chip { text: "Quiet 10 PM – 7 AM"; on: root.data.quiet-hours; clicked => { root.reminders-quiet(!root.data.quiet-hours); } }
                     Chip { text: "Ask about homework after class"; on: root.data.post-class; clicked => { root.reminders-post-class(!root.data.post-class); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: "Open at login"; on: root.data.open-at-login; clicked => { root.open-at-login(!root.data.open-at-login); } }
+                }
+                Text {
+                    text: "Closing the window keeps ClassPing in the menu bar or tray so reminders still arrive. Quit from its icon.";
+                    font-size: 12.5px;
+                    color: Theme.muted-2;
+                    wrap: word-wrap;
                 }
             }
             Card {
