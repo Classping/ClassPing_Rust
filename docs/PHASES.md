@@ -409,6 +409,14 @@ on 2026-11-19, numbers unchanged).
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-20: Desktop 0.2.1 is live on classping.space/download (web PR #11,
+  old Tauri `ClassPing-Setup.exe` copy removed in #12). Live files match the
+  build's SHA-256 (`.dmg` `e2c89251…`, `.exe` `e622c192…`); format, Clippy
+  and 516 workspace tests passed. Kelvin installs both by hand.
+- 2026-11-20: Desktop 0.2.1 packages the visual Notes editor with print and
+  Word export, plus profile photos that sync across signed-in devices. The
+  website release replaces both macOS and Windows installers after local and
+  web release checks pass.
 - 2026-11-20: Visual Notes editing, print, Word export, and profile photo sync
   were fast-forwarded to `main` (`267c346`, `9173673`). Format, Clippy,
   workspace tests, macOS release builds, Windows cross checks, and populated
