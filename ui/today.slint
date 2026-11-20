@@ -789,19 +789,30 @@ export component TodayScreen inherits Rectangle {
                             }
                             Rectangle { height: 14px; }
                             PillButton {
-                                text: "Try a sample week";
-                                label: "Fill the planner with a sample week";
+                                text: "Import your schedule";
+                                label: "Import your school's calendar or a CSV, in Profile";
                                 kind: PillKind.white;
                                 height: 48px;
                                 font-size: 16px;
-                                clicked => { root.add-sample(); }
+                                clicked => { root.navigate(Screen.settings); }
                             }
-                            Text {
-                                text: "Or import your school's calendar or CSV from Profile.";
-                                font-size: 13.5px;
-                                color: #FFFFFFD9;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
+                            // The sample week stays, as the quieter second choice.
+                            sample-link := Rectangle {
+                                height: 32px;
+                                accessible-role: button;
+                                accessible-label: "Fill the planner with a sample week";
+                                accessible-action-default => { root.add-sample(); }
+                                Text {
+                                    text: "Or try a sample week";
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: #FFFFFFD9;
+                                    horizontal-alignment: center;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.add-sample(); }
+                                }
                             }
                         }
                     }
