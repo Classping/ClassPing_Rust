@@ -11,6 +11,7 @@
 //! drive these functions; until then the desktop is "Saved on this device",
 //! which is true, since the SQLite commit already happened.
 
+pub mod auth;
 pub mod client;
 pub mod columns;
 pub mod engine;

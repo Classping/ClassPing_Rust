@@ -3,7 +3,8 @@
 //! Reminders, the tray, login startup, secure token storage and deep links all
 //! differ between macOS and Windows. Each gets a trait here and one adapter per
 //! OS (RustPrep phase 4), so the app and its tests depend on the trait, never on
-//! an OS API. Only the in-memory fakes and the link opener exist so far.
+//! an OS API. The secure store uses Keychain on macOS and Credential Manager
+//! on Windows through `keyring`; tests use the in-memory fake.
 
 use std::sync::Mutex;
 
@@ -43,6 +44,72 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, value: &str) -> Result<(), String>;
     fn delete(&self, key: &str) -> Result<(), String>;
+}
+
+/// The platform credential vault. The service name is stable across releases;
+/// each `key` becomes the account/name inside that service.
+#[derive(Debug, Clone)]
+pub struct SystemSecretStore {
+    service: String,
+}
+
+impl SystemSecretStore {
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    fn entry(&self, key: &str) -> Result<keyring::v1::Entry, String> {
+        keyring::v1::Entry::new(&self.service, key).map_err(|e| e.to_string())
+    }
+}
+
+impl SecretStore for SystemSecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        match self.entry(key)?.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::v1::Error::NoEntry) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.entry(key)?.set_password(value).map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        match self.entry(key)?.delete_credential() {
+            Ok(()) | Err(keyring::v1::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+/// A credential vault for unit tests. It deliberately has the same interface
+/// as the OS vault so auth code never needs a test-only path.
+#[derive(Debug, Default)]
+pub struct MemorySecretStore {
+    values: Mutex<std::collections::BTreeMap<String, String>>,
+}
+
+impl SecretStore for MemorySecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        Ok(self.values.lock().map_err(|e| e.to_string())?.get(key).cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.values
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.values.lock().map_err(|e| e.to_string())?.remove(key);
+        Ok(())
+    }
 }
 
 /// Opens a web or mail link in the user's default browser or mail app.
@@ -193,5 +260,16 @@ mod tests {
         o.open("https://a.test").unwrap();
         o.open("mailto:b@c.test").unwrap();
         assert_eq!(o.opened(), ["https://a.test", "mailto:b@c.test"]);
+    }
+
+    #[test]
+    fn memory_secret_store_round_trips_and_delete_is_idempotent() {
+        let store = MemorySecretStore::default();
+        assert_eq!(store.get("session").unwrap(), None);
+        store.set("session", "secret").unwrap();
+        assert_eq!(store.get("session").unwrap().as_deref(), Some("secret"));
+        store.delete("session").unwrap();
+        store.delete("session").unwrap();
+        assert_eq!(store.get("session").unwrap(), None);
     }
 }

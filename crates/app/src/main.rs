@@ -10,6 +10,7 @@
     windows_subsystem = "windows"
 )]
 
+mod auth;
 mod classes;
 mod grades;
 mod nav;
@@ -26,6 +27,7 @@ mod trash;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
@@ -38,7 +40,7 @@ use classping_domain::notes::{
 use classping_domain::recovery::{EntityKind, PendingUndo, UNDO_WINDOW_MS, UndoAction};
 use classping_domain::recurrence;
 use classping_domain::{Accent, ClassItem, GradeItem, Profile, TaskItem, Theme as ThemeMode};
-use classping_integrations::{LinkOpener, SystemLinkOpener};
+use classping_integrations::{LinkOpener, SecretStore, SystemLinkOpener, SystemSecretStore};
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -90,6 +92,10 @@ struct State {
     week_banner_dismissed: bool,
     /// The block whose class sheet is open: (meeting key, column).
     class_detail: Option<(String, usize)>,
+    /// Auth is independently locked so a network worker can finish without
+    /// moving SQLite or Slint state off the UI thread.
+    auth: Arc<Mutex<auth::State>>,
+    secrets: Arc<dyn SecretStore>,
 }
 
 impl State {
@@ -135,6 +141,16 @@ fn database_path() -> PathBuf {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Database::open(&database_path())?;
+    let secrets: Arc<dyn SecretStore> = Arc::new(SystemSecretStore::new("space.classping.ClassPing"));
+    let mut auth_state = auth::State::default();
+    match secrets.get(auth::SECRET_KEY) {
+        Ok(Some(raw)) => match classping_sync::auth::Credential::from_secret(&raw) {
+            Ok(credential) => auth_state.credential = Some(credential),
+            Err(error) => auth_state.error = format!("Couldn't read the saved sign-in: {error}"),
+        },
+        Ok(None) => {}
+        Err(error) => auth_state.error = format!("Couldn't open this computer's credential vault: {error}"),
+    }
     let mut state = State {
         db,
         classes: Vec::new(),
@@ -166,6 +182,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         week_offset: 0,
         week_banner_dismissed: false,
         class_detail: None,
+        auth: Arc::new(Mutex::new(auth_state)),
+        secrets,
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -317,6 +335,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_study(window, state);
     wire_week(window, state);
     wire_pings(window, state);
+    wire_auth(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -1487,6 +1506,7 @@ fn export_backup(s: &State) -> Result<Option<PathBuf>, String> {
 
 fn show_settings(w: &AppWindow, s: &State) {
     let f = &s.settings;
+    let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
     w.set_settings(SettingsData {
         username: f.draft.username.clone().into(),
         term_name: f.draft.term_name.clone().into(),
@@ -1504,10 +1524,161 @@ fn show_settings(w: &AppWindow, s: &State) {
         scale: classping_domain::gpa::scale_id(&s.profile).as_str().into(),
         scale_note: classping_domain::grade_form::scale_note(classping_domain::gpa::scale_id(&s.profile))
             .into(),
+        signed_in: auth.credential.is_some(),
+        account_title: auth.account_title().into(),
+        account_detail: auth.account_detail().into(),
+        auth_action: auth.action_label().into(),
+        auth_waiting: auth.waiting,
+        auth_busy: auth.busy,
+        auth_return_url: auth.return_url.clone().into(),
+        auth_error: auth.error.clone().into(),
     });
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
+}
+
+/// Redraw only the Account card after a background auth request. Rebuilding
+/// the whole Settings form would move the caret in whatever field is open.
+fn show_auth(w: &AppWindow, auth: &auth::State) {
+    let mut data = w.get_settings();
+    data.signed_in = auth.credential.is_some();
+    data.account_title = auth.account_title().into();
+    data.account_detail = auth.account_detail().into();
+    data.auth_action = auth.action_label().into();
+    data.auth_waiting = auth.waiting;
+    data.auth_busy = auth.busy;
+    data.auth_return_url = auth.return_url.clone().into();
+    data.auth_error = auth.error.clone().into();
+    w.set_settings(data);
+}
+
+fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, auth) = (window.as_weak(), Arc::clone(&state.borrow().auth));
+        window.on_account_sign_in(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut auth = auth.lock().unwrap_or_else(|error| error.into_inner());
+            auth.error.clear();
+            auth.return_url.clear();
+            let result = classping_sync::auth::new_state()
+                .map_err(|error| error.to_string())
+                .and_then(|state| {
+                    let url = classping_sync::auth::browser_url("https://classping.space", &state)
+                        .map_err(|error| error.to_string())?;
+                    auth.pending.begin(state, now_ms());
+                    SystemLinkOpener.open(&url)?;
+                    Ok(())
+                });
+            match result {
+                Ok(()) => auth.waiting = true,
+                Err(error) => auth.error = format!("Couldn't open sign-in: {error}"),
+            }
+            show_auth(&w, &auth);
+        });
+    }
+    {
+        let (weak, auth) = (window.as_weak(), Arc::clone(&state.borrow().auth));
+        window.on_account_auth_return(move |url| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut auth = auth.lock().unwrap_or_else(|error| error.into_inner());
+            auth.return_url = url.to_string();
+            auth.error.clear();
+            show_auth(&w, &auth);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let auth = Arc::clone(&state.borrow().auth);
+        let secrets = Arc::clone(&state.borrow().secrets);
+        window.on_account_finish_sign_in(move || {
+            let ticket = {
+                let mut current = auth.lock().unwrap_or_else(|error| error.into_inner());
+                if current.busy {
+                    return;
+                }
+                let url = current.return_url.clone();
+                match current.pending.accept(&url, now_ms()) {
+                    Ok(ticket) => {
+                        current.busy = true;
+                        current.error.clear();
+                        ticket
+                    }
+                    Err(rejected) => {
+                        current.error = rejected.message().into();
+                        if let Some(w) = weak.upgrade() {
+                            show_auth(&w, &current);
+                        }
+                        return;
+                    }
+                }
+            };
+            if let Some(w) = weak.upgrade() {
+                let current = auth.lock().unwrap_or_else(|error| error.into_inner());
+                show_auth(&w, &current);
+            }
+            let weak = weak.clone();
+            let auth = Arc::clone(&auth);
+            let secrets = Arc::clone(&secrets);
+            std::thread::spawn(move || {
+                let result = (|| {
+                    let client = classping_sync::auth::ClerkClient::new(auth::clerk_config()?);
+                    let mut credential = client.redeem_ticket(&ticket).map_err(|error| error.to_string())?;
+                    let (token, rotated) = client.refresh(&credential).map_err(|error| error.to_string())?;
+                    credential.device_token = rotated;
+                    // Persist the rotated credential before exposing its JWT to
+                    // sync; a crash can then mint a fresh JWT on next launch.
+                    secrets
+                        .set(auth::SECRET_KEY, &credential.to_secret())
+                        .map_err(|error| format!("Couldn't save the sign-in securely: {error}"))?;
+                    Ok::<_, String>((credential, token))
+                })();
+                {
+                    let mut current = auth.lock().unwrap_or_else(|error| error.into_inner());
+                    current.busy = false;
+                    match result {
+                        Ok((credential, token)) => {
+                            current.credential = Some(credential);
+                            current.token = Some(token);
+                            current.waiting = false;
+                            current.return_url.clear();
+                            current.error.clear();
+                        }
+                        Err(error) => current.error = format!("Couldn't finish sign-in: {error}"),
+                    }
+                }
+                let auth_for_ui = Arc::clone(&auth);
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    let current = auth_for_ui.lock().unwrap_or_else(|error| error.into_inner());
+                    show_auth(&w, &current);
+                });
+            });
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_account_sign_out(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut state = st.borrow_mut();
+            let account = state
+                .auth
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .credential
+                .as_ref()
+                .map(|credential| credential.account.user_id.clone());
+            let deleted = state.secrets.delete(auth::SECRET_KEY);
+            if let Some(account) = account {
+                report(state.db.forget_sync(&account));
+            }
+            let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
+            *auth = auth::State::default();
+            if let Err(error) = deleted {
+                auth.error = format!("Couldn't remove the saved sign-in: {error}");
+            }
+            show_auth(&w, &auth);
+        });
+    }
 }
 
 /// The custom scale's rows. Only called when rows come or go: redrawing

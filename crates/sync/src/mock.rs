@@ -11,6 +11,7 @@ use std::thread;
 pub struct Reply {
     status: u16,
     body: String,
+    headers: Vec<(String, String)>,
 }
 
 impl Reply {
@@ -18,6 +19,7 @@ impl Reply {
         Self {
             status,
             body: body.to_string(),
+            headers: Vec::new(),
         }
     }
 
@@ -25,11 +27,21 @@ impl Reply {
         Self {
             status,
             body: String::new(),
+            headers: Vec::new(),
         }
     }
 
     pub fn raw(status: u16, body: String) -> Self {
-        Self { status, body }
+        Self {
+            status,
+            body,
+            headers: Vec::new(),
+        }
+    }
+
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
     }
 }
 
@@ -92,8 +104,13 @@ impl MockServer {
                     log.push(req);
                 }
                 let mut stream = reader.into_inner();
+                let extra = reply
+                    .headers
+                    .iter()
+                    .map(|(name, value)| format!("{name}: {value}\r\n"))
+                    .collect::<String>();
                 let response = format!(
-                    "HTTP/1.1 {} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 {} X\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
                     reply.status,
                     reply.body.len(),
                     reply.body
