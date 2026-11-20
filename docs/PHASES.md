@@ -301,13 +301,51 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 4: desktop services
 
-- ☐ **4a. Reminders.** Port `lib/reminders.ts` (leads, exam ladder, quiet
+- ☑ **4a. Reminders.** Port `lib/reminders.ts` (leads, exam ladder, quiet
   hours, snooze, survivesQuietHours) as pure scheduling; a background scheduler
   that fires OS notifications with the window closed. Notifier adapters for
   macOS and Windows behind `integrations::Notifier`.
-- ☐ **4b. Tray / menu-bar icon and launch at login** (opt-in), single instance.
-- ☐ **4c. Deep links**: register `classping-native://` in Info.plist and the
+  - ☑ `domain::reminders` ports `lib/reminders.ts`, the check-in schedule from
+    `lib/online-class.ts` and the store's loop (`due_now`: class alarms ring
+    through quiet hours; after-class nudge, check-ins and task nags wait).
+    Every `reminders.test.ts` and check-in case is ported.
+  - ☑ A 30 s timer on the event loop (not the window) fires due reminders.
+    Fired keys live per installation in `device_settings`, saved before
+    showing, so a crash can miss one notice but never repeat it.
+  - ☑ `integrations::SystemNotifier` (notify-rust): Notification Center on
+    macOS, toasts on Windows with the installer's AppUserModelID.
+  - ☑ Settings: quiet hours (22:00–07:00) and the after-class nudge.
+  - Not here: lead-time and snooze pickers in the task editor (the rules and
+    their synced fields exist; the web's UI isn't ported yet), and clicking a
+    notification to join an online class.
+  - Checked: a bundled build shows macOS's ClassPing notification prompt and
+    records the fired key. Windows toasts are compile-only.
+- ☑ **4b. Tray / menu-bar icon and launch at login** (opt-in), single instance.
+  - ☑ Closing the window hides it to the menu bar / tray (and the Dock icon
+    on macOS); the event loop runs until Quit, so reminders keep firing.
+    Tray menu: Open ClassPing, Open at login, Quit. Windows left-click opens.
+  - ☑ "Open at login" (off by default) in Settings and the tray: a LaunchAgent
+    on macOS, the per-user Run key on Windows (path quoted), launching with
+    `--hidden`. The uninstaller removes the Run value.
+  - ☑ `integrations::instance`: one copy per planner folder through a
+    loopback port and a random token in the app-data folder; a later launch
+    forwards "show" or a link and exits. Stale records are replaced.
+  - Checked on macOS: menu-bar icon shows; a second launch hands off and
+    exits. Not checked by script: close-to-tray and the menu clicks (no
+    accessibility access), the login item on a real login, and all of Windows.
+- ☑ **4c. Deep links**: register `classping-native://` in Info.plist and the
   Inno Setup installer.
+  - ☑ Info.plist `CFBundleURLTypes`; Inno `[Registry]` under
+    `HKCU\Software\Classes\classping-native` (removed on uninstall).
+  - ☑ macOS: an Apple Event (GURL) handler, the project's only `unsafe`,
+    confined to `integrations::deep_link::mac`. Windows: the link in argv,
+    forwarded to the running copy by 4b's channel.
+  - ☑ `classping-native://auth?…` fills the sign-in return and finishes
+    sign-in through the same strict state check; other links are ignored.
+  - Checked on macOS: an Apple Event link to the bundled app opened Profile
+    and was refused as stale (no sign-in pending), as it should be. macOS
+    won't bind a scheme to an app in a temp folder, so the `open <link>`
+    route needs the app in /Applications. Windows is unverified.
 - ☐ **4d. Self-update.** Signed manifest (minisign/ed25519) on
   classping.space, check on launch, never auto-install without consent, fail
   safe offline.
