@@ -419,7 +419,7 @@ export component SettingsScreen inherits Rectangle {
                 if root.data.needs-adoption: VerticalLayout {
                     spacing: 10px;
                     Text {
-                        text: "Open this account's planner, or bring unsigned work from this device into an empty account. Existing account work stays separate.";
+                        text: "Open this account's planner from the cloud. Work made before sign-in stays on this device unless you choose to bring it.";
                         font-size: 14px;
                         color: Theme.muted;
                         wrap: word-wrap;
@@ -427,8 +427,8 @@ export component SettingsScreen inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
-                        PillButton { text: "Bring this planner"; clicked => { root.adopt(true); } }
-                        PillButton { text: "Open account planner"; kind: PillKind.soft; clicked => { root.adopt(false); } }
+                        PillButton { text: "Open account planner"; clicked => { root.adopt(false); } }
+                        PillButton { text: "Bring device planner"; kind: PillKind.soft; clicked => { root.adopt(true); } }
                     }
                 }
                 if root.data.signed-in && !root.data.needs-adoption: VerticalLayout {

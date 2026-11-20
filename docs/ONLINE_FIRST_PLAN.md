@@ -21,6 +21,7 @@ Status: approved direction, implementation in progress, 2026-11-20. This superse
 - The desktop pull previously used a planner captured before a network request and then replaced the SQLite planner. A local edit made during that request could be lost. Guard the apply with a database change version and retry against fresh local rows when it differs.
 - Apply the pulled planner and its server snapshot in one SQLite transaction. A crash or write error must leave either both old values or both new values.
 - Done on the desktop branch: SQLite schema v8 tracks planner writes, a stale pull retries, the planner and snapshot commit together, and anonymous adoption cannot replace an existing account cache. The signed-in client also polls while idle until a cursor or subscription replaces full pulls.
+- Fresh installations now default to account planner sync. A previously saved device-only choice remains in effect until its account data can be reviewed and migrated safely; the first sign-in presents opening the account planner as the primary action.
 - The current merge can preserve concurrent note text as a copy, but has no review flow for other simultaneous row edits. Block such a pull and retain both device and server copies until conflict review is implemented. Reject an unreadable server row rather than treating it as a deletion.
 
 ## Build order

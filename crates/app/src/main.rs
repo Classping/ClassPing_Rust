@@ -270,11 +270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         account_database_path(&base_db_path, &scope)
     };
     let base_db = Database::open(&base_db_path)?;
-    let planner_on_device = base_db
-        .device_setting(PLANNER_ON_DEVICE)?
-        .as_deref()
-        .map(|value| value == "true")
-        .unwrap_or(true);
+    let planner_on_device = base_db.device_setting(PLANNER_ON_DEVICE)?.as_deref() == Some("true");
     drop(base_db);
     let db = Database::open(&db_path)?;
     let mut state = State {
