@@ -19,8 +19,8 @@ app ──► domain
   only basis for "Saved on this device". Migrations are numbered SQL files,
   tracked with `PRAGMA user_version`, each run inside a transaction. A database
   from a newer app is refused, not written to.
-- **sync** will hold the Clerk + Supabase adapter. For now it owns the status
-  wording, so the UI can never say "Synced" by accident.
+- **sync** holds the Clerk + Supabase adapter, three-way merge, initial-pull
+  gate and status wording, so the UI can never say "Synced" by accident.
 - **integrations** defines traits for OS services so the app and its tests
   never call an OS API directly.
 - **app** is thin. `today.rs` is a pure function from (planner, now, selected
@@ -49,3 +49,4 @@ hex.
 | R-2 | The repo root is the Cargo workspace (RustPrep suggested `desktop/` inside the web repo; this repo is desktop-only, so the prefix is dropped). |
 | R-3 | Local schema uses the Supabase column names, with list fields as JSON text, so the sync adapter maps rows one to one. No `user_id` until sign-in exists. |
 | R-4 | `unsafe_code` is `deny`, not `forbid`, because Slint's generated code needs to allow it internally. Our own code can't use it. |
+| R-5 | Anonymous data and each signed-in account use separate sibling SQLite files. The account id is reduced to a safe filename component. A newly signed-in student must explicitly choose whether to copy the anonymous planner into that account before any account network work starts. Sign-out cancels the current generation and reopens the anonymous file; account snapshots stay with their account file. This physical boundary backs C-8 and makes cross-account upload harder than a missed filter. |

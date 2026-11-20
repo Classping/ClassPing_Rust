@@ -28,14 +28,15 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
 
 Updated 2026-11-19. Where the next session starts:
 
-1. **3a**, **3b** and the unit-tested half of **3c** are built on
-   `feat/3a-sync-engine` → `feat/3b-supabase-client` → `feat/3c-sign-in`,
+1. **3a** through **3d** are built on
+   `feat/3a-sync-engine` → `feat/3b-supabase-client` → `feat/3c-sign-in` →
+   `feat/3d-storage-switch`,
    checked locally, not pushed (Actions minutes are low: push everything at
    once when Kelvin says).
 2. Still open from phase 2, both hands-on: the Windows check and a
    VoiceOver / Narrator plus keyboard-only pass.
-3. Next: **3d Storage switch and account scoping**. The 3c live sign-in check
-   remains blocked on Dashboard.md §5 and the web PR described in
+3. Next: **3e Imports**. The 3c live sign-in check and real-account sync check
+   remain blocked on Dashboard.md §5 and the web PR described in
    `docs/DESKTOP_AUTH.md`.
 
 ---
@@ -245,8 +246,32 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ⛔ Not verified live: Dashboard.md §5, the web scheme PR, a real Clerk
     account and automatic deep-link return. Windows Credential Manager is
     compile-only until a Windows run.
-- ☐ **3d. Planner storage switch (C-8)** and account scoping (sign-out stops
+- ☑ **3d. Planner storage switch (C-8)** and account scoping (sign-out stops
   sync, separate data per account, anonymous → account adoption asks first).
+  - ☑ `sync::engine::{pull_scoped,push_scoped,pending_count_scoped}` leaves
+    planner lists and their common ancestor untouched in device-only mode,
+    while profile and progress always travel. Its in-memory server test proves
+    no list read or write occurs in that mode.
+  - ☑ `app::sync_driver` runs blocking PostgREST work away from Slint, posts
+    results back through the event loop, pulls before the first push, retries
+    with the web's backoff, refreshes auth once, and follows a successful push
+    with a pull. An 800 ms UI timer coalesces local writes.
+  - ☑ Every pull snapshot and every individual push acknowledgement is written
+    before it is called settled. The status chip and Settings detail now show
+    Saved, Syncing, Synced, Offline with its derived waiting count, or Error.
+  - ☑ Schema v7 adds installation-only `device_settings`; a v6 upgrade test
+    proves planner rows survive. Settings offers “Sync across devices” or
+    “This device only”.
+  - ☑ R-5 account boundary: anonymous and account planners are separate sibling
+    SQLite files; a new sign-in must choose Bring this planner or Start fresh.
+    Generation guards cancel stale workers, sign-out reopens anonymous data,
+    and tests prove anonymous/account A/account B files do not inherit rows.
+  - Known web behavior retained: an offline purge can return on the reconnect
+    pull in Recently Deleted; normal reconnect order is retry push, then pull.
+  - Not verified: a real Clerk/Supabase account (blocked with 3c on Dashboard
+    §5 and the web scheme PR), a live reconnect, or Windows Credential Manager
+    and Windows network behavior. Local mock-server tests and macOS scratch-DB
+    renders are the evidence for this step.
 - ☐ **3e. Imports.** ICS file import and feeds (`lib/ics-import.ts`,
   `lib/ics-reconcile.ts`), CSV import. Server-backed imports call the existing
   API with the user's session.

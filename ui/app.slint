@@ -253,6 +253,8 @@ export component AppWindow inherits Window {
     callback account-auth-return(string);
     callback account-finish-sign-in();
     callback account-sign-out();
+    callback account-adopt(bool);
+    callback account-storage(bool);
     callback restore-mode(bool);
     callback restore-confirm();
     callback trash-restore(string);
@@ -611,6 +613,8 @@ export component AppWindow inherits Window {
                     auth-return(url) => { root.account-auth-return(url); }
                     finish-sign-in => { root.account-finish-sign-in(); }
                     sign-out => { root.account-sign-out(); }
+                    adopt(bring) => { root.account-adopt(bring); }
+                    storage(device-only) => { root.account-storage(device-only); }
                 }
             }
         }
