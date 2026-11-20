@@ -80,10 +80,11 @@ pub struct MergeResult<T> {
     pub outcomes: BTreeMap<String, Outcome>,
 }
 
-/// How the merge reads an item: its id, and its row as the mapper writes it.
+/// How the merge reads an item: its id, and its row as the mapper writes it
+/// for the signed-in account (every row carries `user_id`).
 pub trait Syncable: Clone {
     fn sync_id(&self) -> &str;
-    fn to_row(&self) -> Row;
+    fn to_row(&self, user_id: &str) -> Row;
 }
 
 /// Merge the server's rows into this device's, with the snapshot as the
@@ -103,6 +104,7 @@ pub fn merge_with_server<T: Syncable>(
     local: &[T],
     server: &[T],
     snapshot: &TableSnapshot,
+    user_id: &str,
     additive: &[&str],
 ) -> MergeResult<T> {
     let local_by_id: BTreeMap<&str, &T> = local.iter().map(|t| (t.sync_id(), t)).collect();
@@ -140,7 +142,7 @@ pub fn merge_with_server<T: Syncable>(
             }
             (Some(_), None) => Outcome::Removed,
             (Some(m), Some(t)) => {
-                let (mine_row, theirs_row) = (m.to_row(), t.to_row());
+                let (mine_row, theirs_row) = (m.to_row(user_id), t.to_row(user_id));
                 if hash_row(&mine_row.to_json()) == hash_row(&theirs_row.to_json()) {
                     out.merged.push(t.clone());
                     Outcome::Server
@@ -177,10 +179,18 @@ pub fn merge_with_server<T: Syncable>(
 /// After a successful pull, the snapshot is exactly what the server said it
 /// holds, including rows where we kept our own version (which leaves them
 /// pending for the next push).
-pub fn snapshot_of<T: Syncable>(server: &[T]) -> TableSnapshot {
+pub fn snapshot_of<T: Syncable>(server: &[T], user_id: &str) -> TableSnapshot {
     server
         .iter()
-        .map(|t| (t.sync_id().to_owned(), hash_row(&t.to_row().to_json())))
+        .map(|t| (t.sync_id().to_owned(), hash_row(&t.to_row(user_id).to_json())))
+        .collect()
+}
+
+/// Every item's `(id, row)`, ready for [`plan_push`].
+pub fn rows_of<T: Syncable>(items: &[T], user_id: &str) -> Vec<(String, Row)> {
+    items
+        .iter()
+        .map(|t| (t.sync_id().to_owned(), t.to_row(user_id)))
         .collect()
 }
 
@@ -257,7 +267,7 @@ mod tests {
         fn sync_id(&self) -> &str {
             self.id
         }
-        fn to_row(&self) -> Row {
+        fn to_row(&self, _user: &str) -> Row {
             Row::new().col("id", self.id).col("title", self.title)
         }
     }
@@ -267,7 +277,7 @@ mod tests {
     }
 
     fn snap(rows: &[Item]) -> TableSnapshot {
-        snapshot_of(rows)
+        snapshot_of(rows, "u")
     }
 
     // ── lib/merge.test.ts: mergeWithServer ──
@@ -275,7 +285,7 @@ mod tests {
     #[test]
     fn keeps_a_row_created_offline_that_the_server_has_never_seen() {
         let local = [it("a", "Essay")];
-        let r = merge_with_server(&local, &[], &TableSnapshot::new(), &[]);
+        let r = merge_with_server(&local, &[], &TableSnapshot::new(), "u", &[]);
         assert_eq!(r.merged, local);
         assert_eq!(r.pending, ["a"]);
         assert_eq!(r.outcomes["a"], Outcome::LocalNew);
@@ -288,6 +298,7 @@ mod tests {
             std::slice::from_ref(&row),
             &[],
             &snap(std::slice::from_ref(&row)),
+            "u",
             &[],
         );
         assert!(r.merged.is_empty());
@@ -298,7 +309,13 @@ mod tests {
     #[test]
     fn takes_a_row_created_on_another_device() {
         let theirs = it("b", "Lab report");
-        let r = merge_with_server(&[], std::slice::from_ref(&theirs), &TableSnapshot::new(), &[]);
+        let r = merge_with_server(
+            &[],
+            std::slice::from_ref(&theirs),
+            &TableSnapshot::new(),
+            "u",
+            &[],
+        );
         assert_eq!(r.merged, [theirs]);
         assert_eq!(r.outcomes["b"], Outcome::Server);
     }
@@ -310,6 +327,7 @@ mod tests {
             std::slice::from_ref(&base),
             std::slice::from_ref(&theirs),
             &snap(std::slice::from_ref(&base)),
+            "u",
             &[],
         );
         assert_eq!(r.merged, [theirs]);
@@ -324,6 +342,7 @@ mod tests {
             std::slice::from_ref(&mine),
             std::slice::from_ref(&base),
             &snap(std::slice::from_ref(&base)),
+            "u",
             &[],
         );
         assert_eq!(r.merged, [mine]);
@@ -339,6 +358,7 @@ mod tests {
             std::slice::from_ref(&mine),
             std::slice::from_ref(&theirs),
             &snap(std::slice::from_ref(&base)),
+            "u",
             &[],
         );
         assert_eq!(r.outcomes["a"], Outcome::Conflict);
@@ -361,6 +381,7 @@ mod tests {
             std::slice::from_ref(&row),
             std::slice::from_ref(&row),
             &stale,
+            "u",
             &[],
         );
         assert_eq!(r.outcomes["a"], Outcome::Server);
@@ -373,6 +394,7 @@ mod tests {
             &[it("a", "mine")],
             &[it("a", "theirs")],
             &TableSnapshot::new(),
+            "u",
             &[],
         );
         assert_eq!(r.outcomes["a"], Outcome::Conflict);
@@ -394,6 +416,7 @@ mod tests {
             ],
             &[kept.clone(), edited_base.clone()],
             &snap(&[kept.clone(), edited_base, gone_elsewhere]),
+            "u",
             &[],
         );
         assert_eq!(r.merged, [kept, edited_local, made_offline]);
@@ -411,6 +434,7 @@ mod tests {
             &[m1, s2.clone(), s1.clone()],
             &[s1, s2],
             &TableSnapshot::new(),
+            "u",
             &[],
         );
         let ids: Vec<_> = r.merged.iter().map(|i| i.id).collect();
@@ -420,8 +444,8 @@ mod tests {
     #[test]
     fn is_idempotent_once_both_sides_agree() {
         let rows = [it("a", "Essay")];
-        let first = merge_with_server(&rows, &rows, &snap(&rows), &[]);
-        let second = merge_with_server(&first.merged, &rows, &snap(&rows), &[]);
+        let first = merge_with_server(&rows, &rows, &snap(&rows), "u", &[]);
+        let second = merge_with_server(&first.merged, &rows, &snap(&rows), "u", &[]);
         assert_eq!(second.merged, first.merged);
         assert!(second.pending.is_empty() && second.conflicts.is_empty());
     }
@@ -440,7 +464,7 @@ mod tests {
             self.id
         }
         /// The "new" mapper: later-added columns always present, null when unset.
-        fn to_row(&self) -> Row {
+        fn to_row(&self, _user: &str) -> Row {
             Row::new()
                 .col("id", self.id)
                 .col("title", self.title)
@@ -478,11 +502,15 @@ mod tests {
     #[test]
     fn matches_the_legacy_hash_when_the_new_columns_are_null() {
         let t = task("Essay", None);
-        assert!(matches_base(&t.to_row(), Some(&before_both(&t)), &ADDITIVE));
-        assert!(matches_base(&t.to_row(), Some(&before_reminder(&t)), &ADDITIVE));
+        assert!(matches_base(&t.to_row("u"), Some(&before_both(&t)), &ADDITIVE));
         assert!(matches_base(
-            &t.to_row(),
-            Some(&hash_row(&t.to_row().to_json())),
+            &t.to_row("u"),
+            Some(&before_reminder(&t)),
+            &ADDITIVE
+        ));
+        assert!(matches_base(
+            &t.to_row("u"),
+            Some(&hash_row(&t.to_row("u").to_json())),
             &ADDITIVE
         ));
     }
@@ -492,18 +520,18 @@ mod tests {
         let old = task("Essay", None);
         let base = before_both(&old);
         assert!(!matches_base(
-            &task("Edited", None).to_row(),
+            &task("Edited", None).to_row("u"),
             Some(&base),
             &ADDITIVE
         ));
         assert!(!matches_base(
-            &task("Essay", Some(45)).to_row(),
+            &task("Essay", Some(45)).to_row("u"),
             Some(&base),
             &ADDITIVE
         ));
         // Without the registry the upgrade looks like an edit: the bug itself.
-        assert!(!matches_base(&old.to_row(), Some(&base), &[]));
-        assert!(!matches_base(&old.to_row(), None, &ADDITIVE));
+        assert!(!matches_base(&old.to_row("u"), Some(&base), &[]));
+        assert!(!matches_base(&old.to_row("u"), None, &ADDITIVE));
     }
 
     #[test]
@@ -514,6 +542,7 @@ mod tests {
             std::slice::from_ref(&t),
             std::slice::from_ref(&t),
             &base,
+            "u",
             &ADDITIVE,
         );
         assert_eq!((r.outcomes["a"], r.pending.len()), (Outcome::Server, 0));
@@ -523,6 +552,7 @@ mod tests {
             std::slice::from_ref(&t),
             std::slice::from_ref(&elsewhere),
             &base,
+            "u",
             &ADDITIVE,
         );
         assert_eq!(r.outcomes["a"], Outcome::Server);
@@ -534,6 +564,7 @@ mod tests {
             std::slice::from_ref(&offline),
             std::slice::from_ref(&t),
             &base,
+            "u",
             &ADDITIVE,
         );
         assert_eq!(r.outcomes["a"], Outcome::Local);
@@ -544,7 +575,7 @@ mod tests {
     // ── the push (the web's flush/syncTable) ──
 
     fn rows(items: &[Item]) -> Vec<(String, Row)> {
-        items.iter().map(|i| (i.id.to_owned(), i.to_row())).collect()
+        rows_of(items, "u")
     }
 
     #[test]

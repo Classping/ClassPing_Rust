@@ -1,0 +1,861 @@
+[
+ {
+  "kind": "class",
+  "name": "plain",
+  "item": {
+   "id": "c1",
+   "name": "Cell Biology",
+   "short": "BIO 110",
+   "color": "teal",
+   "days": [
+    0,
+    2,
+    4
+   ],
+   "start": 540,
+   "end": 615,
+   "remindBefore": 10,
+   "alarm": true,
+   "room": "Sci 204"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "name",
+   "short",
+   "color",
+   "days",
+   "additional_meetings",
+   "start_min",
+   "end_min",
+   "remind_before",
+   "alarm",
+   "extra_reminders",
+   "credits",
+   "room",
+   "instructor",
+   "notes",
+   "term",
+   "archived",
+   "goal",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "meeting_url",
+   "async_online",
+   "checkin_every_days",
+   "checkin_time",
+   "checkin_anchor",
+   "modality",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"c1\",\"user_id\":\"user_1\",\"name\":\"Cell Biology\",\"short\":\"BIO 110\",\"color\":\"teal\",\"days\":[0,2,4],\"additional_meetings\":[],\"start_min\":540,\"end_min\":615,\"remind_before\":10,\"alarm\":true,\"extra_reminders\":[],\"credits\":null,\"room\":\"Sci 204\",\"instructor\":null,\"notes\":null,\"term\":null,\"archived\":false,\"goal\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"meeting_url\":null,\"async_online\":null,\"checkin_every_days\":null,\"checkin_time\":null,\"checkin_anchor\":null,\"modality\":null,\"deleted_at\":null}",
+  "back": {
+   "id": "c1",
+   "name": "Cell Biology",
+   "short": "BIO 110",
+   "color": "teal",
+   "days": [
+    0,
+    2,
+    4
+   ],
+   "start": 540,
+   "end": 615,
+   "remindBefore": 10,
+   "alarm": true,
+   "room": "Sci 204"
+  }
+ },
+ {
+  "kind": "class",
+  "name": "everything",
+  "item": {
+   "id": "c2",
+   "name": "Calculus II",
+   "short": "MAT 126",
+   "color": "indigo",
+   "days": [
+    1,
+    3
+   ],
+   "start": 660,
+   "end": 735,
+   "remindBefore": 15,
+   "alarm": false,
+   "reminders": [
+    60,
+    1440
+   ],
+   "credits": 4,
+   "instructor": "Dr. Okafor",
+   "notes": "Office hours Tue",
+   "term": "Fall 2026",
+   "archived": true,
+   "goal": 90,
+   "sourceFeed": "f1",
+   "sourceUid": "u1",
+   "sourceHash": "h1",
+   "additionalMeetings": [
+    {
+     "id": "m1",
+     "days": [
+      4
+     ],
+     "start": 600,
+     "end": 660
+    }
+   ],
+   "deletedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "name",
+   "short",
+   "color",
+   "days",
+   "additional_meetings",
+   "start_min",
+   "end_min",
+   "remind_before",
+   "alarm",
+   "extra_reminders",
+   "credits",
+   "room",
+   "instructor",
+   "notes",
+   "term",
+   "archived",
+   "goal",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "meeting_url",
+   "async_online",
+   "checkin_every_days",
+   "checkin_time",
+   "checkin_anchor",
+   "modality",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"c2\",\"user_id\":\"user_1\",\"name\":\"Calculus II\",\"short\":\"MAT 126\",\"color\":\"indigo\",\"days\":[1,3],\"additional_meetings\":[{\"id\":\"m1\",\"days\":[4],\"start\":600,\"end\":660}],\"start_min\":660,\"end_min\":735,\"remind_before\":15,\"alarm\":false,\"extra_reminders\":[60,1440],\"credits\":4,\"room\":null,\"instructor\":\"Dr. Okafor\",\"notes\":\"Office hours Tue\",\"term\":\"Fall 2026\",\"archived\":true,\"goal\":90,\"source_feed\":\"f1\",\"source_uid\":\"u1\",\"source_hash\":\"h1\",\"meeting_url\":null,\"async_online\":null,\"checkin_every_days\":null,\"checkin_time\":null,\"checkin_anchor\":null,\"modality\":null,\"deleted_at\":\"2026-11-19T12:00:00.000Z\"}",
+  "back": {
+   "id": "c2",
+   "name": "Calculus II",
+   "short": "MAT 126",
+   "color": "indigo",
+   "days": [
+    1,
+    3
+   ],
+   "additionalMeetings": [
+    {
+     "id": "m1",
+     "days": [
+      4
+     ],
+     "start": 600,
+     "end": 660
+    }
+   ],
+   "start": 660,
+   "end": 735,
+   "remindBefore": 15,
+   "alarm": false,
+   "reminders": [
+    60,
+    1440
+   ],
+   "credits": 4,
+   "instructor": "Dr. Okafor",
+   "notes": "Office hours Tue",
+   "term": "Fall 2026",
+   "archived": true,
+   "goal": 90,
+   "sourceFeed": "f1",
+   "sourceUid": "u1",
+   "sourceHash": "h1",
+   "deletedAt": 1795089600000
+  }
+ },
+ {
+  "kind": "class",
+  "name": "online async",
+  "item": {
+   "id": "c3",
+   "name": "Web Dev",
+   "short": "WEB",
+   "color": "ocean",
+   "days": [],
+   "start": 0,
+   "end": 60,
+   "remindBefore": 10,
+   "alarm": true,
+   "meetingUrl": " zoom.us/j/123 ",
+   "asyncOnline": true,
+   "checkinEvery": 2,
+   "checkinTime": 1140,
+   "checkinAnchor": "2026-11-02",
+   "modality": "online"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "name",
+   "short",
+   "color",
+   "days",
+   "additional_meetings",
+   "start_min",
+   "end_min",
+   "remind_before",
+   "alarm",
+   "extra_reminders",
+   "credits",
+   "room",
+   "instructor",
+   "notes",
+   "term",
+   "archived",
+   "goal",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "meeting_url",
+   "async_online",
+   "checkin_every_days",
+   "checkin_time",
+   "checkin_anchor",
+   "modality",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"c3\",\"user_id\":\"user_1\",\"name\":\"Web Dev\",\"short\":\"WEB\",\"color\":\"ocean\",\"days\":[],\"additional_meetings\":[],\"start_min\":0,\"end_min\":60,\"remind_before\":10,\"alarm\":true,\"extra_reminders\":[],\"credits\":null,\"room\":null,\"instructor\":null,\"notes\":null,\"term\":null,\"archived\":false,\"goal\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"meeting_url\":\"https://zoom.us/j/123\",\"async_online\":true,\"checkin_every_days\":2,\"checkin_time\":1140,\"checkin_anchor\":\"2026-11-02\",\"modality\":\"online\",\"deleted_at\":null}",
+  "back": {
+   "id": "c3",
+   "name": "Web Dev",
+   "short": "WEB",
+   "color": "ocean",
+   "days": [],
+   "start": 0,
+   "end": 60,
+   "remindBefore": 10,
+   "alarm": true,
+   "modality": "online",
+   "meetingUrl": "https://zoom.us/j/123",
+   "asyncOnline": true,
+   "checkinAnchor": "2026-11-02",
+   "checkinEvery": 2,
+   "checkinTime": 1140
+  }
+ },
+ {
+  "kind": "class",
+  "name": "online bad",
+  "item": {
+   "id": "c4",
+   "name": "X",
+   "short": "",
+   "color": "slate",
+   "days": [
+    5
+   ],
+   "start": 60,
+   "end": 120,
+   "remindBefore": 5,
+   "alarm": true,
+   "meetingUrl": "javascript:alert(1)",
+   "asyncOnline": true,
+   "checkinEvery": 4,
+   "modality": "remote"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "name",
+   "short",
+   "color",
+   "days",
+   "additional_meetings",
+   "start_min",
+   "end_min",
+   "remind_before",
+   "alarm",
+   "extra_reminders",
+   "credits",
+   "room",
+   "instructor",
+   "notes",
+   "term",
+   "archived",
+   "goal",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "meeting_url",
+   "async_online",
+   "checkin_every_days",
+   "checkin_time",
+   "checkin_anchor",
+   "modality",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"c4\",\"user_id\":\"user_1\",\"name\":\"X\",\"short\":\"\",\"color\":\"slate\",\"days\":[5],\"additional_meetings\":[],\"start_min\":60,\"end_min\":120,\"remind_before\":5,\"alarm\":true,\"extra_reminders\":[],\"credits\":null,\"room\":null,\"instructor\":null,\"notes\":null,\"term\":null,\"archived\":false,\"goal\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"meeting_url\":null,\"async_online\":true,\"checkin_every_days\":null,\"checkin_time\":null,\"checkin_anchor\":null,\"modality\":null,\"deleted_at\":null}",
+  "back": {
+   "id": "c4",
+   "name": "X",
+   "short": "",
+   "color": "slate",
+   "days": [
+    5
+   ],
+   "start": 60,
+   "end": 120,
+   "remindBefore": 5,
+   "alarm": true,
+   "asyncOnline": true
+  }
+ },
+ {
+  "kind": "task",
+  "name": "plain",
+  "item": {
+   "id": "t1",
+   "title": "Essay",
+   "classId": "c1",
+   "due": "2026-11-20",
+   "dueTime": "23:30",
+   "reminder": true,
+   "done": false,
+   "kind": "assignment"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "due",
+   "due_time",
+   "reminder",
+   "done",
+   "kind",
+   "notes",
+   "subtasks",
+   "estimate_minutes",
+   "remind_leads",
+   "snoozed_until",
+   "repeat_rule",
+   "repeat_until",
+   "recurrence_parent_id",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"t1\",\"user_id\":\"user_1\",\"class_id\":\"c1\",\"title\":\"Essay\",\"due\":\"2026-11-20\",\"due_time\":\"23:30\",\"reminder\":true,\"done\":false,\"kind\":\"assignment\",\"notes\":null,\"subtasks\":[],\"estimate_minutes\":null,\"remind_leads\":[],\"snoozed_until\":null,\"repeat_rule\":null,\"repeat_until\":null,\"recurrence_parent_id\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"deleted_at\":null}",
+  "back": {
+   "id": "t1",
+   "classId": "c1",
+   "title": "Essay",
+   "due": "2026-11-20",
+   "dueTime": "23:30",
+   "reminder": true,
+   "done": false,
+   "kind": "assignment",
+   "subtasks": []
+  }
+ },
+ {
+  "kind": "task",
+  "name": "everything",
+  "item": {
+   "id": "t2",
+   "title": "Lab",
+   "classId": "",
+   "due": "2026-11-21",
+   "dueTime": null,
+   "reminder": false,
+   "done": true,
+   "kind": "exam",
+   "notes": "Bring goggles",
+   "subtasks": [
+    {
+     "id": "s1",
+     "title": "Read",
+     "done": true
+    }
+   ],
+   "estimateMinutes": 44.6,
+   "remindLeads": [
+    60,
+    "1440",
+    60,
+    0,
+    99999
+   ],
+   "snoozedUntil": 1795089600000,
+   "repeat": "weekly",
+   "repeatUntil": "2026-12-20",
+   "recurrenceParentId": "t0",
+   "sourceFeed": "f",
+   "sourceUid": "u",
+   "sourceHash": "h",
+   "deletedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "due",
+   "due_time",
+   "reminder",
+   "done",
+   "kind",
+   "notes",
+   "subtasks",
+   "estimate_minutes",
+   "remind_leads",
+   "snoozed_until",
+   "repeat_rule",
+   "repeat_until",
+   "recurrence_parent_id",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"t2\",\"user_id\":\"user_1\",\"class_id\":null,\"title\":\"Lab\",\"due\":\"2026-11-21\",\"due_time\":null,\"reminder\":false,\"done\":true,\"kind\":\"exam\",\"notes\":\"Bring goggles\",\"subtasks\":[{\"id\":\"s1\",\"title\":\"Read\",\"done\":true}],\"estimate_minutes\":45,\"remind_leads\":[1440,60],\"snoozed_until\":\"2026-11-19T12:00:00.000Z\",\"repeat_rule\":\"weekly\",\"repeat_until\":\"2026-12-20\",\"recurrence_parent_id\":\"t0\",\"source_feed\":\"f\",\"source_uid\":\"u\",\"source_hash\":\"h\",\"deleted_at\":\"2026-11-19T12:00:00.000Z\"}",
+  "back": {
+   "id": "t2",
+   "classId": "",
+   "title": "Lab",
+   "due": "2026-11-21",
+   "dueTime": null,
+   "reminder": false,
+   "done": true,
+   "kind": "exam",
+   "notes": "Bring goggles",
+   "subtasks": [
+    {
+     "id": "s1",
+     "title": "Read",
+     "done": true
+    }
+   ],
+   "estimateMinutes": 45,
+   "remindLeads": [
+    1440,
+    60
+   ],
+   "snoozedUntil": 1795089600000,
+   "repeat": "weekly",
+   "repeatUntil": "2026-12-20",
+   "recurrenceParentId": "t0",
+   "sourceFeed": "f",
+   "sourceUid": "u",
+   "sourceHash": "h",
+   "deletedAt": 1795089600000
+  }
+ },
+ {
+  "kind": "task",
+  "name": "bad deadline",
+  "item": {
+   "id": "t3",
+   "title": "Odd",
+   "classId": "c1",
+   "due": "2026-02-31",
+   "dueTime": "25:00",
+   "reminder": true,
+   "done": false,
+   "estimateMinutes": 0
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "due",
+   "due_time",
+   "reminder",
+   "done",
+   "kind",
+   "notes",
+   "subtasks",
+   "estimate_minutes",
+   "remind_leads",
+   "snoozed_until",
+   "repeat_rule",
+   "repeat_until",
+   "recurrence_parent_id",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"t3\",\"user_id\":\"user_1\",\"class_id\":\"c1\",\"title\":\"Odd\",\"due\":null,\"due_time\":null,\"reminder\":true,\"done\":false,\"kind\":null,\"notes\":null,\"subtasks\":[],\"estimate_minutes\":null,\"remind_leads\":[],\"snoozed_until\":null,\"repeat_rule\":null,\"repeat_until\":null,\"recurrence_parent_id\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"deleted_at\":null}",
+  "back": {
+   "id": "t3",
+   "classId": "c1",
+   "title": "Odd",
+   "due": null,
+   "dueTime": null,
+   "reminder": true,
+   "done": false,
+   "subtasks": []
+  }
+ },
+ {
+  "kind": "task",
+  "name": "time without day",
+  "item": {
+   "id": "t4",
+   "title": "Nag",
+   "classId": "c1",
+   "due": null,
+   "dueTime": "09:00",
+   "reminder": true,
+   "done": false,
+   "kind": "reminder"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "due",
+   "due_time",
+   "reminder",
+   "done",
+   "kind",
+   "notes",
+   "subtasks",
+   "estimate_minutes",
+   "remind_leads",
+   "snoozed_until",
+   "repeat_rule",
+   "repeat_until",
+   "recurrence_parent_id",
+   "source_feed",
+   "source_uid",
+   "source_hash",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"t4\",\"user_id\":\"user_1\",\"class_id\":\"c1\",\"title\":\"Nag\",\"due\":null,\"due_time\":null,\"reminder\":true,\"done\":false,\"kind\":\"reminder\",\"notes\":null,\"subtasks\":[],\"estimate_minutes\":null,\"remind_leads\":[],\"snoozed_until\":null,\"repeat_rule\":null,\"repeat_until\":null,\"recurrence_parent_id\":null,\"source_feed\":null,\"source_uid\":null,\"source_hash\":null,\"deleted_at\":null}",
+  "back": {
+   "id": "t4",
+   "classId": "c1",
+   "title": "Nag",
+   "due": null,
+   "dueTime": null,
+   "reminder": true,
+   "done": false,
+   "kind": "reminder",
+   "subtasks": []
+  }
+ },
+ {
+  "kind": "grade",
+  "name": "plain",
+  "item": {
+   "id": "g1",
+   "classId": "c1",
+   "title": "Midterm",
+   "score": 82,
+   "max": 100,
+   "weight": 25,
+   "date": "2026-10-14",
+   "kind": "exam"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "score",
+   "max",
+   "weight",
+   "date",
+   "kind",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"g1\",\"user_id\":\"user_1\",\"class_id\":\"c1\",\"title\":\"Midterm\",\"score\":82,\"max\":100,\"weight\":25,\"date\":\"2026-10-14\",\"kind\":\"exam\",\"deleted_at\":null}"
+ },
+ {
+  "kind": "grade",
+  "name": "timestamp date, deleted",
+  "item": {
+   "id": "g2",
+   "classId": "",
+   "title": "Lab",
+   "score": 17.5,
+   "max": 20,
+   "weight": 12.5,
+   "date": "2026-10-20T09:00:00.000Z",
+   "deletedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "title",
+   "score",
+   "max",
+   "weight",
+   "date",
+   "kind",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"g2\",\"user_id\":\"user_1\",\"class_id\":null,\"title\":\"Lab\",\"score\":17.5,\"max\":20,\"weight\":12.5,\"date\":\"2026-10-20\",\"kind\":null,\"deleted_at\":\"2026-11-19T12:00:00.000Z\"}"
+ },
+ {
+  "kind": "note",
+  "name": "plain",
+  "item": {
+   "id": "n1",
+   "classId": "c1",
+   "date": "2026-11-19",
+   "title": "Lecture 4",
+   "body": "**Ionic** bonds",
+   "updatedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "date",
+   "title",
+   "body",
+   "task_id",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"n1\",\"user_id\":\"user_1\",\"class_id\":\"c1\",\"date\":\"2026-11-19\",\"title\":\"Lecture 4\",\"body\":\"**Ionic** bonds\",\"task_id\":null,\"deleted_at\":null}"
+ },
+ {
+  "kind": "note",
+  "name": "linked, deleted",
+  "item": {
+   "id": "n2",
+   "classId": "",
+   "taskId": "t1",
+   "date": "2026-11-19T08:00:00Z",
+   "title": "",
+   "body": "",
+   "updatedAt": 1,
+   "deletedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "class_id",
+   "date",
+   "title",
+   "body",
+   "task_id",
+   "deleted_at"
+  ],
+  "rowJson": "{\"id\":\"n2\",\"user_id\":\"user_1\",\"class_id\":null,\"date\":\"2026-11-19\",\"title\":\"\",\"body\":\"\",\"task_id\":\"t1\",\"deleted_at\":\"2026-11-19T12:00:00.000Z\"}"
+ },
+ {
+  "kind": "plan",
+  "name": "plain",
+  "item": {
+   "id": "p1",
+   "taskId": "t1",
+   "date": "2026-11-20",
+   "priority": 2,
+   "updatedAt": 1795089600000
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "task_id",
+   "date",
+   "priority"
+  ],
+  "rowJson": "{\"id\":\"p1\",\"user_id\":\"user_1\",\"task_id\":\"t1\",\"date\":\"2026-11-20\",\"priority\":2}"
+ },
+ {
+  "kind": "session",
+  "name": "plain",
+  "item": {
+   "id": "s1",
+   "taskId": "t1",
+   "classId": null,
+   "minutes": 25,
+   "completedAt": 1795089600000,
+   "mode": "pomodoro"
+  },
+  "keys": [
+   "id",
+   "user_id",
+   "task_id",
+   "class_id",
+   "minutes",
+   "completed_at",
+   "mode"
+  ],
+  "rowJson": "{\"id\":\"s1\",\"user_id\":\"user_1\",\"task_id\":\"t1\",\"class_id\":null,\"minutes\":25,\"completed_at\":\"2026-11-19T12:00:00.000Z\",\"mode\":\"pomodoro\"}"
+ },
+ {
+  "kind": "profile",
+  "name": "defaults",
+  "item": {
+   "username": "kelvin",
+   "theme": "light",
+   "accent": "pink"
+  },
+  "keys": [
+   "user_id",
+   "username",
+   "avatar_url",
+   "theme",
+   "accent",
+   "style",
+   "post_class_nudge",
+   "quiet_start",
+   "quiet_end",
+   "finals_date",
+   "grade_scale",
+   "term_start",
+   "term_end",
+   "term_name",
+   "term_setup_prompted",
+   "import_feeds",
+   "custom_scale",
+   "quotes",
+   "attention_days",
+   "pings_read_at"
+  ],
+  "rowJson": "{\"user_id\":\"user_1\",\"username\":\"kelvin\",\"avatar_url\":null,\"theme\":\"light\",\"accent\":\"babypink\",\"style\":\"soft\",\"post_class_nudge\":true,\"quiet_start\":null,\"quiet_end\":null,\"finals_date\":null,\"grade_scale\":null,\"term_start\":null,\"term_end\":null,\"term_name\":null,\"term_setup_prompted\":false,\"import_feeds\":[],\"custom_scale\":[],\"quotes\":[],\"attention_days\":3,\"pings_read_at\":null}"
+ },
+ {
+  "kind": "profile",
+  "name": "everything",
+  "item": {
+   "username": "k",
+   "avatarUrl": "https://x.y/a.png",
+   "theme": "dark",
+   "accent": "ocean",
+   "postClassNudge": false,
+   "quietHours": {
+    "start": 1320,
+    "end": 420
+   },
+   "finalsDate": "2026-12-16",
+   "gradeScale": "custom",
+   "termStart": "2026-09-01",
+   "termEnd": "2026-12-20T00:00:00Z",
+   "termName": "Fall",
+   "termSetupPrompted": true,
+   "feeds": [
+    {
+     "id": "f1",
+     "url": "https://www.school.edu/cal.ics",
+     "label": "  "
+    },
+    {
+     "id": "f1",
+     "url": "https://dup.edu"
+    },
+    {
+     "id": "f2",
+     "url": "ftp://no"
+    },
+    {
+     "id": "f3",
+     "url": "http://ok.edu/x",
+     "label": " Mine ",
+     "lastSyncedAt": 5
+    }
+   ],
+   "customScale": [
+    {
+     "letter": "A",
+     "min": 90,
+     "points": 4
+    },
+    {
+     "letter": "a",
+     "min": 80,
+     "points": 3
+    },
+    {
+     "letter": "B ",
+     "min": 80.04,
+     "points": 3.333
+    }
+   ],
+   "quotes": [
+    "  Keep going  ",
+    "",
+    7,
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "attentionDays": 4,
+   "pingsReadAt": 1795089600000.7
+  },
+  "keys": [
+   "user_id",
+   "username",
+   "avatar_url",
+   "theme",
+   "accent",
+   "style",
+   "post_class_nudge",
+   "quiet_start",
+   "quiet_end",
+   "finals_date",
+   "grade_scale",
+   "term_start",
+   "term_end",
+   "term_name",
+   "term_setup_prompted",
+   "import_feeds",
+   "custom_scale",
+   "quotes",
+   "attention_days",
+   "pings_read_at"
+  ],
+  "rowJson": "{\"user_id\":\"user_1\",\"username\":\"k\",\"avatar_url\":\"https://x.y/a.png\",\"theme\":\"dark\",\"accent\":\"ocean\",\"style\":\"soft\",\"post_class_nudge\":false,\"quiet_start\":1320,\"quiet_end\":420,\"finals_date\":\"2026-12-16\",\"grade_scale\":\"custom\",\"term_start\":\"2026-09-01\",\"term_end\":\"2026-12-20\",\"term_name\":\"Fall\",\"term_setup_prompted\":true,\"import_feeds\":[{\"id\":\"f1\",\"url\":\"https://www.school.edu/cal.ics\",\"label\":\"school.edu\",\"lastSyncedAt\":0},{\"id\":\"f3\",\"url\":\"http://ok.edu/x\",\"label\":\"Mine\",\"lastSyncedAt\":5}],\"custom_scale\":[{\"letter\":\"A\",\"min\":90,\"points\":4},{\"letter\":\"B\",\"min\":80,\"points\":3.33}],\"quotes\":[\"Keep going\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"],\"attention_days\":4,\"pings_read_at\":\"2026-11-19T12:00:00.000Z\"}"
+ },
+ {
+  "kind": "profile",
+  "name": "bad quiet hours",
+  "item": {
+   "username": "k",
+   "theme": "light",
+   "accent": "babypink",
+   "quietHours": {
+    "start": 600,
+    "end": 600
+   },
+   "attentionDays": 5,
+   "pingsReadAt": -1
+  },
+  "keys": [
+   "user_id",
+   "username",
+   "avatar_url",
+   "theme",
+   "accent",
+   "style",
+   "post_class_nudge",
+   "quiet_start",
+   "quiet_end",
+   "finals_date",
+   "grade_scale",
+   "term_start",
+   "term_end",
+   "term_name",
+   "term_setup_prompted",
+   "import_feeds",
+   "custom_scale",
+   "quotes",
+   "attention_days",
+   "pings_read_at"
+  ],
+  "rowJson": "{\"user_id\":\"user_1\",\"username\":\"k\",\"avatar_url\":null,\"theme\":\"light\",\"accent\":\"babypink\",\"style\":\"soft\",\"post_class_nudge\":true,\"quiet_start\":null,\"quiet_end\":null,\"finals_date\":null,\"grade_scale\":null,\"term_start\":null,\"term_end\":null,\"term_name\":null,\"term_setup_prompted\":false,\"import_feeds\":[],\"custom_scale\":[],\"quotes\":[],\"attention_days\":3,\"pings_read_at\":null}"
+ }
+]
