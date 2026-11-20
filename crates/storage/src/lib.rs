@@ -47,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_grades.sql"),
     include_str!("../migrations/0005_study_sessions.sql"),
     include_str!("../migrations/0006_sync_snapshot.sql"),
+    include_str!("../migrations/0007_device_settings.sql"),
 ];
 
 /// The Supabase tables the sync snapshot covers, in push order after the
@@ -661,6 +662,25 @@ impl Database {
         write_profile(&self.conn, p, now_ms)
     }
 
+    /// A setting that belongs to this installation, not the synced profile.
+    pub fn device_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM device_settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn save_device_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO device_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     /// Write many rows as one transaction: all of them land, or none do.
     pub fn import(&mut self, classes: &[ClassItem], tasks: &[TaskItem], now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -931,6 +951,26 @@ mod tests {
         assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as i64);
         assert!(db.classes().unwrap().is_empty());
         assert_eq!(db.profile().unwrap(), Profile::default());
+    }
+
+    #[test]
+    fn v6_database_adds_device_settings_without_touching_the_planner() {
+        let conn = Connection::open_in_memory().unwrap();
+        for (index, sql) in MIGRATIONS.iter().take(6).enumerate() {
+            conn.execute_batch(sql).unwrap();
+            conn.pragma_update(None, "user_version", index as i64 + 1)
+                .unwrap();
+        }
+        let mut db = Database { conn };
+        db.upsert_class(&class("bio"), 1).unwrap();
+        db.migrate().unwrap();
+        assert_eq!(db.schema_version().unwrap(), 7);
+        db.save_device_setting("sync.plannerOnDevice", "true").unwrap();
+        assert_eq!(
+            db.device_setting("sync.plannerOnDevice").unwrap().as_deref(),
+            Some("true")
+        );
+        assert_eq!(db.classes().unwrap(), vec![class("bio")]);
     }
 
     #[test]

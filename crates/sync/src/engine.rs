@@ -161,85 +161,105 @@ pub fn pull(
     user: &str,
     local: &Planner,
     snap: &Snapshot,
+    new_id: impl FnMut() -> String,
+    now_ms: i64,
+) -> Result<Pulled, SyncError> {
+    pull_scoped(remote, user, local, snap, true, new_id, now_ms)
+}
+
+/// Pull with C-8's per-device planner switch. Profile and progress always
+/// travel; while planner sync is paused, list rows and their snapshot are
+/// carried over untouched so resuming is an ordinary three-way merge.
+pub fn pull_scoped(
+    remote: &dyn Remote,
+    user: &str,
+    local: &Planner,
+    snap: &Snapshot,
+    include_lists: bool,
     mut new_id: impl FnMut() -> String,
     now_ms: i64,
 ) -> Result<Pulled, SyncError> {
     let mut bad = 0;
-    let classes = read(remote, "classes", |r| planner::class_from_row(r).ok(), &mut bad)?;
-    let tasks = read(remote, "tasks", |r| Some(planner::task_from_row(r)), &mut bad)?;
-    let grades = read(remote, "grades", planner::grade_from_row, &mut bad)?;
-    let notes = read(remote, "notes", planner::note_from_row, &mut bad)?;
-    let plans = read(remote, "task_plans", planner::task_plan_from_row, &mut bad)?;
-    let sessions = read(
-        remote,
-        "study_sessions",
-        planner::study_session_from_row,
-        &mut bad,
-    )?;
     let profile_rows = remote.select_all("profiles")?;
     let game_rows = remote.select_all("game_state")?;
 
-    let mut next = Snapshot::default();
+    let mut next = if include_lists {
+        Snapshot::default()
+    } else {
+        snap.clone()
+    };
     let mut conflicts = 0;
     let mut out = local.clone();
-    (out.classes, _) = merge_table(
-        "classes",
-        &local.classes,
-        classes,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
-    (out.tasks, _) = merge_table(
-        "tasks",
-        &local.tasks,
-        tasks,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
-    (out.grades, _) = merge_table(
-        "grades",
-        &local.grades,
-        grades,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
-    let (merged_notes, note_conflicts) = merge_table(
-        "notes",
-        &local.notes,
-        notes,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
-    // A note edited on two devices keeps both bodies.
-    out.notes = merged_notes;
-    out.notes
-        .extend(conflict_copies(&note_conflicts, &mut new_id, now_ms));
-    (out.plans, _) = merge_table(
-        "task_plans",
-        &local.plans,
-        plans,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
-    (out.sessions, _) = merge_table(
-        "study_sessions",
-        &local.sessions,
-        sessions,
-        snap,
-        user,
-        &mut next,
-        &mut conflicts,
-    );
+    if include_lists {
+        let classes = read(remote, "classes", |r| planner::class_from_row(r).ok(), &mut bad)?;
+        let tasks = read(remote, "tasks", |r| Some(planner::task_from_row(r)), &mut bad)?;
+        let grades = read(remote, "grades", planner::grade_from_row, &mut bad)?;
+        let notes = read(remote, "notes", planner::note_from_row, &mut bad)?;
+        let plans = read(remote, "task_plans", planner::task_plan_from_row, &mut bad)?;
+        let sessions = read(
+            remote,
+            "study_sessions",
+            planner::study_session_from_row,
+            &mut bad,
+        )?;
+        (out.classes, _) = merge_table(
+            "classes",
+            &local.classes,
+            classes,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+        (out.tasks, _) = merge_table(
+            "tasks",
+            &local.tasks,
+            tasks,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+        (out.grades, _) = merge_table(
+            "grades",
+            &local.grades,
+            grades,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+        let (merged_notes, note_conflicts) = merge_table(
+            "notes",
+            &local.notes,
+            notes,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+        out.notes = merged_notes;
+        out.notes
+            .extend(conflict_copies(&note_conflicts, &mut new_id, now_ms));
+        (out.plans, _) = merge_table(
+            "task_plans",
+            &local.plans,
+            plans,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+        (out.sessions, _) = merge_table(
+            "study_sessions",
+            &local.sessions,
+            sessions,
+            snap,
+            user,
+            &mut next,
+            &mut conflicts,
+        );
+    }
 
     // The profile: a preference changed here since the last agreement
     // outranks the server's copy; otherwise the server's is taken. The
@@ -291,8 +311,18 @@ pub fn pull(
 /// Changes waiting for the server, counted against the snapshot (the
 /// status chip's number). Derived, never a running total, so it can't drift.
 pub fn pending_count(planner: &Planner, snap: &Snapshot, user: &str) -> usize {
-    let plans = push_plans(planner, snap, user);
-    let tables: usize = plans.iter().map(|(_, p, _)| p.len()).sum();
+    pending_count_scoped(planner, snap, user, true)
+}
+
+pub fn pending_count_scoped(planner: &Planner, snap: &Snapshot, user: &str, include_lists: bool) -> usize {
+    let tables = if include_lists {
+        push_plans(planner, snap, user)
+            .iter()
+            .map(|(_, p, _)| p.len())
+            .sum()
+    } else {
+        0
+    };
     let profile = usize::from(
         snap.profile.as_deref() != Some(&hash_row(&planner::profile_row(&planner.profile, user).to_json())),
     );
@@ -343,7 +373,18 @@ pub fn push(
     user: &str,
     planner: &Planner,
     snap: &mut Snapshot,
-    mut on_ack: impl FnMut(&Ack),
+    on_ack: impl FnMut(&Ack, &Snapshot) -> Result<(), SyncError>,
+) -> Result<usize, SyncError> {
+    push_scoped(remote, user, planner, snap, true, on_ack)
+}
+
+pub fn push_scoped(
+    remote: &dyn Remote,
+    user: &str,
+    planner: &Planner,
+    snap: &mut Snapshot,
+    include_lists: bool,
+    mut on_ack: impl FnMut(&Ack, &Snapshot) -> Result<(), SyncError>,
 ) -> Result<usize, SyncError> {
     let mut sent = 0;
     let profile_row = planner::profile_row(&planner.profile, user);
@@ -351,10 +392,13 @@ pub fn push(
     if snap.profile.as_deref() != Some(&profile_hash) {
         remote.upsert("profiles", std::slice::from_ref(&profile_row))?;
         snap.profile = Some(profile_hash.clone());
-        on_ack(&Ack::Profile(profile_hash));
+        on_ack(&Ack::Profile(profile_hash), snap)?;
         sent += 1;
     }
-    for (table, plan, rows) in push_plans(planner, snap, user) {
+    for (table, plan, rows) in push_plans(planner, snap, user)
+        .into_iter()
+        .filter(|_| include_lists)
+    {
         if plan.is_empty() {
             continue;
         }
@@ -371,14 +415,14 @@ pub fn push(
         let entry = snap.tables.entry(table.into()).or_default();
         crate::merge::acknowledge(entry, &plan);
         sent += plan.len();
-        on_ack(&Ack::Table { table, plan });
+        on_ack(&Ack::Table { table, plan }, snap)?;
     }
     let game_row = planner::game_state_row(&planner.progress, user);
     let game_hash = hash_row(&game_row.to_json());
     if snap.game.as_deref() != Some(&game_hash) {
         remote.upsert("game_state", std::slice::from_ref(&game_row))?;
         snap.game = Some(game_hash.clone());
-        on_ack(&Ack::Game(game_hash));
+        on_ack(&Ack::Game(game_hash), snap)?;
         sent += 1;
     }
     Ok(sent)
@@ -397,10 +441,12 @@ mod tests {
         tables: RefCell<BTreeMap<String, BTreeMap<String, Obj>>>,
         fail: RefCell<Option<String>>,
         writes: RefCell<usize>,
+        reads: RefCell<Vec<String>>,
     }
 
     impl Remote for Fake {
         fn select_all(&self, table: &str) -> Result<Vec<Obj>, SyncError> {
+            self.reads.borrow_mut().push(table.into());
             if let Some(t) = self.fail.borrow().as_deref().filter(|t| *t == table) {
                 return Err(SyncError::Network(format!("{t} unreachable")));
             }
@@ -456,7 +502,7 @@ mod tests {
         }
         /// After a local change: send it (the web's debounced flush).
         fn push(&mut self, server: &Fake) {
-            push(server, "u", &self.planner, &mut self.snap, |_| {}).unwrap();
+            push(server, "u", &self.planner, &mut self.snap, |_, _| Ok(())).unwrap();
         }
 
         /// On start or reconnect: pull, merge, then send what's left.
@@ -476,7 +522,7 @@ mod tests {
             .unwrap();
             self.planner = pulled.planner;
             self.snap = pulled.snapshot;
-            push(server, "u", &self.planner, &mut self.snap, |_| {}).unwrap();
+            push(server, "u", &self.planner, &mut self.snap, |_, _| Ok(())).unwrap();
             assert_eq!(
                 pending_count(&self.planner, &self.snap, "u"),
                 0,
@@ -534,6 +580,25 @@ mod tests {
         };
         assert_eq!(titles(&laptop), ["Essay, final", "Lab prep", "Reading"]);
         assert_eq!(titles(&desktop), titles(&laptop));
+    }
+
+    #[test]
+    fn device_only_carries_list_rows_and_snapshot_while_profile_still_syncs() {
+        let server = Fake::default();
+        let mut local = Planner::default();
+        local.tasks.push(task("local", "Private draft"));
+        let mut snap = Snapshot::default();
+        snap.tables
+            .insert("tasks".into(), BTreeMap::from([("old".into(), "hash".into())]));
+        let pulled = pull_scoped(&server, "u", &local, &snap, false, || "copy".into(), 5).unwrap();
+        assert_eq!(pulled.planner.tasks, local.tasks);
+        assert_eq!(pulled.snapshot.tables, snap.tables);
+        assert_eq!(&*server.reads.borrow(), &["profiles", "game_state"]);
+
+        let mut pushed = pulled.snapshot;
+        push_scoped(&server, "u", &pulled.planner, &mut pushed, false, |_, _| Ok(())).unwrap();
+        assert_eq!(pending_count_scoped(&pulled.planner, &pushed, "u", false), 0);
+        assert!(server.tables.borrow().get("tasks").is_none());
     }
 
     #[test]
@@ -647,8 +712,9 @@ mod tests {
         a.planner.notes.push(note("n1", "x"));
         assert_eq!(pending_count(&a.planner, &a.snap, "u"), 2);
         let mut acks = Vec::new();
-        let sent = push(&server, "u", &a.planner, &mut a.snap, |ack| {
-            acks.push(ack.clone())
+        let sent = push(&server, "u", &a.planner, &mut a.snap, |ack, _| {
+            acks.push(ack.clone());
+            Ok(())
         })
         .unwrap();
         assert_eq!(sent, 2);
