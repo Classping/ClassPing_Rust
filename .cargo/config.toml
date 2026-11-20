@@ -1,0 +1,8 @@
+# Link the C runtime into ClassPing.exe. Without it the app needs
+# VCRUNTIME140.dll (the Visual C++ Redistributable), which a fresh Windows PC
+# may not have, and it would fail to start with a "DLL not found" box.
+# Applies to the CI build and to the Mac cross-build (scripts/release-local.sh).
+[target.x86_64-pc-windows-msvc]
+# /IGNORE:4099: the static runtime ships without its debug symbols (.pdb),
+# and the linker warns once per object file about it. Harmless.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/IGNORE:4099"]
