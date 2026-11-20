@@ -492,7 +492,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Later launches (and, from 4c, deep links) arrive here off the UI thread.
+    // macOS delivers links as Apple Events; register before the loop starts
+    // so the link that launched the app isn't missed.
+    {
+        let weak = window.as_weak();
+        classping_integrations::deep_link::listen(move |link| {
+            let text = Message::Open(link).encode();
+            let _ = weak.upgrade_in_event_loop(move |w| w.invoke_external(text.into()));
+        });
+    }
+    // Windows started this copy with a link and nothing else was running:
+    // handle it once the loop is up.
+    if let Message::Open(link) = launch_message() {
+        let weak = window.as_weak();
+        let text = Message::Open(link).encode();
+        Timer::single_shot(Duration::ZERO, move || {
+            if let Some(w) = weak.upgrade() {
+                w.invoke_external(text.into());
+            }
+        });
+    }
+    // Later launches, with or without a link, arrive here off the UI thread.
     if let Some(primary) = primary {
         let weak = window.as_weak();
         primary.serve(move |message| {
@@ -543,9 +563,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// What this launch asks of an already running copy.
+/// What this launch asks of an already running copy: a link Windows passed
+/// on the command line, or just "come forward".
 fn launch_message() -> Message {
-    Message::Show
+    classping_integrations::deep_link::link_from_args(std::env::args()).map_or(Message::Show, Message::Open)
+}
+
+/// Act on a `classping-native://` link. Only sign-in returns exist today:
+/// the link goes through the same strict state check as a pasted one.
+///
+/// Takes only the auth handle: the callbacks it invokes borrow `State`
+/// themselves, so the caller must not be holding it.
+fn open_link(w: &AppWindow, auth: &Arc<Mutex<auth::State>>, link: &str) {
+    let is_auth = link
+        .strip_prefix("classping-native://auth")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '/']));
+    if !is_auth {
+        eprintln!("ignoring a link ClassPing doesn't know");
+        return;
+    }
+    {
+        let mut auth = auth.lock().unwrap_or_else(|error| error.into_inner());
+        auth.return_url = link.to_owned();
+        auth.error.clear();
+    }
+    w.invoke_go(Screen::Settings);
+    w.invoke_account_finish_sign_in();
 }
 
 fn show_window(w: &AppWindow) {
@@ -576,11 +619,15 @@ fn wire_external(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 show_settings(&w, &s);
             }
             other => {
-                if let Some(Message::Open(url)) = Message::decode(other) {
-                    // Deep links are routed in phase 4c.
-                    eprintln!("ignoring a link this build can't open yet: {url}");
-                }
                 show_window(&w);
+                if let Some(Message::Open(link)) = Message::decode(other)
+                    && let Some(link) = classping_integrations::deep_link::accept_link(&link)
+                {
+                    // Cloned out so no borrow of State is held while the
+                    // navigation and sign-in callbacks take their own.
+                    let auth = Arc::clone(&st.borrow().auth);
+                    open_link(&w, &auth, &link);
+                }
             }
         }
     });

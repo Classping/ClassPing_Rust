@@ -40,5 +40,16 @@ Source: "..\..\target\release\classping.exe"; DestDir: "{app}"; DestName: "Class
 Name: "{group}\ClassPing"; Filename: "{app}\ClassPing.exe"; AppUserModelID: "space.classping.native"
 Name: "{autodesktop}\ClassPing"; Filename: "{app}\ClassPing.exe"; Tasks: desktopicon; AppUserModelID: "space.classping.native"
 
+[Registry]
+; Phase 4c: classping-native:// opens ClassPing with the link as its argument
+; (the running copy receives it through the single-instance channel). Per
+; user, so no admin prompt, and removed on uninstall.
+Root: HKCU; Subkey: "Software\Classes\classping-native"; ValueType: string; ValueName: ""; ValueData: "URL:ClassPing"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\classping-native"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\classping-native\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\ClassPing.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\classping-native\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ClassPing.exe"" ""%1"""
+; "Open at login" writes HKCU\...\Run\ClassPing; remove it on uninstall.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "ClassPing"; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 Filename: "{app}\ClassPing.exe"; Description: "Open ClassPing"; Flags: nowait postinstall skipifsilent
