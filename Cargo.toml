@@ -52,6 +52,17 @@ keyring = "4.2"
 # OS notifications for reminders: Notification Center on macOS, toasts on
 # Windows. Default features only add Linux D-Bus, which we don't ship.
 notify-rust = { version = "4.18", default-features = false }
+# The menu-bar / tray icon and its menu. Default features only add Linux's
+# libxdo and GTK pieces.
+tray-icon = { version = "0.24", default-features = false }
+# Opt-in "Open at login": a LaunchAgent on macOS, the Run key on Windows.
+auto-launch = "0.5"
+# Decodes the tray icon; already in the tree through Slint.
+png = "0.18"
+# macOS only: hide the Dock icon while ClassPing lives in the menu bar.
+# These AppKit calls are safe Rust in objc2 0.6; no `unsafe` in our code.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: Slint's generated UI code allows unsafe internally,

@@ -8,6 +8,36 @@
 
 use std::sync::Mutex;
 
+pub mod instance;
+pub mod login;
+
+/// Show or hide ClassPing in the macOS Dock and app switcher. Hidden while
+/// it lives only in the menu bar, so a closed window doesn't leave a Dock
+/// icon that seems to do nothing. A no-op elsewhere (Windows has the tray).
+pub fn set_dock_visible(visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        // AppKit may only be touched from the main thread; elsewhere, skip.
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        let policy = if visible {
+            NSApplicationActivationPolicy::Regular
+        } else {
+            NSApplicationActivationPolicy::Accessory
+        };
+        app.setActivationPolicy(policy);
+        if visible {
+            #[allow(deprecated)] // `activate` needs macOS 14; we support 11.
+            app.activateIgnoringOtherApps(true);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = visible;
+}
+
 /// A notification the OS shows, such as "Biology starts in 10 minutes".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {

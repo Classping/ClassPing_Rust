@@ -10,6 +10,12 @@ publish.workspace = true
 [dependencies]
 keyring.workspace = true
 notify-rust.workspace = true
+auto-launch.workspace = true
+getrandom.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
 
 [lints]
 workspace = true
