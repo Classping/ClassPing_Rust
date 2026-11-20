@@ -6,8 +6,10 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("../../ui/app.slint", config).expect("the Slint UI should compile");
 
-    #[cfg(windows)]
-    {
+    // The *target* OS, read at run time: `#[cfg(windows)]` in a build script
+    // means the machine running the build, which is a Mac when the Windows
+    // app is cross-compiled (scripts/release-local.sh).
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../../packaging/windows/ClassPing.ico")
             .set("ProductName", "ClassPing")
