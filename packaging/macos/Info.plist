@@ -5,7 +5,7 @@
     <key>CFBundleName</key><string>ClassPing</string>
     <key>CFBundleDisplayName</key><string>ClassPing</string>
     <!-- Not space.classping.desktop: that's the Tauri app, and sharing its
-         identity needs an upgrade experiment first (RustPrep). -->
+         identity needs an upgrade experiment first (PHASES.md). -->
     <key>CFBundleIdentifier</key><string>space.classping.native</string>
     <key>CFBundleExecutable</key><string>classping</string>
     <key>CFBundleIconFile</key><string>ClassPing</string>

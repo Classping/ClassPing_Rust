@@ -1,7 +1,7 @@
 //! ClassPing for macOS and Windows.
 //!
 //! Startup is local only: open the SQLite file in the OS's app-data folder,
-//! read the planner, draw Today. No network, no web view (RustPrep, Goal).
+//! read the planner, draw Today. No network, no web view (PHASES.md, Goal).
 //! The window is Slint, compiled from `ui/` into this binary by `build.rs`.
 
 // Release builds on Windows shouldn't open a console window next to the app.
@@ -173,6 +173,8 @@ const PLANNER_ON_DEVICE: &str = "sync.plannerOnDevice";
 const FIRED_REMINDERS: &str = "reminders.fired";
 /// The macOS bundle id and the Windows AppUserModelID set by the installer.
 const NOTICE_APP_ID: &str = "space.classping.native";
+/// How often a running ClassPing looks for a new release.
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// The newest version a "new update" notification was shown for.
 const UPDATE_NOTIFIED: &str = "update.notified";
 /// The login entry's name: the LaunchAgent label on macOS, the `Run` value
@@ -562,10 +564,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // The quiet launch check, once things have settled.
+    // The quiet launch check, once things have settled, then every few hours:
+    // ClassPing lives in the tray, so it can run for days without relaunching.
+    // A found update notifies once per version, so repeats never nag.
+    let update_clock = Timer::default();
     if !scripted {
         let (weak, st) = (window.as_weak(), Rc::clone(&state));
         Timer::single_shot(Duration::from_secs(5), move || {
+            if let Some(w) = weak.upgrade() {
+                start_update_check(&w, &mut st.borrow_mut(), false);
+            }
+        });
+        let (weak, st) = (window.as_weak(), Rc::clone(&state));
+        update_clock.start(TimerMode::Repeated, UPDATE_EVERY, move || {
             if let Some(w) = weak.upgrade() {
                 start_update_check(&w, &mut st.borrow_mut(), false);
             }

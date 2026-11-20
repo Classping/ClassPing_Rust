@@ -17,7 +17,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 /// Where the signed manifest lives; `<this>.minisig` is its signature.
-pub const MANIFEST_URL: &str = "https://classping.space/desktop/native/latest.json";
+pub const MANIFEST_URL: &str = "https://classping.space/desktop/native-latest.json";
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
 /// Generous for a DMG or installer; anything bigger isn't ours.

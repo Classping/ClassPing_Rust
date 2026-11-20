@@ -49,7 +49,7 @@ Web repo branch `feat/desktop-native-callback`, commit `c90c020`:
 
 ## Live blockers and checks
 
-- Dashboard.md §5: done by Kelvin (2026-11-19). The web change above must
+- Dashboard §5: done by Kelvin (2026-11-19). The web change above must
   be deployed before a real-account test can pass.
 - Phase 4c registers the scheme (done locally). Automatic return with a real
   ticket still needs the deployed web change and an installed build.

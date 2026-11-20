@@ -6,9 +6,11 @@ generated_by: skills-for-architects
 
 # Phases: the work plan
 
-The detailed, step-by-step plan for RustPrep's phases 1–5
-([RustPrep.md](RustPrep.md)). Each step is one branch → one PR → CI green →
-merged into `main`. Tick steps here as they land, with the PR number.
+The step-by-step plan for the native app's phases 1–5. The goal, each
+phase's exit gate and the Tauri cleanup plan (from the original plan,
+RustPrep) are under [Background](#background) at the end. Each step is one
+branch → one PR → CI green → merged into `main`. Tick steps here as they
+land, with the PR number.
 
 **The contract** (decision C-1): the ClassPing web app
 (`github.com/perzival-22/ClassPing`, private) defines behaviour. Port rules
@@ -22,7 +24,7 @@ warnings`, `cargo test --workspace` and a release build, and leave the app
 launching (`CLASSPING_SNAPSHOT` render check). Never touch the user's real
 database; use `CLASSPING_DB`.
 
-Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard.md
+Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard
 
 ## Pick up here
 
@@ -36,7 +38,7 @@ Updated 2026-11-19. Where the next session starts:
 2. Still open from phase 2, both hands-on: the Windows check and a
    VoiceOver / Narrator plus keyboard-only pass.
 3. Next: **3e Imports**. The 3c live sign-in check and real-account sync check
-   remain blocked on Dashboard.md §5 and the web PR described in
+   remain blocked on Dashboard §5 and the web PR described in
    `docs/DESKTOP_AUTH.md`.
 
 ---
@@ -224,7 +226,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 - ⛔ **3c. Sign-in.** System browser → `classping.space/desktop-auth` →
   `classping-native://auth?ticket=…&state=…` (W-2 design: 256-bit state,
   10-minute TTL, single use, constant-time compare). Tokens in the OS keychain
-  (`keyring` crate). Blocked on Dashboard.md §5 for the live test; build and
+  (`keyring` crate). Blocked on Dashboard §5 for the live test; build and
   unit-test the flow first. **The web's `/desktop-auth` must accept the
   `classping-native` scheme**: open a PR on the web repo for that.
   - ☑ `sync::auth` ports the web state/ticket shapes and the old shell's state
@@ -243,7 +245,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     field accepts the return URL. Ticket exchange runs off the UI thread.
   - ☑ Exact web PR and compatibility work recorded in
     `docs/DESKTOP_AUTH.md`; the web repo was not modified.
-  - ⛔ Not verified live: Dashboard.md §5, the web scheme PR, a real Clerk
+  - ⛔ Not verified live: Dashboard §5, the web scheme PR, a real Clerk
     account and automatic deep-link return. Windows Credential Manager is
     compile-only until a Windows run.
 - ☑ **3d. Planner storage switch (C-8)** and account scoping (sign-out stops
@@ -346,11 +348,35 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     and was refused as stale (no sign-in pending), as it should be. macOS
     won't bind a scheme to an app in a temp folder, so the `open <link>`
     route needs the app in /Applications. Windows is unverified.
-- ☐ **4d. Self-update.** Signed manifest (minisign/ed25519) on
+- ☑ **4d. Self-update.** Signed manifest (minisign/ed25519) on
   classping.space, check on launch, never auto-install without consent, fail
   safe offline.
-- ⛔ **4e. Signing and notarisation** in `release.yml`, used only when the
-  Dashboard.md §3/§4 secrets exist (skip cleanly otherwise).
+  - ☑ `sync::update`: fetch `classping.space/desktop/native-latest.json` and
+    its `.minisig`, verify against the public key built in by CI
+    (`CLASSPING_UPDATE_PUBLIC_KEY`), parse only verified bytes, offer only a
+    newer semver with this platform's installer from github.com or
+    classping.space. Downloads are size-capped, SHA-256 checked against the
+    signed manifest, and deleted on mismatch.
+  - ☑ About: quiet check 5 s after launch and every 6 h while running
+    (offline says nothing), "Check for
+    updates", and "Download and open" which saves to Downloads, verifies, and
+    opens the DMG / installer for the student. One OS notification per new
+    version. A build without the key says updates aren't set up.
+  - ☑ `update-sign` tool (not shipped): `keygen` (encrypted key, refuses to
+    overwrite), `manifest`, `sign`. Its test signs a manifest the app accepts.
+  - Checked: a debug build against a locally served manifest signed with a
+    throwaway key offered 9.9.9; a one-byte edit was refused. Not checked: a
+    real download, a real release, Windows.
+  - Needs Dashboard §7 (the key) and §2 (the Blob store + rewrite).
+- ◐ **4e. Signing and notarisation** in `release.yml`, used only when the
+  Dashboard §3/§4 secrets exist (skip cleanly otherwise).
+  - ☑ Mac: imports the Developer ID into a job-only keychain, `package.sh`
+    signs app and DMG with the hardened runtime, `notarytool` + `stapler`.
+  - ☑ Windows: Azure Trusted Signing signs `ClassPing.exe` and the installer.
+  - ☑ Release: with the update key, writes and signs `native-latest.json`,
+    attaches it to the release and publishes it to the Blob store last.
+  - ⛔ Runs only once the Dashboard §3/§4/§7 secrets exist; never run yet.
+    Without them every step is skipped and releases build as before.
 
 ## Phase 5: migration release
 
@@ -359,18 +385,23 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 - ☐ **5b.** Release notes, README, docs; tag the next `v*`; update the web
   repo's `public/downloads` files and `lib/desktop-downloads.ts`
   `DESKTOP_VERSION` via a web PR.
-- ⛔ **5c.** Tauri retirement steps from RustPrep ("Tauri wrap cleanup plan"):
-  only after Dashboard.md §2 works, so old installs can be told to move.
+- ⛔ **5c.** Tauri retirement steps ([Tauri wrap cleanup plan](#tauri-wrap-cleanup-plan)):
+  only after Dashboard §2 works, so old installs can be told to move.
 
 ---
 
 ## Blocked on Dashboard
 
+"Dashboard §N" is a step only Kelvin can do, kept in the wiki note
+`Projects/ClassPing/ClassPing Desktop Dashboard.md` (moved out of this repo
+on 2026-11-19, numbers unchanged).
+
 | Step | Needs |
 |---|---|
-| 3c live sign-in test | Dashboard.md §5 (Clerk redirect) |
-| 4e signing | Dashboard.md §3 (Apple) and §4 (Windows) |
-| 5c Tauri retirement | Dashboard.md §2 (update channel) |
+| 3c live sign-in test | Dashboard §5 (Clerk redirect) |
+| 4e signing | Dashboard §3 (Apple) and §4 (Windows) |
+| 4d live updates | Dashboard §7 (update key) and §2 (Blob store) |
+| 5c Tauri retirement | Dashboard §2 (update channel) |
 
 ## Log
 
@@ -394,3 +425,49 @@ Newest first. One line per merged PR: date, step, PR, what was checked.
 - 2026-11-19: 2a Notes PR opened (not merged): notes port, reader, editor;
   216 tests; macOS click-through passed, Windows not yet checked.
 - 2026-11-19: Phase 1 start, Today screen, packaging, v0.1.0 released.
+
+---
+
+## Background
+
+Kept from the original plan (`docs/RustPrep.md`, 2026-11-18), which this file
+replaced on 2026-11-19.
+
+### Goal
+
+Build a real macOS and Windows ClassPing client whose screens, planner logic, storage, reminders, and desktop integration run locally. Launching, viewing, and editing a planner must work without `classping.space`, a local Next.js server, a WebView, JavaScript, or Tauri. Network access remains optional for sign-in, cross-device sync, imports, and account services. Keep the existing web, iOS, and Android apps and their shared server contract operational during the migration.
+
+### Phase exit gates
+
+| Phase | Deliverable | Gate before the next phase |
+| --- | --- | --- |
+| 0. Baseline | Feature and server-contract inventory, golden fixtures, backup samples, current installer behavior, and a decision on Slint licensing/accessibility. | A signed-off parity list and a native UI prototype on both OSes. |
+| 1. Local core | Domain crate, SQLite schema/migrations, backup import/export, Today/Week, class/task editors, and local-only startup. | Offline create/edit/relaunch and backup round trip pass on macOS and Windows. |
+| 2. Planner parity | Grades, notes, plans, study timer, recurrence, recovery, progress, theming, keyboard and accessibility behavior. | Golden behavioral cases match the web contract; each shipped desktop journey is accounted for. |
+| 3. Sync and integrations | Browser sign-in, account scoping, Supabase pull/merge/push, storage switch, import adapters, profile/progress, and honest status UI. | Real-account sync, two-device conflict, long-offline, logout, and RLS tests pass; no server secrets ship in binaries. |
+| 4. Desktop services | Native reminders, tray/startup policy, links, secure storage, signed updates, installer packaging. | Reminders work with the window closed; update/rollback and clean install pass on both OSes. |
+| 5. Migration release | Old-to-new backup or acknowledged-sync transfer, documentation, staged distribution, support window. | A representative existing Windows user can move without data loss; macOS first-install flow is checked. |
+
+Build on actual macOS and Windows runners. Test at least macOS Apple Silicon and Intel where supported, and Windows x64; choose Windows ARM support explicitly after a compatibility check. Include code signing and notarization for macOS, Windows signing/reputation strategy, accessibility checks, and installer upgrade/uninstall behavior. A release must test an offline first launch, timezone/DST boundaries, duplicate reminder prevention, sleep/wake, and denied notification permission. Keep updates signed and fail safely when an update check is offline.
+
+### Identity and data migration
+
+- Local-only use must be available without sign-in. For cloud sync, use the system browser and a short-lived, state-checked return link; investigate a native Clerk-supported token exchange that yields the JWT expected by Supabase RLS. Keep tokens in Keychain on macOS and Windows Credential Manager, never in SQLite, logs, or the repository. Do not embed a service-role key or Neon credentials. Validate this flow with a real account before committing to the auth architecture.
+- Account-scoped SQLite data, snapshots, and pending operations must be isolated. Opening another account must stop old network work before loading its rows. Explicitly handle anonymous-to-account adoption and sign-out, with a user-visible choice to avoid unintended cross-account uploads.
+- The web backup format is at version 4 (`lib/backup.ts`) and covers classes, tasks, grades, notes, plans, study sessions, profile, and progress. Make Rust import/export read this format, preview additions/collisions, preserve IDs and timestamps, refuse unsupported future versions, and avoid awarding XP again on restore. Existing backups omit sync snapshots and device subscriptions, so a restore needs a conservative first pull before any push.
+- Installed Tauri users may have unsynced data in the remote site's WebView storage. Offer two migration paths: sign in and confirm the server has acknowledged all changes, or export a backup from the old app and import it into the native app. For a one-click transfer, add a narrowly scoped export flow to the *old* shell/web app first, with a preview and explicit user action. Do not assume the new native process can read WebView localStorage directly. Keep the old installer and site usable through the transition.
+- Test old backup files, offline edits, conflicting edits on another device, deleted records, account switching, failed disk writes, and an interrupted import. An interrupted import must leave either the old database or the fully migrated database, never half a planner.
+
+### Tauri wrap cleanup plan
+
+**While the native client is incomplete:** keep `src-tauri`, `shell`, and the current `desktop-v*` Windows release path working. Fix only a proven security or data-loss bug there. Avoid changing the meaning of its existing updater manifest or reusing its signed channel for an incompatible binary until upgrade behavior is tested.
+
+**After the migration release passes:**
+
+1. Publish an old-shell notice linking to the native installer and the data-transfer instructions. Keep `https://classping.space/desktop/latest.json`, the stable Windows installer, and the download route available for existing installations until the support window ends; plan an explicit last shell update if the old app must direct users to migrate.
+2. Remove old-shell entry points from the web app only after confirming no supported shell needs them: `lib/shell.ts`, `lib/desktop-auth.ts`, `lib/desktop-update.ts`, their tests and UI references, `app/(app)/desktop-auth`, `app/api/desktop/ticket`, and shell-specific download/update copy. Keep ordinary web sign-in and web download information as needed.
+3. Remove `src-tauri/` (Rust shell, JS injection bridges, permissions, capabilities, icons, config, lockfile) and `shell/` (placeholder/splash). Remove `@tauri-apps/*` dependencies and unused scripts from `package.json`, then update the lockfile. Search for `__CLASSPING_SHELL__`, `window.__TAURI__`, `classping://`, `desktop-v`, and `src-tauri` references before deleting each path.
+4. Replace `.github/workflows/desktop-release.yml`, `scripts/publish-desktop-release.mjs`, and `lib/desktop-release.ts` with the native build/sign/publish pipeline. Update `next.config.ts` rewrite, `/download`, `README.md`, `SPEC.md`, `docs/DEVELOPMENT.md`, and release docs to distinguish old-shell compatibility URLs from new-client distribution. Retire the old rewrite only after its supported installed versions no longer need it.
+5. Run web lint/typecheck/tests/build, Rust format/lint/tests, both OS builds, installer smoke tests, backup migration, and a final reference search. Archive old-shell release instructions and signing-key custody notes; remove obsolete CI secrets only when no supported old-shell release remains.
+
+Do not delete `src-tauri` at the beginning: it is the only current desktop implementation and contains the running updater and sign-in path. Keep any shared brand assets or server endpoints the new client still needs.

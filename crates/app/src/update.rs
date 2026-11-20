@@ -1,6 +1,7 @@
 //! The About screen's update check (phase 4d) over `classping_sync::update`.
 //!
-//! Checked once a few seconds after launch and whenever the student asks.
+//! Checked a few seconds after launch, every six hours while running, and
+//! whenever the student asks.
 //! Nothing downloads until they press Download, and nothing installs itself:
 //! the verified installer is opened for them to run. Offline, the launch
 //! check just says it couldn't check.
