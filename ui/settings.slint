@@ -208,6 +208,37 @@ component Card inherits GlassCard {
     }
 }
 
+// One keyboard-accessible destination in the grouped profile menu.
+component ProfileLink inherits Pressable {
+    in property <string> title;
+    in property <string> detail;
+    label: title;
+    min-height: 72px;
+    border-radius: 16px;
+    focus-radius: 16px;
+    background: self.hovered ? Theme.brand-soft : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Rectangle {
+            width: 42px;
+            height: 42px;
+            border-radius: 14px;
+            background: Theme.brand-soft;
+            Text { text: "•"; color: Theme.brand-ink; font-size: 25px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text { text: root.title; font-size: 16px; font-weight: 650; color: Theme.ink; }
+            Text { text: root.detail; font-size: 13px; color: Theme.muted; }
+        }
+        Text { text: "›"; font-size: 25px; color: Theme.muted; vertical-alignment: center; }
+    }
+}
+
 export component SettingsScreen inherits Rectangle {
     in property <SettingsData> data;
     in property <[BandRow]> scale-rows;
@@ -246,13 +277,98 @@ export component SettingsScreen inherits Rectangle {
     callback import-cancel();
     callback feed-refresh(string);
     callback feed-remove(string);
+    in-out property <string> section: "";
     ScrollView {
         VerticalLayout {
-            padding: 48px;
-            spacing: 18px;
+            padding: 40px;
+            spacing: 22px;
             alignment: start;
-            Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
-            Card {
+            Text { text: "Profile"; font-size: 38px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
+            HorizontalLayout {
+                spacing: 24px;
+                alignment: start;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 18px;
+                    Rectangle {
+                        min-height: 270px;
+                        border-radius: 28px;
+                        background: Theme.hero-grad;
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 24px;
+                            Text { text: "C L A S S P I N G                          S T U D E N T  P A S S"; font-size: 12px; font-weight: 700; color: Theme.on-brand; }
+                            HorizontalLayout {
+                                spacing: 20px;
+                                Rectangle {
+                                    width: 96px; height: 96px; border-radius: 24px;
+                                    background: Theme.on-brand.with-alpha(0.28);
+                                    Text { text: "CP"; font-size: 32px; font-weight: 700; color: Theme.on-brand; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    Text { text: "Your name"; font-size: 14px; color: Theme.on-brand; }
+                                    Text { text: root.data.username == "" ? "Add your name" : root.data.username; font-size: 27px; font-weight: 700; color: Theme.on-brand; }
+                                    Text { text: root.data.term-name == "" ? "Set your semester" : root.data.term-name; font-size: 14px; color: Theme.on-brand; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: root.data.sync-detail == "" ? "This device" : root.data.sync-detail; font-size: 13px; color: Theme.on-brand; horizontal-stretch: 1; wrap: word-wrap; }
+                                PillButton { text: "Edit profile"; kind: PillKind.soft; clicked => { root.section = "semester"; } }
+                            }
+                        }
+                    }
+                    GlassCard {
+                        min-height: 78px;
+                        HorizontalLayout {
+                            padding: 20px;
+                            spacing: 14px;
+                            Text { text: "▣"; font-size: 24px; color: Theme.brand-ink; vertical-alignment: center; }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 4px;
+                                Text { text: "This device"; font-size: 16px; font-weight: 650; color: Theme.ink; }
+                                Text { text: root.data.sync-detail == "" ? "Your planner is saved here." : root.data.sync-detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 17px;
+                    Text { text: "S C H O O L"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    GlassCard {
+                        VerticalLayout {
+                            ProfileLink { title: "Grading scale & grades"; detail: "GPA & scales"; clicked => { root.section = "grades"; } }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            ProfileLink { title: "Semester"; detail: "Term dates & finals"; clicked => { root.section = "semester"; } }
+                        }
+                    }
+                    Text { text: "P R E F E R E N C E S"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    GlassCard {
+                        VerticalLayout {
+                            ProfileLink { title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.section = "appearance"; } }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            ProfileLink { title: "Reminders"; detail: "Quiet hours, nudges & startup"; clicked => { root.section = "reminders"; } }
+                        }
+                    }
+                    Text { text: "D A T A  &  F E E D B A C K"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    GlassCard {
+                        VerticalLayout {
+                            ProfileLink { title: "Your data"; detail: "Backup, restore & account"; clicked => { root.section = "data"; } }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            ProfileLink { title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.section = "import"; } }
+                        }
+                    }
+                }
+            }
+            if root.section != "": HorizontalLayout {
+                alignment: start;
+                PillButton { text: "← All settings"; kind: PillKind.soft; clicked => { root.section = ""; } }
+            }
+            if root.section == "data": Card {
                 title: "Account";
                 hint: root.data.account-detail;
                 Text {
@@ -336,7 +452,7 @@ export component SettingsScreen inherits Rectangle {
                 }
                 FormError { message: root.data.auth-error; }
             }
-            Card {
+            if root.section == "import": Card {
                 title: "Import your schedule";
                 hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
                 HorizontalLayout {
@@ -386,7 +502,7 @@ export component SettingsScreen inherits Rectangle {
                 FormError { message: root.data.import-error; }
                 if root.data.import-status != "": Text { text: root.data.import-status; font-size: 13.5px; color: Theme.good; wrap: word-wrap; }
             }
-            Card {
+            if root.section == "semester": Card {
                 title: "You and the term";
                 hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
                 Field {
@@ -438,7 +554,7 @@ export component SettingsScreen inherits Rectangle {
                     }
                 }
             }
-            Card {
+            if root.section == "reminders": Card {
                 title: "Reminders";
                 hint: "Quiet hours hold task nudges overnight. A class alarm still rings: you set that class for that morning.";
                 HorizontalLayout {
@@ -459,7 +575,7 @@ export component SettingsScreen inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
-            Card {
+            if root.section == "appearance": Card {
                 title: "Needs attention";
                 hint: "How far ahead Today looks for work due soon.";
                 HorizontalLayout {
@@ -469,7 +585,7 @@ export component SettingsScreen inherits Rectangle {
                     Chip { text: "4 days"; on: root.data.attention == 4; clicked => { root.attention(4); } }
                 }
             }
-            Card {
+            if root.section == "grades": Card {
                 title: "Grading scale";
                 HorizontalLayout {
                     spacing: 8px;
@@ -493,7 +609,7 @@ export component SettingsScreen inherits Rectangle {
                     start-from(id) => { root.scale-start(id); }
                 }
             }
-            Card {
+            if root.section == "appearance": Card {
                 title: "Look";
                 HorizontalLayout {
                     spacing: 8px;
@@ -505,7 +621,7 @@ export component SettingsScreen inherits Rectangle {
                     Chip { text: "Ocean"; on: root.data.ocean; clicked => { root.set-accent(true); } }
                 }
             }
-            Card {
+            if root.section == "data": Card {
                 title: "Your data";
                 hint: "Everything is saved on this device. A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
                 HorizontalLayout {
