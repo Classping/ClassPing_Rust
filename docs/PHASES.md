@@ -355,7 +355,8 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     newer semver with this platform's installer from github.com or
     classping.space. Downloads are size-capped, SHA-256 checked against the
     signed manifest, and deleted on mismatch.
-  - ☑ About: quiet check 5 s after launch (offline says nothing), "Check for
+  - ☑ About: quiet check 5 s after launch and every 6 h while running
+    (offline says nothing), "Check for
     updates", and "Download and open" which saves to Downloads, verifies, and
     opens the DMG / installer for the student. One OS notification per new
     version. A build without the key says updates aren't set up.
