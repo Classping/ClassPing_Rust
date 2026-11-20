@@ -112,7 +112,7 @@ your name.
 
 ---
 
-## 5. ☐ Clerk: allow the native app's sign-in return link
+## 5. ☑ Clerk: allow the native app's sign-in return link
 
 **Why:** desktop sign-in opens the browser and comes back to the app through a
 link (decision W-2). The native app uses its own scheme, `classping-native://`,
