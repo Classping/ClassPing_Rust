@@ -33,6 +33,8 @@ pub enum StorageError {
     Json(#[from] serde_json::Error),
     #[error("database schema v{found} is newer than this app understands (v{supported}); update ClassPing")]
     FutureSchema { found: i64, supported: i64 },
+    #[error("{0} is not a synced table")]
+    UnknownSyncTable(String),
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
@@ -44,7 +46,31 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_notes.sql"),
     include_str!("../migrations/0004_grades.sql"),
     include_str!("../migrations/0005_study_sessions.sql"),
+    include_str!("../migrations/0006_sync_snapshot.sql"),
 ];
+
+/// The Supabase tables the sync snapshot covers, in push order after the
+/// profile (every table's user_id references it).
+pub const SYNC_TABLES: [&str; 6] = [
+    "classes",
+    "tasks",
+    "grades",
+    "notes",
+    "task_plans",
+    "study_sessions",
+];
+
+/// What the server last acknowledged for one account: the merge's common
+/// ancestor. Plain maps, so storage needn't know the sync crate.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncSnapshot {
+    /// Table → (row id → hash).
+    pub tables: BTreeMap<String, BTreeMap<String, String>>,
+    pub profile: Option<String>,
+    pub game: Option<String>,
+    /// Epoch ms of the last acknowledgement; `None` if never.
+    pub last_synced_at: Option<i64>,
+}
 
 /// Backup collections kept whole until the desktop has screens for them.
 pub type Kept = BTreeMap<String, serde_json::Value>;
@@ -336,6 +362,101 @@ impl Database {
         Ok(gone)
     }
 
+    // ── sync snapshot (per account) ─────────────────────────────────────
+
+    /// The snapshot for `account`, empty if it has never synced.
+    pub fn sync_snapshot(&self, account: &str) -> Result<SyncSnapshot> {
+        let mut snap = SyncSnapshot::default();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT tbl, id, hash FROM sync_snapshot WHERE account = ?1")?;
+        let rows = stmt.query_map([account], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (tbl, id, hash) = row?;
+            snap.tables.entry(tbl).or_default().insert(id, hash);
+        }
+        if let Some((p, g, at)) = self
+            .conn
+            .query_row(
+                "SELECT profile_hash, game_hash, last_synced_at FROM sync_state WHERE account = ?1",
+                [account],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+        {
+            (snap.profile, snap.game, snap.last_synced_at) = (p, g, at);
+        }
+        Ok(snap)
+    }
+
+    /// Replace `account`'s whole snapshot, in one transaction: after a pull,
+    /// it is exactly what the server said it holds.
+    pub fn save_sync_snapshot(&mut self, account: &str, snap: &SyncSnapshot) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM sync_snapshot WHERE account = ?1", [account])?;
+        for (tbl, rows) in &snap.tables {
+            check_sync_table(tbl)?;
+            for (id, hash) in rows {
+                tx.execute(
+                    "INSERT INTO sync_snapshot (account, tbl, id, hash) VALUES (?1, ?2, ?3, ?4)",
+                    params![account, tbl, id, hash],
+                )?;
+            }
+        }
+        write_sync_state(&tx, account, snap)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record one table's acknowledged push: new hashes for the rows sent,
+    /// and the purged rows gone. Call only after the server said yes.
+    pub fn acknowledge_push(
+        &mut self,
+        account: &str,
+        tbl: &str,
+        upserts: &[(String, String)],
+        purges: &[String],
+    ) -> Result<()> {
+        check_sync_table(tbl)?;
+        let tx = self.conn.transaction()?;
+        for (id, hash) in upserts {
+            tx.execute(
+                "INSERT INTO sync_snapshot (account, tbl, id, hash) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (account, tbl, id) DO UPDATE SET hash = excluded.hash",
+                params![account, tbl, id, hash],
+            )?;
+        }
+        for id in purges {
+            tx.execute(
+                "DELETE FROM sync_snapshot WHERE account = ?1 AND tbl = ?2 AND id = ?3",
+                params![account, tbl, id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Record the singletons and the acknowledgement time.
+    pub fn save_sync_state(&self, account: &str, snap: &SyncSnapshot) -> Result<()> {
+        write_sync_state(&self.conn, account, snap)
+    }
+
+    /// Forget everything this device agreed with `account` (sign-out, or a
+    /// device handed to someone else). Planner rows are untouched.
+    pub fn forget_sync(&mut self, account: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM sync_snapshot WHERE account = ?1", [account])?;
+        tx.execute("DELETE FROM sync_state WHERE account = ?1", [account])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     // ── kept backup collections ─────────────────────────────────────────
 
     pub fn kept(&self) -> Result<Kept> {
@@ -597,6 +718,24 @@ fn write_grade(conn: &Connection, g: &GradeItem, now_ms: i64) -> Result<()> {
             now_ms,
             g.deleted_at
         ],
+    )?;
+    Ok(())
+}
+
+fn check_sync_table(tbl: &str) -> Result<()> {
+    if SYNC_TABLES.contains(&tbl) {
+        Ok(())
+    } else {
+        Err(StorageError::UnknownSyncTable(tbl.to_owned()))
+    }
+}
+
+fn write_sync_state(conn: &Connection, account: &str, s: &SyncSnapshot) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (account, profile_hash, game_hash, last_synced_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (account) DO UPDATE SET profile_hash = excluded.profile_hash,
+           game_hash = excluded.game_hash, last_synced_at = excluded.last_synced_at",
+        params![account, s.profile, s.game, s.last_synced_at],
     )?;
     Ok(())
 }
@@ -1137,6 +1276,61 @@ mod tests {
         db.add_study_session(&s).unwrap();
         db.restore(&snap, false, 2).unwrap();
         assert_eq!(db.study_sessions().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_sync_snapshot_is_per_account_and_survives_a_reopen() {
+        let path = std::env::temp_dir().join(format!("classping-snap-{}.sqlite", std::process::id()));
+        {
+            let mut db = Database::open(&path).unwrap();
+            let mut snap = SyncSnapshot {
+                profile: Some("p1".into()),
+                last_synced_at: Some(42),
+                ..SyncSnapshot::default()
+            };
+            snap.tables
+                .entry("tasks".into())
+                .or_default()
+                .insert("t1".into(), "h1".into());
+            db.save_sync_snapshot("user_a", &snap).unwrap();
+            db.save_sync_snapshot("user_b", &SyncSnapshot::default()).unwrap();
+        }
+        let mut db = Database::open(&path).unwrap();
+        let a = db.sync_snapshot("user_a").unwrap();
+        assert_eq!(a.tables["tasks"]["t1"], "h1");
+        assert_eq!((a.profile.as_deref(), a.last_synced_at), (Some("p1"), Some(42)));
+        assert!(
+            db.sync_snapshot("user_b").unwrap().tables.is_empty(),
+            "accounts never share"
+        );
+        assert_eq!(db.sync_snapshot("nobody").unwrap(), SyncSnapshot::default());
+
+        // A push acknowledges some rows and purges others.
+        db.acknowledge_push(
+            "user_a",
+            "tasks",
+            &[("t2".into(), "h2".into()), ("t1".into(), "h1b".into())],
+            &[],
+        )
+        .unwrap();
+        db.acknowledge_push("user_a", "tasks", &[], &["t2".into()])
+            .unwrap();
+        let a = db.sync_snapshot("user_a").unwrap();
+        assert_eq!(a.tables["tasks"].len(), 1);
+        assert_eq!(a.tables["tasks"]["t1"], "h1b");
+        assert!(matches!(
+            db.acknowledge_push("user_a", "users; DROP", &[], &[]),
+            Err(StorageError::UnknownSyncTable(_))
+        ));
+
+        // Saving replaces the whole snapshot; forgetting clears only sync state.
+        db.upsert_task(&TaskItem::new("t1", "Essay"), 1).unwrap();
+        db.save_sync_snapshot("user_a", &SyncSnapshot::default()).unwrap();
+        assert!(db.sync_snapshot("user_a").unwrap().tables.is_empty());
+        db.forget_sync("user_a").unwrap();
+        assert_eq!(db.tasks().unwrap().len(), 1, "planner rows are untouched");
+        drop(db);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
