@@ -24,14 +24,16 @@ on:
 permissions:
   contents: write
 
-# Built into the app at compile time, all public values kept as repository
-# *variables* (not secrets): the Clerk publishable key and the Supabase URL and
-# anon key for sign-in and sync, and the public half of the update key. An
-# empty one builds an app that says that feature isn't set up.
+# Built into the app at compile time, so every one must be PUBLIC: the Clerk
+# publishable key and the Supabase project URL and anon key (sign-in and sync),
+# and the public half of the update key. Each is read from a repository
+# variable, or else from a secret with the web app's name. An empty one builds
+# an app that says that feature isn't set up. The `version` job refuses
+# anything that looks like a private credential before a build starts.
 env:
-  CLASSPING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLASSPING_CLERK_PUBLISHABLE_KEY }}
-  CLASSPING_SUPABASE_URL: ${{ vars.CLASSPING_SUPABASE_URL }}
-  CLASSPING_SUPABASE_ANON_KEY: ${{ vars.CLASSPING_SUPABASE_ANON_KEY }}
+  CLASSPING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLASSPING_CLERK_PUBLISHABLE_KEY || secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+  CLASSPING_SUPABASE_URL: ${{ vars.CLASSPING_SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+  CLASSPING_SUPABASE_ANON_KEY: ${{ vars.CLASSPING_SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
   CLASSPING_UPDATE_PUBLIC_KEY: ${{ vars.CLASSPING_UPDATE_PUBLIC_KEY }}
 
 jobs:
@@ -47,6 +49,32 @@ jobs:
           TAG="${GITHUB_REF_NAME#v}"
           echo "tag $TAG, Cargo.toml $CARGO"
           test "$TAG" = "$CARGO"
+      # These values end up inside the binary, readable by anyone who has it.
+      - name: Built-in config is public, never a credential
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          URL="$CLASSPING_SUPABASE_URL"
+          if [ -n "$URL" ]; then
+            [[ "$URL" =~ ^https://[A-Za-z0-9.-]+/?$ ]] \
+              || fail "CLASSPING_SUPABASE_URL must be the project's https API URL (https://<ref>.supabase.co), never a database connection string"
+          fi
+          case "$CLASSPING_SUPABASE_ANON_KEY" in
+            sb_secret_*) fail "the Supabase key is a secret key; use the publishable / anon key" ;;
+          esac
+          if [ -n "$CLASSPING_SUPABASE_ANON_KEY" ]; then
+            # A legacy key is a JWT: decode its payload (base64url, unpadded).
+            P="$(echo "$CLASSPING_SUPABASE_ANON_KEY" | cut -d. -f2 | tr '_-' '/+')"
+            while [ $(( ${#P} % 4 )) -ne 0 ]; do P="$P="; done
+            ROLE="$(echo "$P" | base64 -d 2>/dev/null | grep -o '"role" *: *"[a-z_]*"' | tr -d ' ' || true)"
+            [ "$ROLE" != '"role":"service_role"' ] || fail "the Supabase key is the service_role key; use the anon key"
+          fi
+          case "$CLASSPING_CLERK_PUBLISHABLE_KEY" in
+            ""|pk_*) ;;
+            *) fail "CLASSPING_CLERK_PUBLISHABLE_KEY must be the publishable key (pk_...), never a secret key" ;;
+          esac
+          state() { [ -n "$1" ] && echo set || echo MISSING; }
+          echo "Clerk key $(state "$CLASSPING_CLERK_PUBLISHABLE_KEY"), Supabase URL $(state "$URL"), Supabase key $(state "$CLASSPING_SUPABASE_ANON_KEY")"
+
 
   macos:
     needs: version
