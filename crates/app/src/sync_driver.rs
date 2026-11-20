@@ -119,16 +119,23 @@ impl Runtime {
     }
 }
 
+/// The project URL and anon key, both public. Release builds get them at
+/// compile time from CI (an app opened from Applications or the Start menu
+/// has no environment); a development run may override them.
 pub fn supabase_config() -> Result<Config, String> {
-    let value = |name: &str| {
+    let value = |name: &str, built_in: Option<&'static str>| {
         std::env::var(name)
             .ok()
             .filter(|value| !value.trim().is_empty())
+            .or_else(|| built_in.filter(|v| !v.trim().is_empty()).map(str::to_owned))
             .ok_or_else(|| format!("{name} isn't configured in this build"))
     };
     Config::new(
-        &value("CLASSPING_SUPABASE_URL")?,
-        &value("CLASSPING_SUPABASE_ANON_KEY")?,
+        &value("CLASSPING_SUPABASE_URL", option_env!("CLASSPING_SUPABASE_URL"))?,
+        &value(
+            "CLASSPING_SUPABASE_ANON_KEY",
+            option_env!("CLASSPING_SUPABASE_ANON_KEY"),
+        )?,
     )
     .map_err(|error| error.to_string())
 }

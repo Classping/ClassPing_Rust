@@ -24,13 +24,32 @@ on:
 permissions:
   contents: write
 
-# Built into the app: the public half of the update key (not a secret). An
-# empty value builds an app that reports "updates aren't set up".
+# Built into the app at compile time, all public values kept as repository
+# *variables* (not secrets): the Clerk publishable key and the Supabase URL and
+# anon key for sign-in and sync, and the public half of the update key. An
+# empty one builds an app that says that feature isn't set up.
 env:
+  CLASSPING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLASSPING_CLERK_PUBLISHABLE_KEY }}
+  CLASSPING_SUPABASE_URL: ${{ vars.CLASSPING_SUPABASE_URL }}
+  CLASSPING_SUPABASE_ANON_KEY: ${{ vars.CLASSPING_SUPABASE_ANON_KEY }}
   CLASSPING_UPDATE_PUBLIC_KEY: ${{ vars.CLASSPING_UPDATE_PUBLIC_KEY }}
 
 jobs:
+  # The app reports Cargo's version (About, the update check), so a tag that
+  # disagrees would ship an installer named one thing that says another.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the workspace version
+        run: |
+          CARGO="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "tag $TAG, Cargo.toml $CARGO"
+          test "$TAG" = "$CARGO"
+
   macos:
+    needs: version
     runs-on: macos-latest
     env:
       HAS_APPLE: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.APPLE_API_KEY_P8 != '' }}
@@ -79,6 +98,7 @@ jobs:
           path: dist/*.dmg
 
   windows:
+    needs: version
     runs-on: windows-latest
     env:
       HAS_AZURE: ${{ secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TRUSTED_SIGNING_ACCOUNT != '' }}

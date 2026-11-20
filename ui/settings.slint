@@ -337,58 +337,6 @@ export component SettingsScreen inherits Rectangle {
                 FormError { message: root.data.auth-error; }
             }
             Card {
-                title: "You and the term";
-                hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
-                Field {
-                    label: "Name";
-                    placeholder: "What should ClassPing call you?";
-                    text: root.data.username;
-                    edited(t) => { root.field("username", t); }
-                }
-                Field {
-                    label: "Current term (optional)";
-                    placeholder: "e.g. Fall 2026";
-                    text: root.data.term-name;
-                    edited(t) => { root.field("term-name", t); }
-                }
-                HorizontalLayout {
-                    spacing: 12px;
-                    Field {
-                        label: "Semester starts";
-                        placeholder: "2026-09-01";
-                        text: root.data.term-start;
-                        edited(t) => { root.field("term-start", t); }
-                    }
-                    Field {
-                        label: "Semester ends";
-                        placeholder: "2026-12-18";
-                        text: root.data.term-end;
-                        edited(t) => { root.field("term-end", t); }
-                    }
-                    Field {
-                        label: "Finals begin";
-                        placeholder: "2026-12-10";
-                        text: root.data.finals;
-                        edited(t) => { root.field("finals", t); }
-                    }
-                }
-                if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
-                FormError { message: root.data.error; }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 12px;
-                    PillButton { text: "Save"; clicked => { root.save(); } }
-                    if root.data.status != "": Text {
-                        text: root.data.status;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.good;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            Card {
                 title: "Import your schedule";
                 hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
                 HorizontalLayout {
@@ -437,6 +385,58 @@ export component SettingsScreen inherits Rectangle {
                 }
                 FormError { message: root.data.import-error; }
                 if root.data.import-status != "": Text { text: root.data.import-status; font-size: 13.5px; color: Theme.good; wrap: word-wrap; }
+            }
+            Card {
+                title: "You and the term";
+                hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
+                Field {
+                    label: "Name";
+                    placeholder: "What should ClassPing call you?";
+                    text: root.data.username;
+                    edited(t) => { root.field("username", t); }
+                }
+                Field {
+                    label: "Current term (optional)";
+                    placeholder: "e.g. Fall 2026";
+                    text: root.data.term-name;
+                    edited(t) => { root.field("term-name", t); }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Field {
+                        label: "Semester starts";
+                        placeholder: "YYYY-MM-DD";
+                        text: root.data.term-start;
+                        edited(t) => { root.field("term-start", t); }
+                    }
+                    Field {
+                        label: "Semester ends";
+                        placeholder: "YYYY-MM-DD";
+                        text: root.data.term-end;
+                        edited(t) => { root.field("term-end", t); }
+                    }
+                    Field {
+                        label: "Finals begin";
+                        placeholder: "YYYY-MM-DD";
+                        text: root.data.finals;
+                        edited(t) => { root.field("finals", t); }
+                    }
+                }
+                if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
+                FormError { message: root.data.error; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    PillButton { text: "Save"; clicked => { root.save(); } }
+                    if root.data.status != "": Text {
+                        text: root.data.status;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.good;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
             }
             Card {
                 title: "Reminders";

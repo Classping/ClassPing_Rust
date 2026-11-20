@@ -39,7 +39,7 @@ impl State {
 
     pub fn account_detail(&self) -> String {
         let Some(credential) = &self.credential else {
-            return "Sign in to sync this device with ClassPing.".into();
+            return "Sign in, or create a free account, in your browser to sync this device.".into();
         };
         if !credential.account.email.is_empty() && credential.account.email != self.account_title() {
             credential.account.email.clone()
@@ -54,7 +54,7 @@ impl State {
         } else if self.waiting {
             "Open sign-in page again"
         } else {
-            "Sign in"
+            "Sign in or create account"
         }
     }
 }
