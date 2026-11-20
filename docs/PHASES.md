@@ -272,9 +272,32 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     §5 and the web scheme PR), a live reconnect, or Windows Credential Manager
     and Windows network behavior. Local mock-server tests and macOS scratch-DB
     renders are the evidence for this step.
-- ☐ **3e. Imports.** ICS file import and feeds (`lib/ics-import.ts`,
+- ◐ **3e. Imports.** ICS file import and feeds (`lib/ics-import.ts`,
   `lib/ics-reconcile.ts`), CSV import. Server-backed imports call the existing
   API with the user's session.
+  - ☑ `domain::imports` ports ICS/CSV parsing, the import plan, saved feeds on
+    the profile's `feeds` key, fresh ids (tasks fall back to the first
+    imported class) and the semester-date offer (only when no term is set).
+  - ☑ `sync::imports` ports `ics-reconcile`: a feed owns only schedule fields;
+    conflicts, withdrawals and missing rows are never pre-ticked; deleted rows
+    are never resurrected. `feed_rows` applies accepted updates over the
+    student's copy.
+  - ☑ `Database::apply_import` commits a reviewed import in one transaction;
+    removals share one stamp and take a class's tasks, notes and grades, so
+    Recently Deleted restores them together. A failed write changes nothing.
+  - ☑ Settings: Choose ICS / Choose CSV (3 MB cap), saved feeds with Refresh
+    and Remove, a tickable review, Apply and Cancel. The feed request runs
+    off the UI thread with the session JWT (one forced refresh on 401) and
+    stale answers are dropped. `webcal://` is saved as https so the web's
+    `normalizeFeeds` keeps it. `CLASSPING_IMPORT=<file>` previews a file for
+    snapshots; `CLASSPING_WEB_URL` points at a local web server.
+  - Differences: no free-plan cap on the desktop (no entitlement source yet,
+    and the class editor isn't capped); no XP credit for a first import (the
+    desktop has no XP yet); a removed task's `task_plans` entry is not pruned.
+  - Not yet: Google Classroom (client method exists, no UI or OAuth hand-off)
+    and photo schedule import (route client only). Live feed fetch is
+    unverified (blocked with 3c). Checked: ICS and CSV previews rendered on a
+    scratch DB; Apply was not clicked by hand.
 
 ## Phase 4: desktop services
 
