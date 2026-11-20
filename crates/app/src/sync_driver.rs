@@ -30,7 +30,10 @@ pub struct Runtime {
     retry_at_ms: Mutex<i64>,
     attempt: Mutex<usize>,
     pull_after_push: AtomicBool,
+    last_pull_at_ms: std::sync::atomic::AtomicI64,
 }
+
+const REFRESH_INTERVAL_MS: i64 = 60_000;
 
 impl Default for Runtime {
     fn default() -> Self {
@@ -43,6 +46,7 @@ impl Default for Runtime {
             retry_at_ms: Mutex::new(0),
             attempt: Mutex::new(0),
             pull_after_push: AtomicBool::new(false),
+            last_pull_at_ms: std::sync::atomic::AtomicI64::new(0),
         }
     }
 }
@@ -61,6 +65,7 @@ impl Runtime {
         *self.retry_at_ms.lock().unwrap_or_else(|e| e.into_inner()) = 0;
         *self.attempt.lock().unwrap_or_else(|e| e.into_inner()) = 0;
         self.pull_after_push.store(false, Ordering::SeqCst);
+        self.last_pull_at_ms.store(0, Ordering::SeqCst);
     }
 
     pub fn status(&self) -> classping_sync::SyncStatus {
@@ -83,19 +88,27 @@ impl Runtime {
         now_ms < *self.retry_at_ms.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub fn local_changed_during_pull(&self, pending: usize) {
+        self.reload_needed.store(true, Ordering::SeqCst);
+        self.set_status(classping_sync::SyncStatus::Saved { pending });
+    }
+
     pub fn try_start(&self) -> bool {
         self.running
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
     }
 
-    pub fn needs_pull(&self, account: &str) -> bool {
-        !self.is_pulled_for(account) || self.pull_after_push.load(Ordering::SeqCst)
+    pub fn needs_pull(&self, account: &str, now_ms: i64) -> bool {
+        !self.is_pulled_for(account)
+            || self.pull_after_push.load(Ordering::SeqCst)
+            || now_ms.saturating_sub(self.last_pull_at_ms.load(Ordering::SeqCst)) >= REFRESH_INTERVAL_MS
     }
 
-    fn succeeded_pull(&self, account: &str) {
+    fn succeeded_pull(&self, account: &str, now_ms: i64) {
         *self.pulled_for.lock().unwrap_or_else(|e| e.into_inner()) = Some(account.into());
         self.pull_after_push.store(false, Ordering::SeqCst);
+        self.last_pull_at_ms.store(now_ms, Ordering::SeqCst);
         self.succeeded();
     }
 
@@ -310,6 +323,7 @@ pub fn pull(
     planner: Planner,
     kept: Kept,
     include_lists: bool,
+    expected_version: i64,
     auth_state: Arc<Mutex<auth::State>>,
     secrets: Arc<dyn SecretStore>,
     now_ms: i64,
@@ -352,15 +366,20 @@ pub fn pull(
         if runtime.generation() != generation {
             return Err(SyncError::Network("sync cancelled".into()));
         }
-        db.restore(&snapshot_for_restore(&pulled.planner, kept), true, now_ms)
+        let applied = db
+            .apply_pulled(
+                account,
+                expected_version,
+                &snapshot_for_restore(&pulled.planner, kept),
+                &to_storage(&pulled.snapshot, Some(now_ms)),
+                now_ms,
+            )
             .map_err(|error| SyncError::Config(error.to_string()))?;
-        db.save_sync_snapshot(account, &to_storage(&pulled.snapshot, Some(now_ms)))
-            .map_err(|error| SyncError::Config(error.to_string()))?;
-        Ok::<_, SyncError>(pulled)
+        Ok::<_, SyncError>(applied.then_some(pulled))
     })();
     match result {
-        Ok(pulled) => {
-            runtime.succeeded_pull(account);
+        Ok(Some(pulled)) => {
+            runtime.succeeded_pull(account, now_ms);
             runtime.reload_needed.store(true, Ordering::SeqCst);
             runtime.set_status(
                 if engine::pending_count_scoped(&pulled.planner, &pulled.snapshot, account, include_lists)
@@ -372,6 +391,7 @@ pub fn pull(
                 },
             );
         }
+        Ok(None) => runtime.local_changed_during_pull(waiting),
         Err(error) if runtime.generation() == generation => runtime.failed(&error, now_ms, waiting),
         Err(_) => {}
     }
@@ -484,5 +504,17 @@ mod tests {
         };
         let engine = from_storage(storage.clone());
         assert_eq!(to_storage(&engine, storage.last_synced_at), storage);
+    }
+
+    #[test]
+    fn a_signed_in_idle_planner_refreshes_periodically() {
+        let runtime = Runtime::default();
+        assert!(runtime.needs_pull("account", 100));
+        runtime.succeeded_pull("account", 100);
+        assert!(!runtime.needs_pull("account", 100 + REFRESH_INTERVAL_MS - 1));
+        assert!(runtime.needs_pull("account", 100 + REFRESH_INTERVAL_MS));
+        assert!(runtime.needs_pull("another-account", 101));
+        runtime.reset();
+        assert!(runtime.needs_pull("account", 102));
     }
 }

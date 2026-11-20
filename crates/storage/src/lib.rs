@@ -35,6 +35,10 @@ pub enum StorageError {
     FutureSchema { found: i64, supported: i64 },
     #[error("{0} is not a synced table")]
     UnknownSyncTable(String),
+    #[error(
+        "this account already has saved work on this device; open it without replacing it, then review an import"
+    )]
+    AccountCacheNotEmpty,
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
@@ -48,6 +52,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_study_sessions.sql"),
     include_str!("../migrations/0006_sync_snapshot.sql"),
     include_str!("../migrations/0007_device_settings.sql"),
+    include_str!("../migrations/0008_planner_version.sql"),
 ];
 
 /// The Supabase tables the sync snapshot covers, in push order after the
@@ -112,6 +117,35 @@ impl Database {
 
     pub fn schema_version(&self) -> Result<i64> {
         Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    /// Monotonic across connections, including edits made while a pull is in flight.
+    pub fn planner_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM planner_version WHERE id = 1", [], |row| {
+                row.get(0)
+            })?)
+    }
+
+    /// Include deleted rows, opaque web collections and prior sync state: all
+    /// of them must survive a later sign-in to the same account.
+    pub fn has_account_data(&self) -> Result<bool> {
+        account_has_data(&self.conn)
+    }
+
+    /// First sign-in may copy anonymous rows only into an untouched account
+    /// cache. A returning account must use the reviewed import path instead.
+    pub fn adopt_into_empty_account(&mut self, snap: &Snapshot, now_ms: i64) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if account_has_data(&tx)? {
+            return Err(StorageError::AccountCacheNotEmpty);
+        }
+        write_planner_snapshot(&tx, snap, true, now_ms)?;
+        tx.commit()?;
+        Ok(())
     }
 
     fn migrate(&mut self) -> Result<()> {
@@ -400,19 +434,35 @@ impl Database {
     /// it is exactly what the server said it holds.
     pub fn save_sync_snapshot(&mut self, account: &str, snap: &SyncSnapshot) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM sync_snapshot WHERE account = ?1", [account])?;
-        for (tbl, rows) in &snap.tables {
-            check_sync_table(tbl)?;
-            for (id, hash) in rows {
-                tx.execute(
-                    "INSERT INTO sync_snapshot (account, tbl, id, hash) VALUES (?1, ?2, ?3, ?4)",
-                    params![account, tbl, id, hash],
-                )?;
-            }
-        }
-        write_sync_state(&tx, account, snap)?;
+        write_sync_snapshot(&tx, account, snap)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Commit a server pull and its merge baseline together. If this device
+    /// changed since the pull's input was captured, leave both untouched so
+    /// the caller can pull again against the newer local state.
+    pub fn apply_pulled(
+        &mut self,
+        account: &str,
+        expected_version: i64,
+        planner: &Snapshot,
+        server: &SyncSnapshot,
+        now_ms: i64,
+    ) -> Result<bool> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let current: i64 = tx.query_row("SELECT value FROM planner_version WHERE id = 1", [], |row| {
+            row.get(0)
+        })?;
+        if current != expected_version {
+            return Ok(false);
+        }
+        write_planner_snapshot(&tx, planner, true, now_ms)?;
+        write_sync_snapshot(&tx, account, server)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Record one table's acknowledged push: new hashes for the rows sent,
@@ -603,43 +653,7 @@ impl Database {
     /// rows win on a matching id and everything else stays.
     pub fn restore(&mut self, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
-        if replace {
-            tx.execute_batch("DELETE FROM notes; DELETE FROM grades; DELETE FROM study_sessions; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
-        }
-        for c in &snap.classes {
-            write_class(&tx, c, now_ms)?;
-        }
-        for t in &snap.tasks {
-            write_task(&tx, t, now_ms)?;
-        }
-        for (key, value) in &snap.kept {
-            if key == "notes" {
-                for note in serde_json::from_value::<Vec<Note>>(value.clone())? {
-                    write_note(&tx, &note)?;
-                }
-                continue;
-            }
-            if key == "studySessions" {
-                for session in normalize_study_sessions(value) {
-                    write_study_session(&tx, &session)?;
-                }
-                continue;
-            }
-            if key == "grades" {
-                for g in normalize_grades(value) {
-                    write_grade(&tx, &g, now_ms)?;
-                }
-                continue;
-            }
-            tx.execute(
-                "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-                params![key, serde_json::to_string(value)?, now_ms],
-            )?;
-        }
-        if let Some(p) = &snap.profile {
-            write_profile(&tx, p, now_ms)?;
-        }
+        write_planner_snapshot(&tx, snap, replace, now_ms)?;
         tx.commit()?;
         Ok(())
     }
@@ -746,6 +760,79 @@ pub struct ImportWrite<'a> {
 }
 
 // The SQL for each write lives once, in free functions over any connection.
+
+fn account_has_data(conn: &Connection) -> Result<bool> {
+    let found: i64 = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM classes)
+            OR EXISTS(SELECT 1 FROM tasks)
+            OR EXISTS(SELECT 1 FROM grades)
+            OR EXISTS(SELECT 1 FROM notes)
+            OR EXISTS(SELECT 1 FROM study_sessions)
+            OR EXISTS(SELECT 1 FROM profile)
+            OR EXISTS(SELECT 1 FROM kept)
+            OR EXISTS(SELECT 1 FROM sync_snapshot)
+            OR EXISTS(SELECT 1 FROM sync_state)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(found != 0)
+}
+
+fn write_sync_snapshot(conn: &Connection, account: &str, snap: &SyncSnapshot) -> Result<()> {
+    conn.execute("DELETE FROM sync_snapshot WHERE account = ?1", [account])?;
+    for (tbl, rows) in &snap.tables {
+        check_sync_table(tbl)?;
+        for (id, hash) in rows {
+            conn.execute(
+                "INSERT INTO sync_snapshot (account, tbl, id, hash) VALUES (?1, ?2, ?3, ?4)",
+                params![account, tbl, id, hash],
+            )?;
+        }
+    }
+    write_sync_state(conn, account, snap)?;
+    Ok(())
+}
+
+fn write_planner_snapshot(conn: &Connection, snap: &Snapshot, replace: bool, now_ms: i64) -> Result<()> {
+    if replace {
+        conn.execute_batch("DELETE FROM notes; DELETE FROM grades; DELETE FROM study_sessions; DELETE FROM tasks; DELETE FROM classes; DELETE FROM kept;")?;
+    }
+    for class in &snap.classes {
+        write_class(conn, class, now_ms)?;
+    }
+    for task in &snap.tasks {
+        write_task(conn, task, now_ms)?;
+    }
+    for (key, value) in &snap.kept {
+        if key == "notes" {
+            for note in serde_json::from_value::<Vec<Note>>(value.clone())? {
+                write_note(conn, &note)?;
+            }
+            continue;
+        }
+        if key == "studySessions" {
+            for session in normalize_study_sessions(value) {
+                write_study_session(conn, &session)?;
+            }
+            continue;
+        }
+        if key == "grades" {
+            for grade in normalize_grades(value) {
+                write_grade(conn, &grade, now_ms)?;
+            }
+            continue;
+        }
+        conn.execute(
+            "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+            params![key, serde_json::to_string(value)?, now_ms],
+        )?;
+    }
+    if let Some(profile) = &snap.profile {
+        write_profile(conn, profile, now_ms)?;
+    }
+    Ok(())
+}
 
 fn write_note(conn: &Connection, note: &Note) -> Result<()> {
     conn.execute(
@@ -1013,7 +1100,7 @@ mod tests {
         let mut db = Database { conn };
         db.upsert_class(&class("bio"), 1).unwrap();
         db.migrate().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 7);
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as i64);
         db.save_device_setting("sync.plannerOnDevice", "true").unwrap();
         assert_eq!(
             db.device_setting("sync.plannerOnDevice").unwrap().as_deref(),
@@ -1420,6 +1507,104 @@ mod tests {
         assert_eq!(db.tasks().unwrap().len(), 1, "planner rows are untouched");
         drop(db);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn pulled_rows_cannot_replace_an_edit_made_during_network_work() {
+        let dir = std::env::temp_dir().join(format!(
+            "classping-pull-race-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("planner.sqlite");
+        let mut worker = Database::open(&path).unwrap();
+        let editor = Database::open(&path).unwrap();
+        editor.upsert_task(&task("local"), 1).unwrap();
+        let expected = worker.planner_version().unwrap();
+
+        // Another connection commits while the simulated server request runs.
+        editor.upsert_task(&task("newer"), 2).unwrap();
+        let remote = Snapshot {
+            tasks: vec![task("server")],
+            ..Snapshot::default()
+        };
+        let server = SyncSnapshot {
+            profile: Some("server-profile".into()),
+            ..SyncSnapshot::default()
+        };
+        assert!(
+            !worker
+                .apply_pulled("account", expected, &remote, &server, 3)
+                .unwrap()
+        );
+        assert_eq!(worker.tasks().unwrap().len(), 2);
+        assert_eq!(worker.sync_snapshot("account").unwrap(), SyncSnapshot::default());
+        drop(editor);
+        drop(worker);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pulled_rows_and_their_sync_baseline_commit_together() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_task(&task("local"), 1).unwrap();
+        let expected = db.planner_version().unwrap();
+        let remote = Snapshot {
+            tasks: vec![task("server")],
+            ..Snapshot::default()
+        };
+        let mut invalid = SyncSnapshot::default();
+        invalid.tables.insert("not_a_table".into(), BTreeMap::new());
+        assert!(
+            db.apply_pulled("account", expected, &remote, &invalid, 2)
+                .is_err()
+        );
+        assert_eq!(db.tasks().unwrap()[0].id, "local");
+        assert_eq!(db.planner_version().unwrap(), expected);
+        assert_eq!(db.sync_snapshot("account").unwrap(), SyncSnapshot::default());
+
+        let server = SyncSnapshot {
+            profile: Some("server-profile".into()),
+            ..SyncSnapshot::default()
+        };
+        assert!(db.apply_pulled("account", expected, &remote, &server, 2).unwrap());
+        assert_eq!(db.tasks().unwrap()[0].id, "server");
+        assert_eq!(db.sync_snapshot("account").unwrap().profile, server.profile);
+    }
+
+    #[test]
+    fn anonymous_adoption_cannot_replace_a_returning_accounts_work() {
+        let mut account = Database::open_in_memory().unwrap();
+        let anonymous = Snapshot {
+            tasks: vec![task("guest")],
+            ..Snapshot::default()
+        };
+        assert!(!account.has_account_data().unwrap());
+        account.adopt_into_empty_account(&anonymous, 1).unwrap();
+        assert_eq!(account.tasks().unwrap()[0].id, "guest");
+
+        let another_guest = Snapshot {
+            tasks: vec![task("other-guest")],
+            ..Snapshot::default()
+        };
+        assert!(matches!(
+            account.adopt_into_empty_account(&another_guest, 2),
+            Err(StorageError::AccountCacheNotEmpty)
+        ));
+        assert_eq!(account.tasks().unwrap()[0].id, "guest");
+
+        let mut synced = Database::open_in_memory().unwrap();
+        synced
+            .save_sync_snapshot("account", &SyncSnapshot::default())
+            .unwrap();
+        assert!(matches!(
+            synced.adopt_into_empty_account(&anonymous, 2),
+            Err(StorageError::AccountCacheNotEmpty)
+        ));
     }
 
     #[test]

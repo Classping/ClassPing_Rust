@@ -18,7 +18,9 @@ app ──► domain
 - **storage** owns SQLite. A call that returns `Ok` has committed, which is the
   only basis for "Saved on this device". Migrations are numbered SQL files,
   tracked with `PRAGMA user_version`, each run inside a transaction. A database
-  from a newer app is refused, not written to.
+  from a newer app is refused, not written to. Schema v8 counts planner writes
+  across connections; a server pull commits its merged planner and snapshot
+  together only when that count still matches the input it read.
 - **sync** holds the Clerk + Supabase adapter, three-way merge, initial-pull
   gate and status wording, so the UI can never say "Synced" by accident.
 - **integrations** defines traits for OS services so the app and its tests

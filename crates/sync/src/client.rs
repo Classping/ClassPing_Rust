@@ -43,6 +43,10 @@ pub enum SyncError {
     Columns(#[from] ColumnError),
     #[error("{0}")]
     Config(String),
+    #[error("{count} concurrent change(s) in {table} need review")]
+    Conflict { table: &'static str, count: usize },
+    #[error("{count} server row(s) could not be read safely")]
+    UnreadableRows { count: usize },
 }
 
 impl SyncError {
@@ -53,7 +57,16 @@ impl SyncError {
 
     /// What to tell the student (`describeSyncError`).
     pub fn describe(&self) -> String {
-        crate::describe_sync_error(&self.to_string())
+        match self {
+            Self::Conflict { .. } => {
+                "Changes on this device and another device need review. Your local work is still saved."
+                    .into()
+            }
+            Self::UnreadableRows { .. } => {
+                "Some cloud data could not be read. Your local work is still saved.".into()
+            }
+            _ => crate::describe_sync_error(&self.to_string()),
+        }
     }
 }
 

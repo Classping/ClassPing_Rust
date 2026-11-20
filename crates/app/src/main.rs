@@ -2599,7 +2599,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let path = account_database_path(&state.base_db_path, &account);
                 let mut db = Database::open(&path)?;
                 if let Some(old) = old {
-                    db.restore(&old, true, now_ms())?;
+                    db.adopt_into_empty_account(&old, now_ms())?;
                 }
                 state.sync.reset();
                 state.db = db;
@@ -3573,9 +3573,19 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
             return;
         }
     };
+    let planner_version = match s.db.planner_version() {
+        Ok(version) => version,
+        Err(error) => {
+            s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
+            s.sync.set_status(SyncStatus::Error {
+                message: Some(error.to_string()),
+            });
+            return;
+        }
+    };
     let include_lists = !s.planner_on_device;
     let pending = classping_sync::engine::pending_count_scoped(&planner, &snapshot, &account, include_lists);
-    let pull = s.sync.needs_pull(&account);
+    let pull = s.sync.needs_pull(&account, now_ms());
     if !pull && pending == 0 {
         s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
         s.sync.set_status(SyncStatus::Synced);
@@ -3599,6 +3609,7 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
                 planner,
                 kept,
                 include_lists,
+                planner_version,
                 auth,
                 secrets,
                 now_ms(),

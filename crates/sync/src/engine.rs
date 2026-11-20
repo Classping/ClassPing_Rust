@@ -115,6 +115,22 @@ fn merge_table<T: Syncable>(
     (r.merged, r.conflicts)
 }
 
+/// Only notes have a conflict-copy flow today. Keep both sides untouched for
+/// every other table until a reviewed resolution can be shown to the student.
+fn merged_or_conflict<T>(
+    table: &'static str,
+    (merged, conflicts): (Vec<T>, Vec<crate::merge::Conflict<T>>),
+) -> Result<Vec<T>, SyncError> {
+    if conflicts.is_empty() {
+        Ok(merged)
+    } else {
+        Err(SyncError::Conflict {
+            table,
+            count: conflicts.len(),
+        })
+    }
+}
+
 /// Read a table and keep the rows the desktop can hold.
 fn read<T>(
     remote: &dyn Remote,
@@ -202,33 +218,45 @@ pub fn pull_scoped(
             planner::study_session_from_row,
             &mut bad,
         )?;
-        (out.classes, _) = merge_table(
+        if bad > 0 {
+            return Err(SyncError::UnreadableRows { count: bad });
+        }
+        out.classes = merged_or_conflict(
             "classes",
-            &local.classes,
-            classes,
-            snap,
-            user,
-            &mut next,
-            &mut conflicts,
-        );
-        (out.tasks, _) = merge_table(
+            merge_table(
+                "classes",
+                &local.classes,
+                classes,
+                snap,
+                user,
+                &mut next,
+                &mut conflicts,
+            ),
+        )?;
+        out.tasks = merged_or_conflict(
             "tasks",
-            &local.tasks,
-            tasks,
-            snap,
-            user,
-            &mut next,
-            &mut conflicts,
-        );
-        (out.grades, _) = merge_table(
+            merge_table(
+                "tasks",
+                &local.tasks,
+                tasks,
+                snap,
+                user,
+                &mut next,
+                &mut conflicts,
+            ),
+        )?;
+        out.grades = merged_or_conflict(
             "grades",
-            &local.grades,
-            grades,
-            snap,
-            user,
-            &mut next,
-            &mut conflicts,
-        );
+            merge_table(
+                "grades",
+                &local.grades,
+                grades,
+                snap,
+                user,
+                &mut next,
+                &mut conflicts,
+            ),
+        )?;
         let (merged_notes, note_conflicts) = merge_table(
             "notes",
             &local.notes,
@@ -241,24 +269,30 @@ pub fn pull_scoped(
         out.notes = merged_notes;
         out.notes
             .extend(conflict_copies(&note_conflicts, &mut new_id, now_ms));
-        (out.plans, _) = merge_table(
+        out.plans = merged_or_conflict(
             "task_plans",
-            &local.plans,
-            plans,
-            snap,
-            user,
-            &mut next,
-            &mut conflicts,
-        );
-        (out.sessions, _) = merge_table(
+            merge_table(
+                "task_plans",
+                &local.plans,
+                plans,
+                snap,
+                user,
+                &mut next,
+                &mut conflicts,
+            ),
+        )?;
+        out.sessions = merged_or_conflict(
             "study_sessions",
-            &local.sessions,
-            sessions,
-            snap,
-            user,
-            &mut next,
-            &mut conflicts,
-        );
+            merge_table(
+                "study_sessions",
+                &local.sessions,
+                sessions,
+                snap,
+                user,
+                &mut next,
+                &mut conflicts,
+            ),
+        )?;
     }
 
     // The profile: a preference changed here since the last agreement
@@ -580,6 +614,53 @@ mod tests {
         };
         assert_eq!(titles(&laptop), ["Essay, final", "Lab prep", "Reading"]);
         assert_eq!(titles(&desktop), titles(&laptop));
+    }
+
+    #[test]
+    fn a_concurrent_task_edit_stops_the_pull_before_either_copy_is_discarded() {
+        let server = Fake::default();
+        let mut device = Device::new();
+        device.planner.tasks.push(task("t1", "Original"));
+        device.sync(&server);
+        let remote = task("t1", "From another device");
+        server.upsert("tasks", &[remote.to_row("u")]).unwrap();
+        device.planner.tasks[0].title = "My offline edit".into();
+
+        assert_eq!(
+            pull(&server, "u", &device.planner, &device.snap, || "copy".into(), 5).unwrap_err(),
+            SyncError::Conflict {
+                table: "tasks",
+                count: 1
+            }
+        );
+        assert_eq!(device.planner.tasks[0].title, "My offline edit");
+        assert_eq!(
+            server.select_all("tasks").unwrap()[0]["title"],
+            "From another device"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_server_row_stops_the_pull() {
+        let server = Fake::default();
+        server
+            .tables
+            .borrow_mut()
+            .entry("classes".into())
+            .or_default()
+            .insert("bad".into(), Obj::new());
+        assert_eq!(
+            pull(
+                &server,
+                "u",
+                &Planner::default(),
+                &Snapshot::default(),
+                || "copy".into(),
+                5
+            )
+            .unwrap_err(),
+            SyncError::UnreadableRows { count: 1 }
+        );
     }
 
     #[test]

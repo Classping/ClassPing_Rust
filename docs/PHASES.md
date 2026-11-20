@@ -6,6 +6,11 @@ generated_by: skills-for-architects
 
 # Phases: the work plan
 
+The signed-in storage direction changed on 2026-11-20. See
+[ONLINE_FIRST_PLAN.md](ONLINE_FIRST_PLAN.md) for the active cloud-authoritative
+planner plan. The local-first and per-device storage decisions below document
+the released behavior and the migration baseline.
+
 The step-by-step plan for the native app's phases 1–5. The goal, each
 phase's exit gate and the Tauri cleanup plan (from the original plan,
 RustPrep) are under [Background](#background) at the end. Each step is one
