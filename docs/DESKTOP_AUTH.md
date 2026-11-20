@@ -8,7 +8,8 @@ Phase 3c implements the native half. The behaviour source is the web repo's
 
 1. The app makes 32 bytes of OS randomness, holds the lowercase 64-character
    state in memory, and opens
-   `https://classping.space/desktop-auth?state=…` in the system browser.
+   `https://classping.space/desktop-auth?state=…&client=native` in the system
+   browser. `client=native` makes the web answer on `classping-native://`.
 2. For phase 3 development, the student pastes the returned
    `classping-native://auth?ticket=…&state=…` URL into Settings. Phase 4c will
    register the scheme and hand that URL to the same parser automatically.
@@ -29,26 +30,26 @@ Only public build configuration is allowed:
 - `CLASSPING_SUPABASE_URL` (used by 3d)
 - `CLASSPING_SUPABASE_ANON_KEY` (used by 3d)
 
-## Web PR still required
+## Web change (done locally, not pushed)
 
-Do this in the web repo as its own PR; do not make it from the desktop repo.
+Web repo branch `feat/desktop-native-callback`, commit `c90c020`:
 
-- In `lib/desktop-auth.ts`, have `desktopCallbackUrl` return
-  `classping-native://auth?...` instead of `classping://auth?...`.
-- Update `lib/desktop-auth.test.ts` to expect the new scheme.
-- In `app/(app)/desktop-auth/page.tsx`, accept only URLs beginning with
-  `classping-native://` in the ticket response check.
-- Keep `/api/desktop/ticket` shape validation, the 60-second ticket lifetime,
-  explicit “Open ClassPing” press, authentication, and rate limit unchanged.
-- Update the old Tauri flow deliberately: it currently registers and parses
-  `classping://`. Either let it accept both schemes during migration or keep
-  the server response selectable by client version. Do not silently break
-  installed Tauri clients.
+- `lib/desktop-auth.ts` adds `DesktopClient`, `parseDesktopClient` and
+  `desktopCallbackScheme`. `desktopCallbackUrl`, `desktopAuthPath` and
+  `emailSignInPath` take the client, defaulting to Tauri.
+- `/desktop-auth` reads `client`, keeps it through Google, email and
+  "Use another account" round trips, posts it to `/api/desktop/ticket`, and
+  only follows a link on the scheme it asked for.
+- `/api/desktop/ticket` picks the scheme from `client`; it grants nothing.
+  Ticket lifetime, shape checks, explicit "Open ClassPing" press,
+  authentication and the rate limit are unchanged.
+- Installed Tauri clients send no `client`, so they still get `classping://`.
+- Tests added; web typecheck, lint and 1418 tests pass.
 
 ## Live blockers and checks
 
-- Dashboard.md §5 must allow the `classping-native://auth` return before a
-  real-account test can pass.
+- Dashboard.md §5: done by Kelvin (2026-11-19). The web change above must
+  be deployed before a real-account test can pass.
 - Phase 4c must register the scheme in macOS Info.plist and the Windows
   installer before automatic return can be tested.
 - Real Clerk redemption, token rotation, live Supabase RLS, and Windows
