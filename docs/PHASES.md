@@ -407,6 +407,11 @@ on 2026-11-19, numbers unchanged).
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-20: Local release without CI: `scripts/release-local.sh` builds
+  the unsigned 0.2.0 `.dmg` and an NSIS Windows installer cross-compiled on
+  the Mac (static C runtime, icon embedded, built-in keys checked public).
+  Not yet run on Windows: the installer, toasts (shortcut AUMID) and links.
+
 - 2026-11-19: 2g Accessibility, PR #7: theme contrast test (all four
   themes), reduced motion from the OS. Screen-reader pass still open.
 - 2026-11-19: 2f Recent pings and Join, PR #6: web tests ported; Join

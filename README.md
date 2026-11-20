@@ -66,6 +66,21 @@ cargo build --release -p classping-app
 
 CI runs all four on macOS and Windows for every branch push.
 
+## Building the installers on a Mac
+
+`scripts/release-local.sh` builds both installers without GitHub Actions:
+the Mac `.dmg` (Apple Silicon + Intel) and the Windows installer,
+cross-compiled with `cargo-xwin` and packed with NSIS
+(`packaging/windows/ClassPing.nsi`, the twin of the CI's `ClassPing.iss`).
+Both are unsigned, so the first launch shows a warning. The one-time setup
+is at the top of the script. Sign-in and sync keys are read from `.env.local`
+(public values only; the script refuses secret ones).
+
+```sh
+scripts/release-local.sh                       # → dist/
+scripts/release-local.sh --web ../classpingweb/ClassPing   # also copy into the site
+```
+
 ## Layout
 
 | Path | What's in it |
