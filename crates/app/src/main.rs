@@ -13,6 +13,7 @@
 mod auth;
 mod classes;
 mod grades;
+mod imports;
 mod nav;
 mod note_view;
 mod pings;
@@ -106,6 +107,8 @@ struct State {
     /// moving SQLite or Slint state off the UI thread.
     auth: Arc<Mutex<auth::State>>,
     secrets: Arc<dyn SecretStore>,
+    /// Settings' schedule import: the open preview and any feed request.
+    imports: imports::State,
 }
 
 impl State {
@@ -243,6 +246,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         class_detail: None,
         auth: Arc::new(Mutex::new(auth_state)),
         secrets,
+        imports: imports::State::default(),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -373,6 +377,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // Dev-only: open Settings with this .ics or .csv already previewed, so
+    // snapshots can show the review step without a file picker.
+    if let Ok(path) = std::env::var("CLASSPING_IMPORT") {
+        let mut s = state.borrow_mut();
+        match std::fs::read_to_string(&path) {
+            Err(e) => s.imports.error = format!("Could not read that file: {e}"),
+            Ok(text) if path.ends_with(".csv") => {
+                preview_one_time(
+                    &mut s,
+                    classping_domain::imports::parse_csv_default(&text),
+                    "No classes found.",
+                );
+            }
+            Ok(text) => {
+                preview_one_time(
+                    &mut s,
+                    classping_domain::imports::parse_ics_default(&text, now()),
+                    "Nothing found.",
+                );
+            }
+        }
+        s.screen = nav::Screen::Settings;
+        s.settings = settings::Form::open(&s.profile);
+        show_settings(&window, &s);
+        show_place(&window, &s);
+    }
+
     if let Some(path) = std::env::var_os("CLASSPING_SNAPSHOT") {
         let weak = window.as_weak();
         Timer::single_shot(Duration::from_millis(1500), move || {
@@ -404,6 +435,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_week(window, state);
     wire_pings(window, state);
     wire_auth(window, state);
+    wire_imports(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -1606,10 +1638,353 @@ fn show_settings(w: &AppWindow, s: &State) {
         needs_adoption: auth.needs_adoption,
         planner_on_device: s.planner_on_device,
         sync_detail: sync_detail.into(),
+        import_url: s.imports.url.clone().into(),
+        import_busy: s.imports.busy,
+        import_error: s.imports.error.clone().into(),
+        import_status: s.imports.status.clone().into(),
+        import_summary: s.imports.summary().into(),
+        import_ready: s.imports.preview.is_some(),
+        import_has_term: classping_domain::imports::should_offer_term(&s.profile, s.imports.term()),
+        import_use_term: s.imports.use_term,
     });
+    show_imports(w, s);
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
+}
+
+/// The saved feeds and, while a feed preview is open, its tickable lines.
+fn show_imports(w: &AppWindow, s: &State) {
+    let at = now_ms();
+    w.set_feeds(model(
+        classping_domain::imports::profile_feeds(&s.profile)
+            .iter()
+            .map(|feed| FeedRow {
+                id: feed.id.clone().into(),
+                label: feed.label.clone().into(),
+                detail: classping_domain::imports::last_synced_label(feed, at).into(),
+            })
+            .collect(),
+    ));
+    w.set_import_choices(model(
+        s.imports
+            .preview
+            .as_ref()
+            .map(imports::preview_rows)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|row| ImportChoiceRow {
+                key: row.key.into(),
+                title: row.title.into(),
+                detail: row.detail.into(),
+                on: row.on,
+            })
+            .collect(),
+    ));
+}
+
+/// Where the web's import routes live. `CLASSPING_WEB_URL` points a
+/// development build at a local Next.js server (http is allowed only there).
+fn web_base() -> String {
+    std::env::var("CLASSPING_WEB_URL").unwrap_or_else(|_| "https://classping.space".into())
+}
+
+/// Ask a file picker for a schedule file and read it, refusing anything too
+/// large to be one. `Ok(None)` means the student closed the picker.
+fn pick_text(title: &str, filter: &str, extensions: &[&str]) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter(filter, extensions)
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("Could not read that file: {e}"))?
+        .len();
+    if size > imports::MAX_FILE_BYTES {
+        return Err("That file is too large to be a schedule.".into());
+    }
+    std::fs::read_to_string(&path)
+        .map(Some)
+        .map_err(|e| format!("Could not read that file: {e}"))
+}
+
+/// Show a one-time import's plan for review. Nothing is written yet.
+fn preview_one_time(s: &mut State, found: classping_domain::imports::ImportResult, empty: &str) {
+    if found.classes.is_empty() && found.tasks.is_empty() {
+        s.imports.error = empty.into();
+        return;
+    }
+    let live = s.classes.iter().filter(|c| c.deleted_at.is_none()).count();
+    // The desktop has no plan entitlement yet and its class editor isn't
+    // capped either, so the import isn't. `plan_import` keeps the web's
+    // free-plan rule ready for when the desktop learns about Pro.
+    let plan = classping_domain::imports::plan_import(&found, live, true);
+    s.imports.preview = Some(imports::Preview::OneTime {
+        plan,
+        term: found.term,
+    });
+}
+
+/// Fetch a saved feed through the web's `/api/import/ics` with the student's
+/// session, off the UI thread. The answer comes back through the inbox.
+fn load_feed(w: &AppWindow, s: &mut State, feed: classping_domain::imports::SavedFeed) {
+    s.imports.reset_preview();
+    s.imports.busy = true;
+    s.imports.generation += 1;
+    let generation = s.imports.generation;
+    let (auth, secrets) = (Arc::clone(&s.auth), Arc::clone(&s.secrets));
+    let inbox = Arc::clone(&s.imports.inbox);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let fetch = |force| -> Result<_, classping_sync::client::SyncError> {
+            let jwt = sync_driver::session_token(&auth, &secrets, now_ms() / 1_000, force)?;
+            classping_sync::import_client::ImportClient::new(&web_base())?.calendar(&jwt.jwt, &feed.url)
+        };
+        // A token can expire between the check and the request: refresh once.
+        let result = match fetch(false) {
+            Err(classping_sync::client::SyncError::Http { status: 401, .. }) => fetch(true),
+            other => other,
+        }
+        .map_err(|error| feed_error(&error));
+        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, feed, result));
+        let _ = weak.upgrade_in_event_loop(|w| w.invoke_import_arrived());
+    });
+}
+
+/// A student-facing line for a failed feed request.
+fn feed_error(error: &classping_sync::client::SyncError) -> String {
+    use classping_sync::client::SyncError;
+    match error {
+        SyncError::Http { status: 403, .. } => "Calendar feeds need ClassPing Pro on your account.".into(),
+        SyncError::Http { message, .. } => message.clone(),
+        SyncError::Network(_) => "Couldn't reach ClassPing. Check your connection and try again.".into(),
+        SyncError::Config(message) if message == "signed out" => "Sign in to use calendar feeds.".into(),
+        other => format!("Couldn't import that calendar: {other}"),
+    }
+}
+
+/// Commit the reviewed preview in one transaction, then forget it.
+fn apply_preview(s: &mut State) -> Result<usize, String> {
+    use classping_domain::imports::{
+        apply_term, mark_synced, profile_feeds, should_offer_term, with_feeds, with_fresh_ids,
+    };
+    let Some(preview) = s.imports.preview.clone() else {
+        return Ok(0);
+    };
+    let at = now_ms();
+    let term = s
+        .imports
+        .term()
+        .filter(|term| s.imports.use_term && should_offer_term(&s.profile, Some(term)))
+        .cloned();
+    let mut profile = term.as_ref().map(|term| apply_term(&s.profile, term));
+    let (classes, tasks, removed_classes, removed_tasks) = match &preview {
+        imports::Preview::OneTime { plan, .. } => {
+            let (classes, tasks) = with_fresh_ids(&plan.classes, &plan.tasks, new_id);
+            (classes, tasks, Vec::new(), Vec::new())
+        }
+        imports::Preview::Feed {
+            feed, plan, accepted, ..
+        } => {
+            let write = classping_sync::imports::plan_writes(plan, accepted);
+            let (classes, tasks) = classping_sync::imports::feed_rows(&write, &s.classes, &s.tasks, new_id);
+            let base = profile.take().unwrap_or_else(|| s.profile.clone());
+            profile = Some(with_feeds(
+                &base,
+                &mark_synced(&profile_feeds(&base), &feed.id, at),
+            ));
+            (classes, tasks, write.remove_class_ids, write.remove_task_ids)
+        }
+    };
+    let changed = classes.len() + tasks.len() + removed_classes.len() + removed_tasks.len();
+    let write = classping_storage::ImportWrite {
+        classes: &classes,
+        tasks: &tasks,
+        remove_class_ids: &removed_classes,
+        remove_task_ids: &removed_tasks,
+        profile: profile.as_ref(),
+    };
+    s.db.apply_import(&write, at)
+        .map_err(|e| format!("Nothing was imported: {e}"))?;
+    s.reload().map_err(|e| e.to_string())?;
+    s.imports.reset_preview();
+    Ok(changed)
+}
+
+fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let act = |f: fn(&AppWindow, &mut State)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move || {
+            if let Some(w) = weak.upgrade() {
+                let mut s = st.borrow_mut();
+                f(&w, &mut s);
+                show_settings(&w, &s);
+            }
+        }
+    };
+    let with_text = |f: fn(&AppWindow, &mut State, &str)| {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        move |text: SharedString| {
+            if let Some(w) = weak.upgrade() {
+                let mut s = st.borrow_mut();
+                f(&w, &mut s, &text);
+                show_settings(&w, &s);
+            }
+        }
+    };
+    window.on_import_ics(act(|_, s| {
+        s.imports.reset_preview();
+        match pick_text("Import a calendar", "Calendar", &["ics"]) {
+            Ok(None) => {}
+            Err(e) => s.imports.error = e,
+            Ok(Some(text)) => match imports::ics_problem(&text) {
+                Some(problem) => s.imports.error = problem.into(),
+                None => {
+                    let found = classping_domain::imports::parse_ics_default(&text, now());
+                    preview_one_time(s, found, "No classes or deadlines were found in that calendar.");
+                }
+            },
+        }
+    }));
+    window.on_import_csv(act(|_, s| {
+        s.imports.reset_preview();
+        match pick_text("Import a class schedule", "Schedule", &["csv", "tsv", "txt"]) {
+            Ok(None) => {}
+            Err(e) => s.imports.error = e,
+            Ok(Some(text)) => {
+                let found = classping_domain::imports::parse_csv_default(&text);
+                // A CSV is a schedule: deadlines alone don't count as one.
+                let found = if found.classes.is_empty() {
+                    Default::default()
+                } else {
+                    found
+                };
+                preview_one_time(
+                    s,
+                    found,
+                    "No classes were found. Include Course, Days, Start, and End columns.",
+                );
+            }
+        }
+    }));
+    {
+        // Typing only records the text: redrawing would move the caret.
+        let st = Rc::clone(state);
+        window.on_import_url(move |text| st.borrow_mut().imports.url = text.into());
+    }
+    window.on_import_feed(act(|w, s| {
+        use classping_domain::imports::{
+            MAX_FEEDS, SavedFeed, feed_label_from_url, profile_feeds, upsert_feed, with_feeds,
+        };
+        let url = s.imports.url.trim().to_owned();
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("webcal://"))
+        {
+            s.imports.error = "Paste the full calendar link, starting with https://.".into();
+            return;
+        }
+        // Calendar apps hand out webcal:// links; the server fetches https.
+        let url = if lower.starts_with("webcal://") {
+            format!("https://{}", &url[9..])
+        } else {
+            url
+        };
+        let feeds = profile_feeds(&s.profile);
+        let feed = match feeds.iter().find(|feed| feed.url == url) {
+            Some(feed) => feed.clone(),
+            None if feeds.len() >= MAX_FEEDS => {
+                s.imports.error = format!("You can save {MAX_FEEDS} feeds. Remove one first.");
+                return;
+            }
+            None => {
+                let feed = SavedFeed {
+                    id: new_id(),
+                    label: feed_label_from_url(&url),
+                    url,
+                    last_synced_at: 0,
+                };
+                // Saved before the fetch, so a feed that is briefly down is
+                // still in the list to retry rather than pasted again.
+                let profile = with_feeds(&s.profile, &upsert_feed(&feeds, feed.clone()));
+                if let Err(e) = s.db.save_profile(&profile, now_ms()) {
+                    s.imports.error = format!("Could not save the feed: {e}");
+                    return;
+                }
+                s.profile = profile;
+                feed
+            }
+        };
+        s.imports.url.clear();
+        load_feed(w, s, feed);
+    }));
+    window.on_feed_refresh(with_text(|w, s, id| {
+        if let Some(feed) = classping_domain::imports::profile_feeds(&s.profile)
+            .into_iter()
+            .find(|feed| feed.id == id)
+        {
+            load_feed(w, s, feed);
+        }
+    }));
+    window.on_feed_remove(with_text(|_, s, id| {
+        use classping_domain::imports::{profile_feeds, remove_feed, with_feeds};
+        let profile = with_feeds(&s.profile, &remove_feed(&profile_feeds(&s.profile), id));
+        match s.db.save_profile(&profile, now_ms()) {
+            Err(e) => s.imports.error = format!("Could not remove the feed: {e}"),
+            Ok(()) => {
+                s.profile = profile;
+                if matches!(&s.imports.preview, Some(imports::Preview::Feed { feed, .. }) if feed.id == id) {
+                    s.imports.reset_preview();
+                }
+                // Rows it already added stay: they are the student's now.
+                s.imports.status = "Feed removed. What it added stays in your planner.".into();
+            }
+        }
+    }));
+    window.on_import_toggle(with_text(|_, s, key| s.imports.toggle(key)));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_import_term(move |on| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.imports.use_term = on;
+            show_settings(&w, &s);
+        });
+    }
+    window.on_import_apply(act(|w, s| match apply_preview(s) {
+        Err(e) => s.imports.error = e,
+        Ok(changed) => {
+            s.imports.status = imports::applied_message(changed);
+            s.settings = settings::Form::open(&s.profile);
+            refresh(w, s);
+        }
+    }));
+    window.on_import_cancel(act(|_, s| {
+        // A request still in flight is dropped when it lands.
+        s.imports.generation += 1;
+        s.imports.busy = false;
+        s.imports.reset_preview();
+    }));
+    window.on_import_arrived(act(|_, s| {
+        let arrival = s.imports.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some((generation, feed, result)) = arrival else {
+            return;
+        };
+        if generation != s.imports.generation {
+            return;
+        }
+        s.imports.busy = false;
+        match result {
+            Err(e) => s.imports.error = e,
+            Ok(found) => {
+                // Reconciled against the unfiltered rows, deleted ones too, so
+                // a row the student deleted is never resurrected.
+                let plan = classping_sync::imports::reconcile_feed(&feed.id, &found, &s.classes, &s.tasks);
+                s.imports.preview = Some(imports::feed_preview(feed, plan, found.term));
+            }
+        }
+    }));
 }
 
 /// Redraw only the Account card after a background auth request. Rebuilding

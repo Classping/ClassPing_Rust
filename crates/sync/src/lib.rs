@@ -16,6 +16,8 @@ pub mod client;
 pub mod columns;
 pub mod engine;
 pub mod hash;
+pub mod import_client;
+pub mod imports;
 pub mod map;
 pub mod merge;
 #[cfg(test)]

@@ -15,11 +15,11 @@ import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
 import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
-import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck } from "settings.slint";
+import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -136,6 +136,8 @@ export component AppWindow inherits Window {
     in property <GradesData> grades;
     in property <[BandRow]> scale-rows;
     in property <ScaleCheck> scale-check;
+    in property <[FeedRow]> feeds;
+    in property <[ImportChoiceRow]> import-choices;
     in property <GradeEditorData> grade-editor;
     in property <StudyData> study;
     in property <WeekData> week;
@@ -255,6 +257,18 @@ export component AppWindow inherits Window {
     callback account-sign-out();
     callback account-adopt(bool);
     callback account-storage(bool);
+    callback import-ics();
+    callback import-csv();
+    callback import-url(string);
+    callback import-feed();
+    callback import-toggle(string);
+    callback import-term(bool);
+    callback import-apply();
+    callback import-cancel();
+    callback feed-refresh(string);
+    callback feed-remove(string);
+    // Internal: a background feed request finished (main.rs posts this).
+    callback import-arrived();
     callback restore-mode(bool);
     callback restore-confirm();
     callback trash-restore(string);
@@ -615,6 +629,18 @@ export component AppWindow inherits Window {
                     sign-out => { root.account-sign-out(); }
                     adopt(bring) => { root.account-adopt(bring); }
                     storage(device-only) => { root.account-storage(device-only); }
+                    feeds: root.feeds;
+                    import-choices: root.import-choices;
+                    import-ics => { root.import-ics(); }
+                    import-csv => { root.import-csv(); }
+                    import-url(t) => { root.import-url(t); }
+                    import-feed => { root.import-feed(); }
+                    import-toggle(k) => { root.import-toggle(k); }
+                    import-term(on) => { root.import-term(on); }
+                    import-apply => { root.import-apply(); }
+                    import-cancel => { root.import-cancel(); }
+                    feed-refresh(id) => { root.feed-refresh(id); }
+                    feed-remove(id) => { root.feed-remove(id); }
                 }
             }
         }

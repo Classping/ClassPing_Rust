@@ -73,7 +73,11 @@ pub fn browser_url(origin: &str, state: &str) -> Result<String, AuthError> {
     }
     url.set_path("/desktop-auth");
     url.set_query(None);
-    url.query_pairs_mut().append_pair("state", state);
+    // `client=native` asks the web for a classping-native:// return; without
+    // it the page answers on the Tauri shell's classping:// scheme.
+    url.query_pairs_mut()
+        .append_pair("state", state)
+        .append_pair("client", "native");
     Ok(url.into())
 }
 
@@ -539,7 +543,7 @@ mod tests {
         assert!(is_ticket(TICKET));
         assert_eq!(
             browser_url("https://classping.space/anything", STATE).unwrap(),
-            format!("https://classping.space/desktop-auth?state={STATE}")
+            format!("https://classping.space/desktop-auth?state={STATE}&client=native")
         );
         assert_eq!(
             parse_callback(&callback(TICKET, STATE)).unwrap(),

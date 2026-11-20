@@ -694,6 +694,55 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+
+    /// Write a reviewed import or feed refresh as one commit: the planner is
+    /// never half-way through it. Removals are soft deletes sharing one stamp
+    /// and take a class's own tasks, notes and grades along, exactly as
+    /// `delete_class` does, so Recently Deleted restores the set as one piece
+    /// (web: `applyFeedWrites` in `lib/store.tsx`).
+    pub fn apply_import(&mut self, write: &ImportWrite<'_>, now_ms: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for c in write.classes {
+            write_class(&tx, c, now_ms)?;
+        }
+        for t in write.tasks {
+            write_task(&tx, t, now_ms)?;
+        }
+        for id in write.remove_class_ids {
+            for table in ["classes", "tasks", "notes", "grades"] {
+                let column = if table == "classes" { "id" } else { "class_id" };
+                tx.execute(
+                    &format!(
+                        "UPDATE {table} SET deleted_at = ?2, updated_at = ?2
+                         WHERE {column} = ?1 AND deleted_at IS NULL"
+                    ),
+                    params![id, now_ms],
+                )?;
+            }
+        }
+        for id in write.remove_task_ids {
+            tx.execute(
+                "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+                params![id, now_ms],
+            )?;
+        }
+        if let Some(p) = write.profile {
+            write_profile(&tx, p, now_ms)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+/// Everything one import commits together. Rows are upserts, so a feed's
+/// accepted updates and its new rows travel the same way.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ImportWrite<'a> {
+    pub classes: &'a [ClassItem],
+    pub tasks: &'a [TaskItem],
+    pub remove_class_ids: &'a [String],
+    pub remove_task_ids: &'a [String],
+    pub profile: Option<&'a Profile>,
 }
 
 // The SQL for each write lives once, in free functions over any connection.
@@ -1441,5 +1490,55 @@ mod tests {
             Err(StorageError::FutureSchema { found: 99, .. })
         ));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_import_lands_whole_and_removals_share_one_stamp() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        db.upsert_task(&task("t1"), 1).unwrap();
+        let mut lone = task("t2");
+        lone.class_id = "art".into();
+        db.upsert_task(&lone, 1).unwrap();
+
+        let mut bad = task("bad");
+        bad.estimate_minutes = Some(5000);
+        let profile = Profile {
+            username: "Sam".into(),
+            ..Profile::default()
+        };
+        let failed = ImportWrite {
+            tasks: std::slice::from_ref(&bad),
+            remove_class_ids: &["bio".to_string()],
+            profile: Some(&profile),
+            ..ImportWrite::default()
+        };
+        assert!(db.apply_import(&failed, 2).is_err());
+        assert!(
+            db.classes().unwrap()[0].deleted_at.is_none(),
+            "a failed import changes nothing"
+        );
+        assert_eq!(db.profile().unwrap().username, "");
+
+        let added = class("chem");
+        let write = ImportWrite {
+            classes: std::slice::from_ref(&added),
+            remove_class_ids: &["bio".to_string()],
+            remove_task_ids: &["t2".to_string()],
+            profile: Some(&profile),
+            ..ImportWrite::default()
+        };
+        db.apply_import(&write, 7).unwrap();
+        let classes = db.classes().unwrap();
+        let bio = classes.iter().find(|c| c.id == "bio").unwrap();
+        assert_eq!(bio.deleted_at, Some(7));
+        assert!(classes.iter().any(|c| c.id == "chem" && c.deleted_at.is_none()));
+        assert!(db.tasks().unwrap().iter().all(|t| t.deleted_at == Some(7)));
+        assert_eq!(db.profile().unwrap().username, "Sam");
+        // One stamp means restoring the class brings its own task back.
+        db.restore_class("bio", 8).unwrap();
+        let tasks = db.tasks().unwrap();
+        assert!(tasks.iter().find(|t| t.id == "t1").unwrap().deleted_at.is_none());
+        assert_eq!(tasks.iter().find(|t| t.id == "t2").unwrap().deleted_at, Some(7));
     }
 }
