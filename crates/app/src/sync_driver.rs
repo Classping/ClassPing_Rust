@@ -252,7 +252,7 @@ impl Remote for Guarded<'_> {
     }
 }
 
-fn token(
+pub fn session_token(
     auth_state: &Arc<Mutex<auth::State>>,
     secrets: &Arc<dyn SecretStore>,
     now_seconds: i64,
@@ -318,7 +318,7 @@ pub fn pull(
         waiting = engine::pending_count_scoped(&planner, &snapshot, account, include_lists);
         let sb = client()?;
         let run = |force| -> Result<engine::Pulled, SyncError> {
-            let jwt = token(&auth_state, &secrets, now_ms / 1_000, force)?;
+            let jwt = session_token(&auth_state, &secrets, now_ms / 1_000, force)?;
             let signed = Signed {
                 client: &sb,
                 token: &jwt.jwt,
@@ -396,7 +396,7 @@ pub fn push(
         waiting = engine::pending_count_scoped(&planner, &snapshot, account, include_lists);
         let sb = client()?;
         let mut run = |force: bool, snapshot: &mut Snapshot| -> Result<usize, SyncError> {
-            let jwt = token(&auth_state, &secrets, now_ms / 1_000, force)?;
+            let jwt = session_token(&auth_state, &secrets, now_ms / 1_000, force)?;
             let signed = Signed {
                 client: &sb,
                 token: &jwt.jwt,

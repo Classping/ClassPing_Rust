@@ -38,7 +38,18 @@ export struct SettingsData {
     needs-adoption: bool,
     planner-on-device: bool,
     sync-detail: string,
+    import-url: string,
+    import-busy: bool,
+    import-error: string,
+    import-status: string,
+    import-summary: string,
+    import-ready: bool,
+    import-has-term: bool,
+    import-use-term: bool,
 }
+
+export struct FeedRow { id: string, label: string, detail: string }
+export struct ImportChoiceRow { key: string, title: string, detail: string, on: bool }
 
 // One band of a custom grading scale, as typed.
 export struct BandRow {
@@ -198,6 +209,8 @@ export component SettingsScreen inherits Rectangle {
     in property <SettingsData> data;
     in property <[BandRow]> scale-rows;
     in property <ScaleCheck> scale-check;
+    in property <[FeedRow]> feeds;
+    in property <[ImportChoiceRow]> import-choices;
     callback set-scale(string);
     callback scale-band(int, string, string);
     callback scale-add();
@@ -217,6 +230,16 @@ export component SettingsScreen inherits Rectangle {
     callback sign-out();
     callback adopt(bool);
     callback storage(bool);
+    callback import-ics();
+    callback import-csv();
+    callback import-url(string);
+    callback import-feed();
+    callback import-toggle(string);
+    callback import-term(bool);
+    callback import-apply();
+    callback import-cancel();
+    callback feed-refresh(string);
+    callback feed-remove(string);
     ScrollView {
         VerticalLayout {
             padding: 48px;
@@ -358,6 +381,56 @@ export component SettingsScreen inherits Rectangle {
                         wrap: word-wrap;
                     }
                 }
+            }
+            Card {
+                title: "Import your schedule";
+                hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton { text: "Choose ICS"; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
+                    PillButton { text: "Choose CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
+                }
+                if root.data.signed-in: VerticalLayout {
+                    spacing: 10px;
+                    Field {
+                        label: "Saved calendar feed";
+                        placeholder: "https://school.example/calendar.ics";
+                        text: root.data.import-url;
+                        edited(t) => { root.import-url(t); }
+                    }
+                    HorizontalLayout { alignment: start; PillButton { text: root.data.import-busy ? "Checking…" : "Preview feed"; enabled: !root.data.import-busy && root.data.import-url != ""; clicked => { root.import-feed(); } } }
+                    for feed in root.feeds: Rectangle {
+                        min-height: feed-line.preferred-height;
+                        border-radius: 14px;
+                        background: Theme.input;
+                        feed-line := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: feed.label; font-size: 14px; font-weight: 650; color: Theme.ink; }
+                                Text { text: feed.detail; font-size: 12.5px; color: Theme.muted-2; }
+                            }
+                            PillButton { text: "Refresh"; kind: PillKind.soft; height: 34px; clicked => { root.feed-refresh(feed.id); } }
+                            PillButton { text: "Remove"; kind: PillKind.soft; height: 34px; clicked => { root.feed-remove(feed.id); } }
+                        }
+                    }
+                }
+                if root.data.import-ready: VerticalLayout {
+                    spacing: 10px;
+                    Text { text: root.data.import-summary; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
+                    for item in root.import-choices: Chip { text: item.title + " · " + item.detail; on: item.on; clicked => { root.import-toggle(item.key); } }
+                    if root.data.import-has-term: Chip { text: "Use the suggested semester dates"; on: root.data.import-use-term; clicked => { root.import-term(!root.data.import-use-term); } }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton { text: "Apply import"; clicked => { root.import-apply(); } }
+                        PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.import-cancel(); } }
+                    }
+                }
+                FormError { message: root.data.import-error; }
+                if root.data.import-status != "": Text { text: root.data.import-status; font-size: 13.5px; color: Theme.good; wrap: word-wrap; }
             }
             Card {
                 title: "Needs attention";
