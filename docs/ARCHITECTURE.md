@@ -29,6 +29,16 @@ app ──► domain
   day) to every string Today shows, tested without a window. `main.rs` copies
   that into Slint types and wires callbacks. The `.slint` files only lay out.
 
+## Notes editing
+
+The Notes screen uses a local Wry child view for its document body because a
+Slint text input cannot style individual selected runs. `ui/rich-editor.js`
+handles visual formatting and standard keyboard shortcuts. The bundled
+`ui/note-markdown.js` is compiled from the web app's `lib/notes.ts`; it converts
+between the visual document and the existing Markdown storage and sync format.
+The child view loads no remote content. `app::rich_editor` handles its messages,
+saves the resulting note, and uses the native Word export and print actions.
+
 ## Time
 
 Deadlines are local wall-clock values: a calendar day and an optional time,

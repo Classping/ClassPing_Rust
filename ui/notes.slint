@@ -78,6 +78,15 @@ export struct NoteStatus {
     tone: string,
 }
 
+// The native window hosts a focused rich-text view over this rectangle.
+// Logical coordinates update when the window or sidebar changes size.
+export global RichEditorBounds {
+    in-out property <int> x;
+    in-out property <int> y;
+    in-out property <int> width;
+    in-out property <int> height;
+}
+
 // A toolbar button. A bare TouchArea, not a Pressable: taking focus would
 // collapse the text selection the command is about to act on.
 component ToolButton inherits Rectangle {
@@ -142,53 +151,15 @@ component ToolDivider inherits Rectangle {
     Rectangle { width: 1px; height: 18px; background: Theme.line; }
 }
 
-// The note's Markdown source with the web editor's toolbar commands.
-// Every command is computed in Rust; this only reports the text and the
-// selection and shows what comes back.
-component NoteSourceEditor inherits VerticalLayout {
-    in property <string> body;
-    in property <string> note-id;
+// Word-style controls for the embedded visual editor. The student never sees
+// the Markdown that is used to sync the note with other ClassPing clients.
+component NoteRichEditor inherits VerticalLayout {
     in property <NoteStatus> status;
-    callback edited(string);
-    callback format(string, string, int, int) -> NoteEdit;
-    callback table-tab(string, int, bool) -> NoteEdit;
-    callback caret(string, int);
-    callback save();
-    // The selection as last seen. A focus change resets the input's own
-    // anchor, so the toolbar reads these instead.
-    property <int> sel-anchor;
-    property <int> sel-cursor;
+    callback command(string);
     spacing: 8px;
 
-    // Another note was opened while this editor stayed on screen.
-    changed note-id => {
-        input.text = root.body;
-        root.sel-anchor = 0;
-        root.sel-cursor = 0;
-    }
-
     public function run(action: string) {
-        root.apply(root.format(action, input.text, root.sel-anchor, root.sel-cursor));
-    }
-
-    function apply(e: NoteEdit) {
-        if e.ok {
-            input.text = e.text;
-            input.set-selection-offsets(e.anchor, e.cursor);
-            root.sel-anchor = e.anchor;
-            root.sel-cursor = e.cursor;
-            root.edited(e.text);
-            root.caret(e.text, e.cursor);
-        }
-        input.focus();
-    }
-
-    function track() {
-        // `anchor-` and `cursor-position-byte-offset` are Slint's own
-        // TextInput offsets (UTF-8 bytes); the std TextEdit hides them.
-        root.sel-anchor = input.anchor-position-byte-offset;
-        root.sel-cursor = input.cursor-position-byte-offset;
-        root.caret(input.text, root.sel-cursor);
+        root.command(action);
     }
 
     // The document bar stays one row, like the web editor. Overflow can scroll
@@ -233,67 +204,23 @@ component NoteSourceEditor inherits VerticalLayout {
         vertical-stretch: 1;
         background: Theme.canvas;
         border-width: 0px;
-        sv := ScrollView {
+        rich-slot := Rectangle {
             x: 28px;
             y: 20px;
             width: parent.width - 56px;
             height: parent.height - 40px;
-            content-width: self.visible-width;
-            content-height: max(self.visible-height, input.preferred-height);
-            input := TextInput {
-                width: sv.visible-width;
-                text: root.body;
-                single-line: false;
-                wrap: word-wrap;
-                color: Theme.ink;
-                font-size: 15px;
-                selection-background-color: Theme.brand-soft;
-                selection-foreground-color: Theme.ink;
-                accessible-label: "Note body, Markdown";
-                edited => {
-                    root.edited(self.text);
-                    root.track();
-                }
-                cursor-position-changed(cpos) => {
-                    root.track();
-                    // Keep the caret in view (the std TextEdit's rule).
-                    if cpos.y + sv.content-y < 0px {
-                        sv.content-y = min(0px, -cpos.y);
-                    } else if cpos.y + sv.content-y > sv.visible-height - 20px {
-                        sv.content-y = min(0px, max(sv.visible-height - self.height, sv.visible-height - cpos.y - 20px));
-                    }
-                }
-                key-pressed(event) => {
-                    if (event.modifiers.control || event.modifiers.meta) && !event.modifiers.alt {
-                        if event.text == "s" || event.text == "S" {
-                            root.save();
-                            return accept;
-                        }
-                        if event.text == "b" || event.text == "B" {
-                            root.run("bold");
-                            return accept;
-                        }
-                        if event.text == "i" || event.text == "I" {
-                            root.run("italic");
-                            return accept;
-                        }
-                        if event.text == "u" || event.text == "U" {
-                            root.run("underline");
-                            return accept;
-                        }
-                    }
-                    // Tab walks a table's cells; elsewhere it stays a Tab.
-                    if event.text == Key.Tab || event.text == Key.Backtab {
-                        let e = root.table-tab(self.text, self.cursor-position-byte-offset, event.modifiers.shift || event.text == Key.Backtab);
-                        if e.ok {
-                            root.apply(e);
-                            return accept;
-                        }
-                    }
-                    reject
-                }
-            }
+            background: Theme.canvas;
+            changed absolute-position => { root.update-bounds(); }
+            changed width => { root.update-bounds(); }
+            changed height => { root.update-bounds(); }
         }
+    }
+
+    function update-bounds() {
+        RichEditorBounds.x = round(rich-slot.absolute-position.x / 1px);
+        RichEditorBounds.y = round(rich-slot.absolute-position.y / 1px);
+        RichEditorBounds.width = round(rich-slot.width / 1px);
+        RichEditorBounds.height = round(rich-slot.height / 1px);
     }
 
     HorizontalLayout {
@@ -534,6 +461,7 @@ export component NotesScreen inherits Rectangle {
     callback close();
     callback print-note();
     callback export-word();
+    callback command(string);
     background: Theme.canvas;
     HorizontalLayout {
         spacing: 0px;
@@ -721,16 +649,10 @@ export component NotesScreen inherits Rectangle {
                 if !root.editor.reading: VerticalLayout {
                     spacing: 0px;
                     vertical-stretch: 1;
-                    NoteSourceEditor {
-                        body: root.editor.body;
-                        note-id: root.editor.id;
+                    NoteRichEditor {
                         status: root.status;
                         vertical-stretch: 1;
-                        edited(t) => { root.field("body", t); }
-                        format(action, text, anchor, cursor) => { return root.format(action, text, anchor, cursor); }
-                        table-tab(text, cursor, back) => { return root.table-tab(text, cursor, back); }
-                        caret(text, cursor) => { root.caret(text, cursor); }
-                        save => { root.save(); }
+                        command(action) => { root.command(action); }
                     }
                     if root.editor.error != "": Text { text: root.editor.error; color: Theme.danger-ink; font-size: 14px; }
                     HorizontalLayout {

@@ -1,8 +1,8 @@
 //! ClassPing for macOS and Windows.
 //!
 //! Startup is local only: open the SQLite file in the OS's app-data folder,
-//! read the planner, draw Today. No network, no web view (PHASES.md, Goal).
-//! The window is Slint, compiled from `ui/` into this binary by `build.rs`.
+//! read the planner, draw Today. The window is Slint, compiled from `ui/`;
+//! Notes embeds a local OS text view for visual formatting.
 
 // Release builds on Windows shouldn't open a console window next to the app.
 #![cfg_attr(
@@ -17,6 +17,7 @@ mod imports;
 mod nav;
 mod note_view;
 mod pings;
+mod rich_editor;
 mod sample;
 mod settings;
 mod snapshot;
@@ -425,7 +426,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     show_settings(&window, &state.borrow());
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
-    wire_callbacks(&window, &state);
+    let rich_editor = Rc::new(RefCell::new(rich_editor::Controller::default()));
+    wire_callbacks(&window, &state, &rich_editor);
 
     // The same 800 ms window as the web coalesces a burst of local writes
     // into one push. This timer also notices reconnects and worker results.
@@ -584,6 +586,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     window.show()?;
+    // The native handle exists only after the window joins the event loop.
+    // Keep the child editor aligned when the window or sidebar resizes.
+    let rich_clock = Timer::default();
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(&state), Rc::clone(&rich_editor));
+    rich_clock.start(TimerMode::Repeated, Duration::from_millis(80), move || {
+        let Some(w) = weak.upgrade() else { return };
+        if let Err(error) = rich.borrow_mut().sync(&w, &st) {
+            let mut s = st.borrow_mut();
+            s.note_error = error;
+            show_notes(&w, &s);
+        }
+    });
     // Runs until Quit, not until the last window closes: a hidden window is
     // still ClassPing running, ringing reminders from the tray.
     slint::run_event_loop_until_quit()?;
@@ -824,7 +838,11 @@ fn set_open_at_login(s: &mut State, on: bool) {
     }
 }
 
-fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
+fn wire_callbacks(
+    window: &AppWindow,
+    state: &Rc<RefCell<State>>,
+    rich_editor: &Rc<RefCell<rich_editor::Controller>>,
+) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
     wire_task_editor(window, state);
@@ -834,7 +852,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_scale(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
-    wire_notes(window, state);
+    wire_notes(window, state, rich_editor);
     wire_study(window, state);
     wire_week(window, state);
     wire_pings(window, state);
@@ -1530,9 +1548,18 @@ fn save_note_draft(s: &mut State) {
     }
 }
 
-fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+fn wire_notes(
+    window: &AppWindow,
+    state: &Rc<RefCell<State>>,
+    rich_editor: &Rc<RefCell<rich_editor::Controller>>,
+) {
+    let rich = Rc::clone(rich_editor);
+    window.on_note_command(move |action| rich.borrow().command(&action));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_close(move || {
+        if rich.borrow().request("close") {
+            return;
+        }
         let mut s = st.borrow_mut();
         let blank_new = s.note_draft.as_ref().is_some_and(|draft| {
             draft.title.trim().is_empty()
@@ -1566,11 +1593,14 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_create(move || {
+        if rich.borrow().request("create") {
+            return;
+        }
         let mut s = st.borrow_mut();
         s.note_error.clear();
-        // A new note opens on its source, there is nothing to read yet.
+        // A new note opens in the visual editor.
         s.note_reading = false;
         s.note_draft = Some(Note {
             id: new_id(),
@@ -1590,8 +1620,11 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_select(move |id| {
+        if rich.borrow().request(&format!("select:{id}")) {
+            return;
+        }
         let mut s = st.borrow_mut();
         s.note_draft = s
             .notes
@@ -1626,16 +1659,22 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_save(move || {
+        if rich.borrow().request("save") {
+            return;
+        }
         let mut s = st.borrow_mut();
         save_note_draft(&mut s);
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_mode(move |reading| {
+        if reading && rich.borrow().request("preview") {
+            return;
+        }
         let mut s = st.borrow_mut();
         s.note_reading = reading;
         if let Some(w) = weak.upgrade() {
@@ -1693,32 +1732,14 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             eprintln!("ClassPing could not open {href}: {e}");
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_export_word(move || {
+        if rich.borrow().request("word") {
+            return;
+        }
         let draft = st.borrow().note_draft.clone();
         let Some(note) = draft else { return };
-        let name = note_title(&note)
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == ' ' || c == '-' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect::<String>();
-        let result = if let Some(path) = rfd::FileDialog::new()
-            .set_title("Export note as Microsoft Word")
-            .set_file_name(format!("{name}.docx"))
-            .add_filter("Microsoft Word document", &["docx"])
-            .save_file()
-        {
-            classping_domain::notes::document::word_bytes(&note)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string()))
-        } else {
-            Ok(())
-        };
+        let result = export_note_word(&note);
         if let Err(error) = result {
             let mut s = st.borrow_mut();
             s.note_error = format!("Could not export this note: {error}");
@@ -1727,13 +1748,14 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         }
     });
-    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
     window.on_note_print(move || {
+        if rich.borrow().request("print") {
+            return;
+        }
         let draft = st.borrow().note_draft.clone();
         let Some(note) = draft else { return };
-        let path = std::env::temp_dir().join(format!("classping-note-{}.html", uuid::Uuid::new_v4()));
-        let result = std::fs::write(&path, classping_domain::notes::document::print_html(&note))
-            .and_then(|()| open_print_page(&path));
+        let result = print_note(&note);
         if let Err(error) = result {
             let mut s = st.borrow_mut();
             s.note_error = format!("Could not open the print dialog: {error}");
@@ -1780,6 +1802,36 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         }
     });
+}
+
+fn export_note_word(note: &Note) -> Result<(), String> {
+    let name = note_title(note)
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Export note as Microsoft Word")
+        .set_file_name(format!("{name}.docx"))
+        .add_filter("Microsoft Word document", &["docx"])
+        .save_file()
+    else {
+        return Ok(());
+    };
+    let bytes = classping_domain::notes::document::word_bytes(note).map_err(|e| e.to_string())?;
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+fn print_note(note: &Note) -> Result<(), String> {
+    let path = std::env::temp_dir().join(format!("classping-note-{}.html", uuid::Uuid::new_v4()));
+    std::fs::write(&path, classping_domain::notes::document::print_html(note))
+        .and_then(|()| open_print_page(&path))
+        .map_err(|e| e.to_string())
 }
 
 fn open_print_page(path: &std::path::Path) -> std::io::Result<()> {

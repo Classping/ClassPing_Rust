@@ -20,7 +20,8 @@ classping-sync.workspace = true
 classping-integrations.workspace = true
 chrono.workspace = true
 directories.workspace = true
-slint.workspace = true
+slint = { workspace = true, features = ["raw-window-handle-06"] }
+wry = { version = "0.55.1", default-features = false }
 uuid.workspace = true
 rfd.workspace = true
 serde_json.workspace = true
