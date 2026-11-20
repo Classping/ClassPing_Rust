@@ -1,0 +1,20 @@
+[package]
+name = "update-sign"
+description = "Release tool: make the update signing key, write and sign latest.json. Never shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+minisign.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+classping-sync.workspace = true
+
+[lints]
+workspace = true

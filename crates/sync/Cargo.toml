@@ -15,6 +15,13 @@ thiserror.workspace = true
 url.workspace = true
 ureq.workspace = true
 getrandom.workspace = true
+minisign-verify.workspace = true
+sha2.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+# Tests sign manifests with a throwaway key; the app itself only verifies.
+minisign.workspace = true
 
 [lints]
 workspace = true
