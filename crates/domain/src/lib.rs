@@ -29,6 +29,7 @@ pub mod pings;
 pub mod profile_form;
 pub mod recovery;
 pub mod recurrence;
+pub mod reminders;
 pub mod study;
 pub mod task_form;
 pub mod task_view;
