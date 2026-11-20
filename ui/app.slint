@@ -4,7 +4,7 @@
 
 import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
-import { GlassCard, Icon, IconName, Pressable } from "components.slint";
+import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
@@ -74,6 +74,11 @@ component NavItem inherits Pressable {
 // instead of here (decision R-1, option b of the royalty-free licence).
 component AboutScreen inherits Rectangle {
     in property <string> version;
+    in property <string> update-status;
+    in property <bool> update-ready;
+    in property <bool> update-busy;
+    callback check-update();
+    callback download-update();
     VerticalLayout {
         padding: 48px;
         alignment: start;
@@ -86,13 +91,43 @@ component AboutScreen inherits Rectangle {
                 spacing: 6px;
                 Text { text: "ClassPing for desktop, version " + root.version; font-size: 17px; font-weight: 600; color: Theme.ink; }
                 Text {
-                    text: "Your classes and deadlines, right on time. On this device: Today, classes, tasks, Markdown notes, grades and GPA with your own scale, Recently Deleted, settings and backups the web app can read. Sign-in and sync arrive in later updates.";
+                    text: "Your classes and deadlines, right on time. Today, the week, classes, tasks, Markdown notes, grades and GPA, reminders, imports, backups, and sync with your ClassPing account when you sign in.";
                     font-size: 15px;
                     color: Theme.muted;
                     wrap: word-wrap;
                 }
                 Text { text: "Made by Kelvin Wilch · classping.space"; font-size: 15px; color: Theme.muted; }
                 Text { text: "Archivo typeface under the SIL Open Font Licence."; font-size: 13.5px; color: Theme.muted-2; }
+            }
+        }
+        GlassCard {
+            width: min(560px, root.width - 96px);
+            VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+                Text { text: "Updates"; font-size: 17px; font-weight: 600; color: Theme.ink; }
+                Text {
+                    text: "ClassPing checks when it opens. Updates are signed; nothing downloads or installs until you choose.";
+                    font-size: 13.5px;
+                    color: Theme.muted-2;
+                    wrap: word-wrap;
+                }
+                if root.update-status != "": Text { text: root.update-status; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    if root.update-ready: PillButton {
+                        text: root.update-busy ? "Downloading…" : "Download and open";
+                        enabled: !root.update-busy;
+                        clicked => { root.download-update(); }
+                    }
+                    PillButton {
+                        text: root.update-busy && !root.update-ready ? "Checking…" : "Check for updates";
+                        kind: PillKind.soft;
+                        enabled: !root.update-busy;
+                        clicked => { root.check-update(); }
+                    }
+                }
             }
         }
     }
@@ -119,6 +154,9 @@ export component AppWindow inherits Window {
     in property <[MenuEntry]> menu-entries;
     in property <string> celebrating-id;
     in property <string> app-version;
+    in property <string> update-status;
+    in property <bool> update-ready;
+    in property <bool> update-busy;
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
     in property <[ClassCard]> classes-archived;
@@ -274,6 +312,10 @@ export component AppWindow inherits Window {
     // Internal: a tray click or a later launch ("show", "login", "quit", "open <url>").
     callback external(string);
     callback settings-login(bool);
+    callback check-update();
+    callback download-update();
+    // Internal: a background update check or download finished.
+    callback update-arrived();
     callback restore-mode(bool);
     callback restore-confirm();
     callback trash-restore(string);
@@ -601,7 +643,14 @@ export component AppWindow inherits Window {
                     add => { root.menu-choose("task:assignment"); }
                     open-trash => { root.go(Screen.trash); }
                 }
-                if root.screen == Screen.about: AboutScreen { version: root.app-version; }
+                if root.screen == Screen.about: AboutScreen {
+                    version: root.app-version;
+                    update-status: root.update-status;
+                    update-ready: root.update-ready;
+                    update-busy: root.update-busy;
+                    check-update => { root.check-update(); }
+                    download-update => { root.download-update(); }
+                }
                 if root.screen == Screen.grades: GradesScreen {
                     data: root.grades;
                     select(id) => { root.grades-select(id); }

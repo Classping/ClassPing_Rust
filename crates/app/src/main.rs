@@ -26,6 +26,7 @@ mod tasks;
 mod today;
 mod trash;
 mod tray;
+mod update;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -117,6 +118,8 @@ struct State {
     notifier: Arc<dyn Notifier>,
     /// "Open at login" (opt-in): the OS's login items, or a fake in scripted runs.
     login: Box<dyn LoginItem>,
+    /// The About screen's update check and download.
+    update: update::State,
     /// The menu-bar / tray icon. `None` when the OS has none, and then
     /// closing the window quits as it always did.
     tray: Option<tray::Tray>,
@@ -170,6 +173,8 @@ const PLANNER_ON_DEVICE: &str = "sync.plannerOnDevice";
 const FIRED_REMINDERS: &str = "reminders.fired";
 /// The macOS bundle id and the Windows AppUserModelID set by the installer.
 const NOTICE_APP_ID: &str = "space.classping.native";
+/// The newest version a "new update" notification was shown for.
+const UPDATE_NOTIFIED: &str = "update.notified";
 /// The login entry's name: the LaunchAgent label on macOS, the `Run` value
 /// on Windows (where it is what Task Manager's Startup tab shows).
 const LOGIN_LABEL: &str = if cfg!(target_os = "windows") {
@@ -312,6 +317,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         notifier,
         login,
         tray: None,
+        update: update::State::default(),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -556,11 +562,163 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // The quiet launch check, once things have settled.
+    if !scripted {
+        let (weak, st) = (window.as_weak(), Rc::clone(&state));
+        Timer::single_shot(Duration::from_secs(5), move || {
+            if let Some(w) = weak.upgrade() {
+                start_update_check(&w, &mut st.borrow_mut(), false);
+            }
+        });
+    }
+
     window.show()?;
     // Runs until Quit, not until the last window closes: a hidden window is
     // still ClassPing running, ringing reminders from the tray.
     slint::run_event_loop_until_quit()?;
     Ok(())
+}
+
+/// Debug builds may point at a test manifest and key; release builds only
+/// ever trust the key compiled in by CI and the real manifest.
+fn update_source() -> (String, Option<String>) {
+    let url = classping_sync::update::MANIFEST_URL.to_owned();
+    let key = update::PUBLIC_KEY.map(str::to_owned);
+    if cfg!(debug_assertions) {
+        let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        (
+            env("CLASSPING_UPDATE_URL").unwrap_or(url),
+            env("CLASSPING_UPDATE_PUBLIC_KEY").or(key),
+        )
+    } else {
+        (url, key)
+    }
+}
+
+fn show_update(w: &AppWindow, s: &State) {
+    w.set_update_status(s.update.status.clone().into());
+    w.set_update_ready(s.update.release.is_some());
+    w.set_update_busy(s.update.busy);
+}
+
+/// Check for a newer release off the UI thread. `asked` is a button press;
+/// the launch check passes false and stays quiet when offline.
+fn start_update_check(w: &AppWindow, s: &mut State, asked: bool) {
+    if s.update.busy {
+        return;
+    }
+    s.update.busy = true;
+    if asked {
+        s.update.status = "Checking…".into();
+    }
+    show_update(w, s);
+    let inbox = Arc::clone(&s.update.inbox);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let (url, key) = update_source();
+        let result = classping_sync::update::check(&url, key.as_deref(), env!("CARGO_PKG_VERSION"));
+        let message = update::checked_message(&result, env!("CARGO_PKG_VERSION"), asked);
+        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Checked(result));
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            w.set_update_status(message.into());
+            w.invoke_update_arrived();
+        });
+    });
+}
+
+/// Where downloaded installers go: Downloads, or the temp folder.
+fn download_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .and_then(|d| d.download_dir().map(PathBuf::from))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_check_update(move || {
+            if let Some(w) = weak.upgrade() {
+                start_update_check(&w, &mut st.borrow_mut(), true);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_download_update(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let Some(release) = s.update.release.clone() else {
+                return;
+            };
+            if s.update.busy {
+                return;
+            }
+            s.update.busy = true;
+            s.update.status = format!("Downloading ClassPing {}…", release.version);
+            show_update(&w, &s);
+            let inbox = Arc::clone(&s.update.inbox);
+            let weak = w.as_weak();
+            std::thread::spawn(move || {
+                let result = classping_sync::update::download(&release, &download_dir());
+                *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Downloaded(result));
+                let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
+            });
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_update_arrived(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let outcome = s.update.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
+            s.update.busy = false;
+            match outcome {
+                Some(update::Outcome::Checked(result)) => {
+                    // The worker already wrote the line; keep it.
+                    s.update.status = w.get_update_status().into();
+                    s.update.release = result.ok().flatten();
+                    if let Some(release) = &s.update.release {
+                        notify_update_once(&s, release);
+                    }
+                }
+                Some(update::Outcome::Downloaded(Ok(file))) => {
+                    // Verified against the signed manifest; the student asked
+                    // for it, so open it for them to install.
+                    s.update.status = match SystemLinkOpener.open(&file.display().to_string()) {
+                        Ok(()) => update::opened_message(&file),
+                        Err(error) => {
+                            format!("Downloaded to {}, but couldn't open it: {error}", file.display())
+                        }
+                    };
+                }
+                Some(update::Outcome::Downloaded(Err(error))) => {
+                    s.update.status = format!("The update didn't download: {error}.");
+                }
+                None => {}
+            }
+            show_update(&w, &s);
+        });
+    }
+}
+
+/// One OS notification per new version, so a student who never opens About
+/// still hears about it, without being told again on every launch.
+fn notify_update_once(s: &State, release: &classping_sync::update::Release) {
+    let version = release.version.to_string();
+    if s.db.device_setting(UPDATE_NOTIFIED).ok().flatten().as_deref() == Some(version.as_str()) {
+        return;
+    }
+    if s.db.save_device_setting(UPDATE_NOTIFIED, &version).is_err() {
+        return;
+    }
+    let notifier = Arc::clone(&s.notifier);
+    let notice = classping_integrations::Notice {
+        title: format!("ClassPing {version} is available"),
+        body: "Open About ClassPing to download it.".into(),
+    };
+    std::thread::spawn(move || {
+        let _ = notifier.notify(notice);
+    });
 }
 
 /// What this launch asks of an already running copy: a link Windows passed
@@ -663,6 +821,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_auth(window, state);
     wire_imports(window, state);
     wire_external(window, state);
+    wire_update(window, state);
     let on = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
