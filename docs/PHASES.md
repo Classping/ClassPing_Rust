@@ -8,14 +8,15 @@ generated_by: skills-for-architects
 
 The signed-in storage direction changed on 2026-11-20. See
 [ONLINE_FIRST_PLAN.md](ONLINE_FIRST_PLAN.md) for the active cloud-authoritative
-planner plan. The local-first and per-device storage decisions below document
-the released behavior and the migration baseline.
+planner plan. The older local-first and per-device storage decisions below
+document the migration baseline; new signed-in desktop installations now
+default to account planner sync.
 
 The step-by-step plan for the native app's phases 1–5. The goal, each
 phase's exit gate and the Tauri cleanup plan (from the original plan,
 RustPrep) are under [Background](#background) at the end. Each step is one
-branch → one PR → CI green → merged into `main`. Tick steps here as they
-land, with the PR number.
+branch → one PR → CI green → merged into `main`. Later local releases and
+follow-up features are recorded in the log below.
 
 **The contract** (decision C-1): the ClassPing web app
 (`github.com/perzival-22/ClassPing`, private) defines behaviour. Port rules
@@ -33,18 +34,17 @@ Status: ☐ to do · ◐ in progress · ☑ done · ⛔ blocked on Dashboard
 
 ## Pick up here
 
-Updated 2026-11-19. Where the next session starts:
+Updated 2026-11-20. Where the next session starts:
 
-1. **3a** through **3d** are built on
-   `feat/3a-sync-engine` → `feat/3b-supabase-client` → `feat/3c-sign-in` →
-   `feat/3d-storage-switch`,
-   checked locally, not pushed (Actions minutes are low: push everything at
-   once when Kelvin says).
-2. Still open from phase 2, both hands-on: the Windows check and a
-   VoiceOver / Narrator plus keyboard-only pass.
-3. Next: **3e Imports**. The 3c live sign-in check and real-account sync check
-   remain blocked on Dashboard §5 and the web PR described in
-   `docs/DESKTOP_AUTH.md`.
+1. Phases 3a–4e, the visual Notes editor, Word export, print action, and
+   profile photo sync are on `main`. Account planner sync is the default for
+   new signed-in installations. Follow
+   [ONLINE_FIRST_PLAN.md](ONLINE_FIRST_PLAN.md) for the unfinished durable
+   outbox, server revisions, and cross-device release gates.
+2. Check a real signed-in web ↔ desktop profile photo round trip, the Notes
+   print dialog and exported file in Word, and the Windows installer on a
+   Windows machine.
+3. Complete VoiceOver / Narrator and keyboard-only passes before release.
 
 ---
 
@@ -93,19 +93,22 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     checklists that tick and save, quotes, code, columns, tables, links
     (re-checked with `safe_href`, opened by the OS), pen inks from theme
     tokens. Rendered in light and dark with `CLASSPING_SNAPSHOT`.
-  - ☑ Editor pass (`notes/editor.rs`): toolbar for every web command except
-    emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
-  - ☐ Windows check: build, the `ShellExecuteW` default-app opener, Ctrl shortcuts.
-    CI uploads `windows-preview` (`classping.exe`) on every branch run.
+  - ☑ Original editor pass (`notes/editor.rs`): toolbar for every web command
+    except emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
+    The later visual editor embeds a local Wry view in the Slint Notes screen;
+    students format selected text without seeing Markdown. It autosaves and
+    offers print and `.docx` export. See [ARCHITECTURE.md](ARCHITECTURE.md).
+  - ☐ Windows hands-on check: the cross compile passes; verify the
+    `ShellExecuteW` default-app opener, Ctrl shortcuts, print, and Word export
+    on a Windows machine.
   - ☑ Click-through on macOS (2026-11-19, scratch database): reader,
     links, toolbar, shortcuts and tables reported working. The checkbox
     retest passed: a tick saves at once and is still there after a fresh
     launch. The database is in WAL mode, so read it with its `-wal` file.
-  - Known gaps, not planned for 2a: a highlight is drawn in highlighter ink,
-    not on a yellow field (Slint `StyledText` has no background); inline code
-    has no chip background; no autosave (Save button and Ctrl/Cmd+S); no
-    phone-style highlight bar in the reader, "New page" button, emoji menu,
-    table row/column delete, or print/export.
+  - Remaining gaps from the original 2a list: no phone-style highlight bar
+    in the reader, "New page" button, emoji menu, or table row/column delete.
+    The later visual editor added highlight backgrounds, inline code styling,
+    autosave, print, and Word export.
 - ☑ **2b. Grades and GPA.** (PR #3) Grades per class, weights, scales
   (standard, simple, custom), goals, what-if. Web: `lib/gpa.ts` + tests,
   `app/(app)/grades`.
@@ -183,7 +186,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
 
 ## Phase 3: sync and integrations
 
-- ◐ **3a. Sync engine, offline.** Port `lib/merge.ts`, `lib/sync.ts`
+- ☑ **3a. Sync engine, offline.** Port `lib/merge.ts`, `lib/sync.ts`
   (three-way merge, conflict copies for notes, retry delays, `matchesBase`
   additive columns, initial-pull gate) as pure code, tested against fixtures.
   Store the acknowledged snapshot separately from local rows (migration).
@@ -199,10 +202,8 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - ☑ Schema v6: `sync_snapshot` and `sync_state`, per account and apart
     from the planner rows; replace after a pull, acknowledge after a push,
     forget on sign-out. Upgrade checked on a v5 scratch database.
-  - Not pushed: built and checked locally (GitHub Actions minutes are low).
-  - Next in 3b: the row mappers (`lib/supabase/map.ts`, `columns.ts` with
-    `ADDITIVE_COLUMNS`) that give each planner type its `Syncable` row.
-- ◐ **3b. Supabase client.** PostgREST using the column lists in
+  - Merged into `main`; the row mappers followed in 3b.
+- ☑ **3b. Supabase client.** PostgREST using the column lists in
   the web's `lib/supabase/columns.ts`; bounded responses; tested against a
   local mock server. No service-role key ever.
   - ☑ `sync::columns` (TABLE_COLUMNS, ADDITIVE_COLUMNS, `scopeRows`) and
@@ -226,14 +227,13 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Known (as on the web): a purge made offline returns on the next pull,
     to Recently Deleted. The order is push after each change, pull on
     start/reconnect.
-  - Not here: wiring into the app (needs a token: 3c) and the per-account
-    storage switch (3d). Built and checked locally, not pushed.
-- ⛔ **3c. Sign-in.** System browser → `classping.space/desktop-auth` →
+  - App wiring and per-account storage followed in 3c/3d; all are now on
+    `main`. Live account checks remain open.
+- ◐ **3c. Sign-in.** System browser → `classping.space/desktop-auth` →
   `classping-native://auth?ticket=…&state=…` (W-2 design: 256-bit state,
   10-minute TTL, single use, constant-time compare). Tokens in the OS keychain
-  (`keyring` crate). Blocked on Dashboard §5 for the live test; build and
-  unit-test the flow first. **The web's `/desktop-auth` must accept the
-  `classping-native` scheme**: open a PR on the web repo for that.
+  (`keyring` crate). The native flow and the web callback PR are merged;
+  live account and installed-build checks remain open.
   - ☑ `sync::auth` ports the web state/ticket shapes and the old shell's state
     lifecycle: 256-bit OS randomness, strict callback parsing, constant-time
     comparison, ten-minute expiry and single use. Every relevant
@@ -246,13 +246,12 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     Credential Manager on Windows. The rotating credential is saved there;
     session JWTs stay in memory and nothing auth-related enters SQLite.
   - ☑ Settings has an Account card with Sign in, the signed-in account and
-    Sign out. Until 4c registers the scheme, a clearly labelled development
-    field accepts the return URL. Ticket exchange runs off the UI thread.
-  - ☑ Exact web PR and compatibility work recorded in
-    `docs/DESKTOP_AUTH.md`; the web repo was not modified.
-  - ⛔ Not verified live: Dashboard §5, the web scheme PR, a real Clerk
-    account and automatic deep-link return. Windows Credential Manager is
-    compile-only until a Windows run.
+    Sign out. Phase 4c registers the scheme; a development field also accepts
+    the return URL. Ticket exchange runs off the UI thread.
+  - ☑ The web callback change merged as PR #9; see
+    [DESKTOP_AUTH.md](DESKTOP_AUTH.md).
+  - ☐ Not verified live: a real Clerk account, automatic deep-link return,
+    and Windows Credential Manager on a Windows machine.
 - ☑ **3d. Planner storage switch (C-8)** and account scoping (sign-out stops
   sync, separate data per account, anonymous → account adoption asks first).
   - ☑ `sync::engine::{pull_scoped,push_scoped,pending_count_scoped}` leaves
@@ -275,10 +274,9 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     and tests prove anonymous/account A/account B files do not inherit rows.
   - Known web behavior retained: an offline purge can return on the reconnect
     pull in Recently Deleted; normal reconnect order is retry push, then pull.
-  - Not verified: a real Clerk/Supabase account (blocked with 3c on Dashboard
-    §5 and the web scheme PR), a live reconnect, or Windows Credential Manager
-    and Windows network behavior. Local mock-server tests and macOS scratch-DB
-    renders are the evidence for this step.
+  - Not verified: a real Clerk/Supabase account, a live reconnect, or Windows
+    Credential Manager and Windows network behavior. Local mock-server tests
+    and macOS scratch-DB renders are the evidence for this step.
 - ◐ **3e. Imports.** ICS file import and feeds (`lib/ics-import.ts`,
   `lib/ics-reconcile.ts`), CSV import. Server-backed imports call the existing
   API with the user's session.
@@ -303,7 +301,7 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     desktop has no XP yet); a removed task's `task_plans` entry is not pruned.
   - Not yet: Google Classroom (client method exists, no UI or OAuth hand-off)
     and photo schedule import (route client only). Live feed fetch is
-    unverified (blocked with 3c). Checked: ICS and CSV previews rendered on a
+    unverified. Checked: ICS and CSV previews rendered on a
     scratch DB; Apply was not clicked by hand.
 
 ## Phase 4: desktop services
@@ -403,7 +401,6 @@ on 2026-11-19, numbers unchanged).
 
 | Step | Needs |
 |---|---|
-| 3c live sign-in test | Dashboard §5 (Clerk redirect) |
 | 4e signing | Dashboard §3 (Apple) and §4 (Windows) |
 | 4d live updates | Dashboard §7 (update key) and §2 (Blob store) |
 | 5c Tauri retirement | Dashboard §2 (update channel) |
@@ -412,6 +409,11 @@ on 2026-11-19, numbers unchanged).
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-20: Visual Notes editing, print, Word export, and profile photo sync
+  were fast-forwarded to `main` (`267c346`, `9173673`). Format, Clippy,
+  workspace tests, macOS release builds, Windows cross checks, and populated
+  screenshots passed. Real-account photo sync and hands-on print/Word checks
+  remain open.
 - 2026-11-20: Local release without CI: `scripts/release-local.sh` builds
   the unsigned 0.2.0 `.dmg` and an NSIS Windows installer cross-compiled on
   the Mac (static C runtime, icon embedded, built-in keys checked public).

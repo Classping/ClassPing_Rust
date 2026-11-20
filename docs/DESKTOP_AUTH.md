@@ -31,9 +31,9 @@ Only public build configuration is allowed:
 - `CLASSPING_SUPABASE_URL` (used by 3d)
 - `CLASSPING_SUPABASE_ANON_KEY` (used by 3d)
 
-## Web change (done locally, not pushed)
+## Web change (merged as PR #9)
 
-Web repo branch `feat/desktop-native-callback`, commit `c90c020`:
+Web repo branch `feat/desktop-native-callback`, merged in `e07e473`:
 
 - `lib/desktop-auth.ts` adds `DesktopClient`, `parseDesktopClient` and
   `desktopCallbackScheme`. `desktopCallbackUrl`, `desktopAuthPath` and
@@ -49,10 +49,10 @@ Web repo branch `feat/desktop-native-callback`, commit `c90c020`:
 
 ## Live blockers and checks
 
-- Dashboard §5: done by Kelvin (2026-11-19). The web change above must
-  be deployed before a real-account test can pass.
-- Phase 4c registers the scheme (done locally). Automatic return with a real
-  ticket still needs the deployed web change and an installed build.
+- Dashboard §5: done by Kelvin (2026-11-19). Confirm the merged web change
+  is deployed before a real-account test.
+- Phase 4c registers the scheme. Automatic return with a real ticket still
+  needs an installed build and a live end-to-end check.
 - Real Clerk redemption, token rotation, live Supabase RLS, and Windows
   Credential Manager remain unverified. Unit tests use a local HTTP server and
   never contain a real ticket, token, publishable key, or student data.
