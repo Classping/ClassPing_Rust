@@ -226,7 +226,14 @@ component ProfileLink inherits Pressable {
             height: 42px;
             border-radius: 14px;
             background: Theme.brand-soft;
-            Text { text: "•"; color: Theme.brand-ink; font-size: 25px; horizontal-alignment: center; vertical-alignment: center; }
+            // A shape stays optically centred; a text bullet sits high on its
+            // font baseline even when the text box itself is centred.
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: Theme.brand-ink;
+            }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -262,6 +269,7 @@ export component SettingsScreen inherits Rectangle {
     callback open-at-login(bool);
     callback set-theme(bool);
     callback set-accent(bool);
+    callback open-about();
     callback export();
     callback import();
     callback open-trash();
@@ -373,6 +381,60 @@ export component SettingsScreen inherits Rectangle {
                             ProfileLink { title: "Your data"; detail: "Backup, restore & account"; clicked => { root.section = "data"; } }
                             Rectangle { height: 1px; background: Theme.line; }
                             ProfileLink { title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.section = "import"; } }
+                        }
+                    }
+                    // Appearance and About belong with the profile rather
+                    // than permanent navigation. This mirrors the web's
+                    // account footer and leaves the sidebar task-focused.
+                    Pressable {
+                        label: root.data.ocean ? "Switch accent to Baby Pink" : "Switch accent to Ocean";
+                        height: 48px;
+                        border-radius: 24px;
+                        focus-radius: 24px;
+                        background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+                        clicked => { root.set-accent(!root.data.ocean); }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 14px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 7px;
+                                background: Theme.swatch-pink;
+                                border-width: root.data.ocean ? 0px : 2px;
+                                border-color: Theme.ink;
+                            }
+                            Rectangle {
+                                width: 14px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 7px;
+                                background: Theme.swatch-ocean;
+                                border-width: root.data.ocean ? 2px : 0px;
+                                border-color: Theme.ink;
+                            }
+                            Text {
+                                text: root.data.ocean ? "Ocean" : "Baby Pink";
+                                font-size: 13.5px;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Pressable {
+                        label: "About ClassPing";
+                        height: 36px;
+                        border-radius: 18px;
+                        focus-radius: 18px;
+                        background: self.hovered ? Theme.glass-bg-strong : transparent;
+                        clicked => { root.open-about(); }
+                        Text {
+                            text: "About ClassPing";
+                            font-size: 13.5px;
+                            color: Theme.muted;
                         }
                     }
                 }

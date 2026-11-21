@@ -921,14 +921,6 @@ fn wire_callbacks(
         report(s.db.save_profile(&s.profile, now_ms()));
         apply_theme(w, &s.profile);
     }));
-    window.on_toggle_accent(on(|w, s| {
-        s.profile.accent = match s.profile.accent {
-            Accent::Pink => Accent::Ocean,
-            Accent::Ocean => Accent::Pink,
-        };
-        report(s.db.save_profile(&s.profile, now_ms()));
-        apply_theme(w, &s.profile);
-    }));
 }
 
 /// Clicks, menu choices and shortcuts all become a [`nav::Command`], so the

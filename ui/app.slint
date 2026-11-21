@@ -193,7 +193,6 @@ export component AppWindow inherits Window {
     callback tick(string);
     callback add-sample();
     callback toggle-theme();
-    callback toggle-accent();
     // Every navigation goes through Rust, so shortcuts and clicks agree.
     callback go(Screen);
     callback open-new-menu();
@@ -468,59 +467,6 @@ export component AppWindow inherits Window {
 
                         Rectangle { vertical-stretch: 1; }
 
-                        // Accent switch, as in Profile → Look on the web.
-                        Pressable {
-                            label: Theme.ocean ? "Switch accent to Baby Pink" : "Switch accent to Ocean";
-                            height: 40px;
-                            border-radius: 20px;
-                            focus-radius: 20px;
-                            background: self.hovered ? Theme.glass-bg-strong : transparent;
-                            clicked => { root.toggle-accent(); }
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 8px;
-                                Rectangle {
-                                    width: 14px;
-                                    height: 14px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 7px;
-                                    background: Theme.swatch-pink;
-                                    border-width: Theme.ocean ? 0px : 2px;
-                                    border-color: Theme.ink;
-                                }
-                                Rectangle {
-                                    width: 14px;
-                                    height: 14px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 7px;
-                                    background: Theme.swatch-ocean;
-                                    border-width: Theme.ocean ? 2px : 0px;
-                                    border-color: Theme.ink;
-                                }
-                                if root.expanded: Text {
-                                    text: Theme.ocean ? "Ocean" : "Baby Pink";
-                                    font-size: 13.5px;
-                                    color: Theme.muted;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-
-                        Pressable {
-                            label: "About ClassPing";
-                            height: 36px;
-                            border-radius: 18px;
-                            focus-radius: 18px;
-                            accessible-item-selected: root.screen == Screen.about;
-                            background: root.screen == Screen.about ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
-                            clicked => { root.go(Screen.about); }
-                            Text {
-                                text: root.expanded ? "About ClassPing" : "About";
-                                font-size: 13.5px;
-                                color: root.screen == Screen.about ? Theme.brand-ink : Theme.muted;
-                            }
-                        }
-
                         Rectangle { height: 8px; }
                         // Who is here, and whether their work is safe.
                         Pressable {
@@ -696,6 +642,7 @@ export component AppWindow inherits Window {
                     attention(n) => { root.settings-attention(n); }
                     set-theme(d) => { root.settings-theme(d); }
                     set-accent(o) => { root.settings-accent(o); }
+                    open-about => { root.go(Screen.about); }
                     export => { root.export-backup(); }
                     import => { root.import-backup(); }
                     open-trash => { root.go(Screen.trash); }
