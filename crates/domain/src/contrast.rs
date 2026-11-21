@@ -345,6 +345,43 @@ mod tests {
                     &mut failures,
                 );
             }
+            // Today's status card caps: green on sage (free), accent on the
+            // accent wash (busy).
+            check(
+                &format!("{name}: good-ink on tile-sage"),
+                t.color("good-ink"),
+                t.color("tile-sage"),
+                AA_NORMAL,
+                &mut failures,
+            );
+            check(
+                &format!("{name}: brand-ink text on brand-wash"),
+                t.color("brand-ink"),
+                composite(t.color("brand-wash"), canvas),
+                AA_NORMAL,
+                &mut failures,
+            );
+            // Up first and the exam tiles: grey meta and the red "Due
+            // tomorrow" on each class pastel (light), or its wash over the
+            // canvas (dark).
+            for i in 0..9 {
+                let bg = if dark {
+                    let mut bar = t.list("subject-bar", i);
+                    bar.a = 0.18;
+                    composite(bar, canvas)
+                } else {
+                    t.list("subject-bg-light", i)
+                };
+                for ink in ["muted", "danger-ink", "ink"] {
+                    check(
+                        &format!("{name}: {ink} on subject {i}"),
+                        t.color(ink),
+                        bg,
+                        AA_NORMAL,
+                        &mut failures,
+                    );
+                }
+            }
             // "Saved." on the card, and each pill picker's text on its fill.
             for (ink, bg) in [
                 ("good-ink", "card"),

@@ -5,7 +5,7 @@
 import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
 import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
-import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
+import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow } from "today.slint";
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
@@ -19,7 +19,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
+export { Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -255,6 +255,8 @@ export component AppWindow inherits Window {
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
+    // Up first's Later: put this task off for the session.
+    callback today-later(string);
     callback task-field(string, string);
     callback task-pick(string, string);
     callback task-preset(int);
@@ -553,6 +555,16 @@ export component AppWindow inherits Window {
                     navigate(s) => { root.go(s); }
                     open-pings => { root.open-pings(); }
                     join(url) => { root.join-meeting(url); }
+                    open-task(id) => { root.edit-task(id); }
+                    later(id) => { root.today-later(id); }
+                    edit-class(id) => { root.edit-class(id); }
+                    add-class => { root.menu-choose("class"); }
+                    log-work => { root.menu-choose("task:assignment"); }
+                    // Going to Profile opens its hub, so pick the section after.
+                    open-finals => {
+                        root.go(Screen.settings);
+                        root.profile-section = "semester";
+                    }
                 }
                 if root.screen == Screen.week: WeekScreen {
                     data: root.week;

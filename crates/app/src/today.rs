@@ -5,17 +5,20 @@
 //! in one pure function so they can be tested without a window, and the Slint
 //! files stay layout only. `main.rs` copies this into Slint's generated types.
 
+use std::collections::BTreeSet;
+
 use chrono::{Days, NaiveDate, NaiveDateTime, Timelike};
 use classping_domain::attention::{normalize_attention_days, split_attention};
-use classping_domain::deadline::{Deadline, days_until, due_label, format_minutes, short_due};
+use classping_domain::deadline::{Deadline, due_label, format_minutes, short_due};
 use classping_domain::estimate::format_estimate;
+use classping_domain::home::{DayStatus, ExamTile, day_status, exams_ahead, up_first};
 use classping_domain::initials::class_initials;
 use classping_domain::meetings::{self, Meeting};
 use classping_domain::online::{join_label, joinable_now};
 use classping_domain::term::is_within_term;
 use classping_domain::today::{
-    countdown, day_caption, finals_progress, greeting, long_date, long_today, plan_heading, tonight_picks,
-    week_chip, week_of, week_range_label,
+    countdown, day_caption, greeting, long_today, plan_heading, tonight_picks, week_chip, week_of,
+    week_range_label,
 };
 use classping_domain::{ClassItem, DayIndex, Profile, TaskItem};
 
@@ -68,14 +71,30 @@ pub struct TaskRow {
     pub show_start: bool,
 }
 
+/// The Up first card (iOS `UpFirstCard`): the soonest open task.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Hero {
+pub struct UpFirstView {
     pub id: String,
     pub title: String,
-    /// "Exam · Biology".
-    pub meta: String,
-    /// "Due tomorrow · Fri, Nov 20 · 11:30 PM".
-    pub due: String,
+    /// The class's name, or "Inbox".
+    pub place: String,
+    /// "Due tomorrow", drawn in the danger ink when `urgent`.
+    pub due_text: String,
+    pub urgent: bool,
+    pub color: usize,
+    pub exam: bool,
+    /// An exam before its day: Open instead of Done.
+    pub exam_ahead: bool,
+    /// More than one task is open, so Later can show the next.
+    pub can_put_off: bool,
+}
+
+/// One chip under "My classes".
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassChip {
+    pub id: String,
+    pub name: String,
+    pub color: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,15 +107,6 @@ pub struct NextClass {
     pub join_url: Option<String>,
     /// "Join on Zoom".
     pub join_label: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Finals {
-    /// The big number, or `None` for the "–" set-up card.
-    pub days: Option<i64>,
-    pub title: String,
-    pub subtitle: String,
-    pub progress: Option<f64>,
 }
 
 /// What sits under the week strip when there are no class cards.
@@ -128,10 +138,12 @@ pub struct TodayView {
     pub plan_subtitle: String,
     pub tonight: Vec<TaskRow>,
     pub next_class: Option<NextClass>,
-    pub hero: Option<Hero>,
-    pub attention_days: u8,
+    /// The status card for the picked day.
+    pub status: DayStatus,
+    pub up_first: Option<UpFirstView>,
+    pub exams: Vec<ExamTile>,
+    pub class_chips: Vec<ClassChip>,
     pub coming_up: Vec<TaskRow>,
-    pub finals: Finals,
     pub open_tasks: usize,
 }
 
@@ -150,13 +162,15 @@ fn minutes_of(now: NaiveDateTime) -> u16 {
     (now.hour() * 60 + now.minute()) as u16
 }
 
-/// Build the whole screen. `offset` is the selected day, in days from today.
+/// Build the whole screen. `offset` is the selected day, in days from today;
+/// `later` holds the tasks put off with Up first's Later this session.
 pub fn build(
     classes: &[ClassItem],
     tasks: &[TaskItem],
     profile: &Profile,
     now: NaiveDateTime,
     offset: i64,
+    later: &BTreeSet<String>,
 ) -> TodayView {
     let active: Vec<&ClassItem> = classes.iter().filter(|c| c.is_active()).collect();
     let live: Vec<TaskItem> = tasks.iter().filter(|t| t.is_live()).cloned().collect();
@@ -177,7 +191,8 @@ pub fn build(
 
     let attention_days = normalize_attention_days(profile.attention_days);
     let split = split_attention(&live, now, attention_days);
-    let lead = split.attention.first().copied();
+    let first = up_first(&live, later, now);
+    let first_id = first.as_ref().map(|f| f.task.id.clone());
     let class_of = |id: &str| active.iter().find(|c| c.id == id).copied();
 
     let first_name = profile.first_name();
@@ -226,8 +241,7 @@ pub fn build(
     };
 
     let picks = tonight_picks(
-        live.iter()
-            .filter(|t| Some(t.id.as_str()) != lead.map(|l| l.id.as_str())),
+        live.iter().filter(|t| Some(&t.id) != first_id.as_ref()),
         now,
         3,
         7,
@@ -302,30 +316,28 @@ pub fn build(
         })
     };
 
-    let hero = lead.map(|t| {
+    let up_first_view = first.map(|f| {
+        let t = f.task;
         let cls = class_of(&t.class_id);
         let due = due_label(Deadline::of(t), now);
-        Hero {
+        UpFirstView {
             id: t.id.clone(),
             title: t.title.clone(),
-            meta: format!(
-                "{} · {}",
-                t.kind.label(),
-                cls.map_or("Inbox", |c| c.name.as_str())
-            ),
-            due: if t.due.is_some() {
-                format!("{} · {}", due.text, short_due(Deadline::of(t)))
-            } else {
-                due.text
-            },
+            place: cls.map_or_else(|| "Inbox".into(), |c| c.name.clone()),
+            due_text: due.text,
+            urgent: due.urgent,
+            color: cls.map_or(1, |c| c.color.index()),
+            exam: t.kind == classping_domain::TaskKind::Exam,
+            exam_ahead: f.exam_ahead,
+            can_put_off: f.can_put_off,
         }
     });
 
     let coming_up = split
         .attention
         .iter()
-        .skip(1)
         .chain(split.upcoming.iter())
+        .filter(|t| Some(&t.id) != first_id.as_ref())
         .take(5)
         .map(|t| {
             let due = due_label(Deadline::of(t), now);
@@ -365,10 +377,18 @@ pub fn build(
         },
         tonight,
         next_class: next,
-        hero,
-        attention_days,
+        status: day_status(classes, profile, selected, now),
+        up_first: up_first_view,
+        exams: exams_ahead(&live, classes, profile, now),
+        class_chips: active
+            .iter()
+            .map(|c| ClassChip {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                color: c.color.index(),
+            })
+            .collect(),
         coming_up,
-        finals: finals(profile, now),
         open_tasks: live.iter().filter(|t| !t.done).count(),
     }
 }
@@ -402,42 +422,6 @@ fn class_row(m: &Meeting<'_>, now_min: Option<u16>, past_day: bool) -> ClassRow 
         color: c.color.index(),
         state,
         bell: format_minutes(u32::from(m.start)),
-    }
-}
-
-fn finals(profile: &Profile, now: NaiveDateTime) -> Finals {
-    let days = days_until(
-        Deadline {
-            date: profile.finals_date,
-            time: None,
-        },
-        now,
-    );
-    match (profile.finals_date, days) {
-        (Some(date), Some(n)) if n >= 0 => Finals {
-            days: Some(n),
-            title: if n == 0 {
-                "Finals start today".into()
-            } else {
-                format!("day{} to finals", if n == 1 { "" } else { "s" })
-            },
-            subtitle: if n == 0 {
-                "Good luck! 🍀".into()
-            } else {
-                format!("Begin {}", long_date(date))
-            },
-            progress: finals_progress(profile.term_start, profile.finals_date, now),
-        },
-        (finals, _) => Finals {
-            days: None,
-            title: "Days to finals".into(),
-            subtitle: if finals.is_some() {
-                "Finals are over. Set a date for next term.".into()
-            } else {
-                "Add your finals date to start a countdown.".into()
-            },
-            progress: None,
-        },
     }
 }
 
@@ -476,6 +460,11 @@ mod tests {
         }
     }
 
+    /// Nothing put off with Later.
+    fn none() -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
     fn profile() -> Profile {
         Profile {
             username: "kelvin.wilch".into(),
@@ -485,7 +474,7 @@ mod tests {
 
     #[test]
     fn first_run_has_no_classes() {
-        let v = build(&[], &[], &Profile::default(), at("2026-11-16 09:30"), 0);
+        let v = build(&[], &[], &Profile::default(), at("2026-11-16 09:30"), 0, &none());
         assert!(v.first_run);
         assert_eq!(v.greeting, "Good morning");
         assert_eq!(v.today_line, "Monday, November 16");
@@ -494,7 +483,7 @@ mod tests {
     #[test]
     fn today_shows_the_class_in_progress() {
         // Monday 09:30: Biology is on now.
-        let v = build(&[bio()], &[], &profile(), at("2026-11-16 09:30"), 0);
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 09:30"), 0, &none());
         assert_eq!(v.greeting, "Good morning, kelvin");
         assert_eq!(v.today_line, "Monday, November 16 · 1 class today");
         assert_eq!(v.classes.len(), 1);
@@ -514,7 +503,7 @@ mod tests {
     #[test]
     fn week_strip_marks_classes_and_due_days() {
         let tasks = [task("essay", "2026-11-18", None)];
-        let v = build(&[bio()], &tasks, &profile(), at("2026-11-16 12:00"), 0);
+        let v = build(&[bio()], &tasks, &profile(), at("2026-11-16 12:00"), 0, &none());
         assert_eq!(v.week_label, "NOV 16 – 22");
         assert_eq!(v.week_chip, "This week");
         assert_eq!(v.days[0].caption, "1 class");
@@ -526,24 +515,19 @@ mod tests {
     }
 
     #[test]
-    fn hero_takes_the_most_urgent_and_tonight_skips_it() {
+    fn up_first_takes_the_soonest_and_tonight_skips_it() {
         let mut exam = task("Midterm", "2026-11-17", Some("09:00"));
         exam.kind = TaskKind::Exam;
         let mut essay = task("Essay", "2026-11-19", None);
         essay.estimate_minutes = Some(90);
-        let later = task("Lab report", "2026-11-30", None);
-        let v = build(
-            &[bio()],
-            &[exam, essay, later],
-            &profile(),
-            at("2026-11-16 18:00"),
-            0,
-        );
+        let lab = task("Lab report", "2026-11-30", None);
+        let tasks = [exam, essay, lab];
+        let v = build(&[bio()], &tasks, &profile(), at("2026-11-16 18:00"), 0, &none());
 
-        let hero = v.hero.unwrap();
-        assert_eq!(hero.title, "Midterm");
-        assert_eq!(hero.meta, "Exam · Cell Biology");
-        assert_eq!(hero.due, "Due tomorrow · Tue, Nov 17 · 9:00 AM");
+        let first = v.up_first.unwrap();
+        assert_eq!(first.title, "Midterm");
+        assert_eq!(first.place, "Cell Biology");
+        assert!(first.exam && first.exam_ahead && first.can_put_off);
 
         assert_eq!(v.plan_heading, "Tonight");
         let titles: Vec<&str> = v.tonight.iter().map(|t| t.title.as_str()).collect();
@@ -553,16 +537,23 @@ mod tests {
         let coming: Vec<&str> = v.coming_up.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(coming, ["Essay", "Lab report"]);
         assert_eq!(v.open_tasks, 3);
+
+        // Later puts the exam off: the essay comes up and the exam returns to
+        // the lists.
+        let later: BTreeSet<String> = ["Midterm".to_owned()].into();
+        let v = build(&[bio()], &tasks, &profile(), at("2026-11-16 18:00"), 0, &later);
+        assert_eq!(v.up_first.unwrap().title, "Essay");
+        assert_eq!(v.exams.len(), 1);
     }
 
     #[test]
     fn another_day_says_when_it_is_free() {
-        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 1);
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 1, &none());
         assert_eq!(v.day_note, DayNote::Free("Tuesday is free".into()));
-        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 2);
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), 2, &none());
         assert_eq!(v.schedule_title, "Wednesday’s classes");
         assert_eq!(v.classes[0].state, ClassState::Upcoming);
-        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), -7);
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 12:00"), -7, &none());
         assert_eq!(v.classes[0].state, ClassState::Done);
     }
 
@@ -572,27 +563,27 @@ mod tests {
             term_end: parse_date("2026-11-01"),
             ..profile()
         };
-        let v = build(&[bio()], &[], &p, at("2026-11-16 08:00"), 0);
+        let v = build(&[bio()], &[], &p, at("2026-11-16 08:00"), 0, &none());
         assert_eq!(v.day_note, DayNote::OutsideTerm);
         assert!(v.classes.is_empty());
         assert!(v.next_class.is_none());
     }
 
     #[test]
-    fn finals_card_counts_down_or_asks_for_a_date() {
-        let v = build(&[], &[], &profile(), at("2026-11-16 08:00"), 0);
-        assert_eq!(v.finals.days, None);
-        assert_eq!(v.finals.subtitle, "Add your finals date to start a countdown.");
+    fn exams_ahead_ends_with_finals_and_chips_list_classes() {
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 08:00"), 0, &none());
+        assert!(v.exams.is_empty());
+        assert_eq!(v.class_chips.len(), 1);
+        assert_eq!(v.class_chips[0].name, "Cell Biology");
 
         let p = Profile {
             finals_date: parse_date("2026-12-10"),
             term_start: parse_date("2026-09-01"),
             ..profile()
         };
-        let v = build(&[], &[], &p, at("2026-11-16 08:00"), 0);
-        assert_eq!(v.finals.days, Some(24));
-        assert_eq!(v.finals.title, "days to finals");
-        assert_eq!(v.finals.subtitle, "Begin Thursday, Dec 10");
-        assert!(v.finals.progress.unwrap() > 0.7);
+        let v = build(&[], &[], &p, at("2026-11-16 08:00"), 0, &none());
+        assert_eq!(v.exams.len(), 1);
+        assert_eq!((v.exams[0].days, v.exams[0].detail.as_str()), (24, "Dec 10"));
+        assert!(v.exams[0].progress.unwrap() > 0.7);
     }
 }

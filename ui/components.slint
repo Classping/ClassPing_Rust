@@ -8,7 +8,7 @@ import { Theme } from "theme.slint";
 // 24-unit box, so they match pixel for pixel at any size.
 export enum IconName {
     home, book, checklist, cap, plus, search, bell, clock, sun, moon,
-    calendar, palette, alarm, tray, import, filter, trash, chevron, check, info
+    calendar, palette, alarm, tray, import, filter, trash, chevron, check, info, pencil
 }
 
 export component Icon inherits Path {
@@ -42,6 +42,7 @@ export component Icon inherits Path {
         : name == IconName.trash ? "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
         : name == IconName.check ? "M5 12.5l4.5 4.5L19 7.5"
         : name == IconName.info ? "M12 3a9 9 0 110 18 9 9 0 010-18zM12 11v5.5M12 7.5h.01"
+        : name == IconName.pencil ? "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"
         : "M9 5l7 7-7 7";
 }
 
@@ -244,8 +245,9 @@ export component SectionHeader inherits HorizontalLayout {
     }
 }
 
-// A pill-shaped text button in one of three looks.
-export enum PillKind { brand, soft, white }
+// A pill-shaped text button. `ink` is iOS's solid "Done" (ink fill, canvas
+// text); `neutral` is its quiet partner "Later" (card fill, hairline).
+export enum PillKind { brand, soft, white, ink, neutral }
 
 export component PillButton inherits Pressable {
     in property <string> text;
@@ -258,13 +260,19 @@ export component PillButton inherits Pressable {
     label: text;
     background: kind == PillKind.brand ? Theme.hero-grad
         : kind == PillKind.white ? Theme.on-brand
+        : kind == PillKind.ink ? Theme.ink
+        : kind == PillKind.neutral ? Theme.card
         : Theme.brand-soft;
+    border-width: kind == PillKind.neutral ? 1px : 0px;
+    border-color: Theme.line;
     label-text := Text {
         text: root.text;
         font-size: root.font-size;
         font-weight: 600;
         color: root.kind == PillKind.brand ? Theme.on-brand
             : root.kind == PillKind.white ? Theme.hero-to
+            : root.kind == PillKind.ink ? Theme.canvas
+            : root.kind == PillKind.neutral ? Theme.ink
             : Theme.brand-ink;
     }
 }
