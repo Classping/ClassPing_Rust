@@ -310,6 +310,58 @@ mod tests {
                     &mut failures,
                 );
             }
+            // The hero's glow circle sits in the top-right corner. On a 135°
+            // gradient that corner is halfway along, so measure white over the
+            // midpoint with the glow on top. (Over the light end it would be
+            // 4.24:1, but the glow never reaches there.)
+            let mut mid = t.color("hero-from");
+            mid.a = 0.5;
+            let mid = composite(mid, t.color("hero-to"));
+            check(
+                &format!("{name}: on-brand on the hero under the glow"),
+                t.color("on-brand"),
+                composite(t.color("hero-glow"), mid),
+                AA_NORMAL,
+                &mut failures,
+            );
+            // Profile's pastel tiles: their text, and the accent icons (3:1).
+            let canvas = t.color("canvas");
+            for tile in ["tile-sage", "tile-lavender", "tile-butter", "brand-wash"] {
+                let bg = composite(t.color(tile), canvas);
+                for ink in ["ink", "muted"] {
+                    check(
+                        &format!("{name}: {ink} on {tile}"),
+                        t.color(ink),
+                        bg,
+                        AA_NORMAL,
+                        &mut failures,
+                    );
+                }
+                check(
+                    &format!("{name}: brand-ink icon on {tile}"),
+                    t.color("brand-ink"),
+                    bg,
+                    AA_LARGE,
+                    &mut failures,
+                );
+            }
+            // "Saved." on the card, and each pill picker's text on its fill.
+            for (ink, bg) in [
+                ("good-ink", "card"),
+                ("good-ink", "canvas"),
+                ("pill-pink-ink", "pill-pink"),
+                ("pill-ocean-ink", "pill-ocean"),
+                ("pill-light-ink", "pill-light"),
+                ("pill-dark-ink", "pill-dark"),
+            ] {
+                check(
+                    &format!("{name}: {ink} on {bg}"),
+                    t.color(ink),
+                    t.color(bg),
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
             check(
                 &format!("{name}: toast"),
                 t.color("toast-ink"),

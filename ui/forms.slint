@@ -44,7 +44,9 @@ export component Chip inherits Pressable {
     focus-radius: 18px;
     label: text;
     accessible-checked: on;
-    background: on ? Theme.brand : (self.hovered ? Theme.surface-2 : Theme.input);
+    // The deep end of the hero gradient, not the raw brand: white on #E85D8A
+    // is 3.30:1, below AA for this 14px label.
+    background: on ? Theme.hero-from : (self.hovered ? Theme.surface-2 : Theme.input);
     animate background { duration: Theme.reduce-motion ? 0ms : 150ms; }
     chip-text := Text {
         text: root.text;
