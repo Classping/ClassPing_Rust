@@ -404,6 +404,79 @@ on 2026-11-19, numbers unchanged).
 | 4d live updates | Dashboard §7 (update key) and §2 (Blob store) |
 | 5c Tauri retirement | Dashboard §2 (update channel) |
 
+## Releasing desktop packages
+
+GitHub packages are built from a version tag by `.github/workflows/release.yml`.
+Do not upload a locally built installer over an older release: bump the patch
+version, merge that exact commit to `main`, then tag it. The workflow builds on
+real macOS and Windows runners, writes `SHA256SUMS.txt`, creates the GitHub
+release, and publishes the signed updater manifest when its Dashboard secrets
+are configured.
+
+Replace `0.2.2` below with the next version. Start on a release branch:
+
+```sh
+git switch main
+git pull --ff-only origin main
+git switch -c release/0.2.2
+
+# Edit workspace.package.version in Cargo.toml, then refresh Cargo.lock.
+cargo check --workspace
+
+CLASSPING_DB=/private/tmp/classping-release-check.sqlite cargo fmt --all --check
+CLASSPING_DB=/private/tmp/classping-release-check.sqlite cargo clippy --workspace --all-targets -- -D warnings
+CLASSPING_DB=/private/tmp/classping-release-check.sqlite cargo test --workspace
+cargo build --release -p classping-app
+```
+
+Build both unsigned packages locally for a hands-on smoke test. The optional
+`--web` form also replaces the website's stable download filenames and updates
+its displayed desktop version; commit those web-repo changes on their own
+branch and deploy them only after the GitHub packages pass.
+
+```sh
+scripts/release-local.sh
+# Or, when also preparing classping.space/download:
+scripts/release-local.sh --web ../classpingweb/ClassPing
+
+shasum -a 256 -c dist/SHA256SUMS.txt
+```
+
+Commit and merge the release branch before making the tag. A tag made from an
+unmerged branch can publish code that is not on `main`.
+
+```sh
+git add Cargo.toml Cargo.lock docs/PHASES.md README.md
+git commit -m "Prepare desktop 0.2.2 release"
+git push -u origin release/0.2.2
+gh pr create --base main --head release/0.2.2 --title "Release desktop 0.2.2" --body "Build and publish the current macOS and Windows apps."
+
+# After the PR is green and merged:
+git switch main
+git pull --ff-only origin main
+test "$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)" = "0.2.2"
+git tag -a v0.2.2 -m "ClassPing 0.2.2"
+git push origin v0.2.2
+```
+
+Watch the tag workflow and verify the published assets rather than assuming a
+green source push produced installers:
+
+```sh
+RUN_ID="$(gh run list --workflow Release --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run watch "$RUN_ID" --exit-status
+gh release view v0.2.2 --json tagName,publishedAt,url,assets
+
+RELEASE_DIR="$(mktemp -d)"
+gh release download v0.2.2 --dir "$RELEASE_DIR"
+(cd "$RELEASE_DIR" && shasum -a 256 -c SHA256SUMS.txt)
+```
+
+Smoke-test one write and read in each installer. Rollback is a new patch release
+that reverts the faulty commit; never replace already downloaded bytes under an
+existing version tag. Update the website's stable package files only with the
+verified artifacts, then confirm their live byte sizes and hashes.
+
 ## Log
 
 Newest first. One line per merged PR: date, step, PR, what was checked.

@@ -2,7 +2,7 @@
 
 Your classes and deadlines, right on time, as a desktop app for macOS and
 Windows. Written in Rust with a [Slint](https://slint.dev) interface. Notes
-uses a local embedded document editor for visual formatting. A cached planner
+uses an accessible native multiline editor with a formatting toolbar. A cached planner
 remains usable offline; signed-in accounts sync when online.
 
 It's the desktop sibling of the ClassPing web app, iOS app and Android app, and
@@ -96,8 +96,8 @@ scripts/release-local.sh --web ../classpingweb/ClassPing   # also copy into the 
 | `crates/storage` | The SQLite database: schema in `migrations/`, typed reads and writes |
 | `crates/sync` | Clerk and Supabase account sync, merge rules, and honest saved/synced status |
 | `crates/integrations` | Traits for OS services (notifications, secret storage) |
-| `crates/app` | The window, Slint callbacks, and Notes' local document editor |
-| `ui/` | The Slint interface and local Notes editor scripts; `theme.slint` holds every colour token |
+| `crates/app` | The window and Slint callbacks |
+| `ui/` | The Slint interface; `theme.slint` holds every colour token |
 | `docs/` | PHASES (the plan and log), architecture and sign-in notes |
 
 Made with Slint, under its Royalty-free License 2.0. The required Slint badge
