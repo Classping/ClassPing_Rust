@@ -171,6 +171,9 @@ export component AppWindow inherits Window {
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
+    // Which Profile section is open ("" = the hub). Here rather than in the
+    // screen so Esc and ⌘[ (handled in Rust) can step back to the hub.
+    in-out property <string> profile-section;
     in property <image> avatar-image;
     in property <bool> has-avatar;
     in property <RestoreData> restore;
@@ -414,7 +417,7 @@ export component AppWindow inherits Window {
                                     viewbox-width: 24;
                                     viewbox-height: 24;
                                     commands: "M12 3.2a4.8 4.8 0 00-4.8 4.8c0 4.6-1.9 5.8-1.9 5.8h13.4s-1.9-1.2-1.9-5.8A4.8 4.8 0 0012 3.2z";
-                                    fill: #FFFFFF;
+                                    fill: Theme.on-brand;
                                 }
                                 Path {
                                     width: 18px;
@@ -422,7 +425,7 @@ export component AppWindow inherits Window {
                                     viewbox-width: 24;
                                     viewbox-height: 24;
                                     commands: "M10.3 19.4a2 2 0 003.4 0";
-                                    stroke: #FFFFFF;
+                                    stroke: Theme.on-brand;
                                     stroke-width: 1.7px;
                                     stroke-line-cap: round;
                                     fill: transparent;
@@ -450,8 +453,8 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 8px;
-                                Icon { name: IconName.plus; tint: #FFFFFF; y: (parent.height - self.height) / 2; }
-                                if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                Icon { name: IconName.plus; tint: Theme.on-brand; y: (parent.height - self.height) / 2; }
+                                if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: Theme.on-brand; vertical-alignment: center; }
                             }
                         }
 
@@ -499,7 +502,7 @@ export component AppWindow inherits Window {
                                             text: root.today.avatar;
                                             font-size: 15px;
                                             font-weight: 700;
-                                            color: #FFFFFF;
+                                            color: Theme.on-brand;
                                         }
                                     }
                                 }
@@ -624,6 +627,10 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
+                    // Hub and section side by side from 1100px of window.
+                    wide: root.width >= 1100px;
+                    section <=> root.profile-section;
+                    open-grades => { root.go(Screen.grades); }
                     avatar-image: root.avatar-image;
                     has-avatar: root.has-avatar;
                     scale-rows: root.scale-rows;

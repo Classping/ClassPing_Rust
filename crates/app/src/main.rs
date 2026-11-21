@@ -489,6 +489,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         show_place(&window, &s);
     }
 
+    // Dev-only, for snapshots: a Profile section to open ("account"), and a
+    // window size ("960x680") so the narrow layouts can be checked too.
+    if let Ok(section) = std::env::var("CLASSPING_SECTION") {
+        window.set_profile_section(section.into());
+    }
+    if let Some((w, h)) = std::env::var("CLASSPING_SIZE")
+        .ok()
+        .and_then(|v| {
+            v.split_once('x')
+                .map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>()))
+        })
+        .and_then(|(w, h)| Some((w.ok()?, h.ok()?)))
+    {
+        window.window().set_size(slint::LogicalSize::new(w, h));
+    }
+
     if let Some(path) = std::env::var_os("CLASSPING_SNAPSHOT") {
         let weak = window.as_weak();
         Timer::single_shot(Duration::from_millis(1500), move || {
@@ -961,6 +977,10 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 shift,
             };
             let mut s = st.borrow_mut();
+            if nav::profile_back(&key, s.sheet, s.screen) && !w.get_profile_section().is_empty() {
+                w.set_profile_section("".into());
+                return true;
+            }
             match nav::command_for(&key, s.sheet) {
                 Some(cmd) => {
                     run_command(&w, &mut s, cmd);
@@ -982,6 +1002,8 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
         show_class_editor(w, s);
     }
     if cmd == nav::Command::Go(nav::Screen::Settings) {
+        // Arriving at Profile opens on the hub, as tapping a tab does on iOS.
+        w.set_profile_section("".into());
         s.settings = settings::Form::open(&s.profile);
         show_settings(w, s);
     }
@@ -2193,8 +2215,25 @@ fn show_settings(w: &AppWindow, s: &State) {
     // `sync_detail` briefly reads auth too, so compute it before holding the
     // account guard rather than trying to lock the same mutex twice.
     let sync_detail = sync_detail(s);
+    let status = sync_status(s);
+    let hub = hub_text(s, &status);
     let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
     w.set_settings(SettingsData {
+        hero_line: hub.hero_line.into(),
+        term_title: hub.term.title.into(),
+        term_week: hub.term.week.into(),
+        term_fraction: hub.term.fraction.unwrap_or_default() as f32,
+        has_term: hub.term.fraction.is_some(),
+        gpa_value: hub.gpa.value.into(),
+        gpa_caption: hub.gpa.caption.into(),
+        finals_value: hub.finals.value.into(),
+        finals_caption: hub.finals.caption.into(),
+        reminders_value: hub.reminders.value.into(),
+        reminders_caption: hub.reminders.caption.into(),
+        initials: avatar_initial(&s.profile).into(),
+        sync_label: status.label().into(),
+        sync_good: status.tone() == Tone::Good,
+        version: env!("CARGO_PKG_VERSION").into(),
         username: f.draft.username.clone().into(),
         term_name: f.draft.term_name.clone().into(),
         term_start: f.draft.term_start.clone().into(),
@@ -2238,6 +2277,42 @@ fn show_settings(w: &AppWindow, s: &State) {
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
+}
+
+/// The Profile hub's words and numbers, phrased by `domain::profile_hub` from
+/// the *saved* profile (not the open form), so the hero only changes on Save.
+struct HubText {
+    hero_line: String,
+    term: classping_domain::profile_hub::HeroTerm,
+    gpa: classping_domain::profile_hub::TileText,
+    finals: classping_domain::profile_hub::TileText,
+    reminders: classping_domain::profile_hub::TileText,
+}
+
+fn hub_text(s: &State, status: &SyncStatus) -> HubText {
+    use classping_domain::profile_hub as hub;
+    let today = now().date();
+    let p = &s.profile;
+    let active = grades::active(&s.classes);
+    // The same GPA as the Grades screen's hero: this term's classes, live grades.
+    let gpa = classping_domain::gpa::overall_gpa(
+        &active,
+        &grades::live(&s.grades),
+        &classping_domain::gpa::resolve_scale(p),
+    )
+    .map(|g| classping_domain::grade_view::js_to_fixed(g, 2));
+    HubText {
+        hero_line: hub::hero_line(&status.label(), active.len()),
+        term: hub::hero_term(
+            &classping_domain::profile_form::term_name(p),
+            p.term_start,
+            p.term_end,
+            today,
+        ),
+        gpa: hub::gpa_tile(gpa.as_deref()),
+        finals: hub::finals_tile(p.finals_date, today),
+        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p).is_some()),
+    }
 }
 
 /// The saved feeds and, while a feed preview is open, its tickable lines.
@@ -3911,24 +3986,27 @@ fn task_row(t: today::TaskRow) -> TaskRow {
     }
 }
 
-/// Copy the plain view into Slint's generated types. Nothing is decided here.
-fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
-    use today::{ClassState, DayNote};
-    let avatar: String = p
+/// The letter in the round avatar when there's no photo: the first name's
+/// initial, or "CP" before a name is set.
+fn avatar_initial(p: &Profile) -> String {
+    let initial: String = p
         .first_name()
         .chars()
         .take(1)
         .flat_map(char::to_uppercase)
         .collect();
+    if initial.is_empty() { "CP".into() } else { initial }
+}
+
+/// Copy the plain view into Slint's generated types. Nothing is decided here.
+fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
+    use today::{ClassState, DayNote};
+    let avatar = avatar_initial(p);
     let next = v.next_class;
     let hero = v.hero;
     TodayData {
         first_run: v.first_run,
-        avatar: if avatar.is_empty() {
-            "CP".into()
-        } else {
-            avatar.into()
-        },
+        avatar: avatar.into(),
         greeting: v.greeting.into(),
         today_line: v.today_line.into(),
         just_ended: v.just_ended.unwrap_or_default().into(),

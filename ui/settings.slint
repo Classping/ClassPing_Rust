@@ -5,9 +5,10 @@
 
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, PillButton, PillKind, Pressable, Icon, IconName } from "components.slint";
+import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
+import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
-import { Chip, Field, FormError } from "forms.slint";
+import { Chip, Field, FormError, Toggle } from "forms.slint";
 
 export struct SettingsData {
     username: string,
@@ -49,6 +50,26 @@ export struct SettingsData {
     import-ready: bool,
     import-has-term: bool,
     import-use-term: bool,
+    // ── the hub (crates/domain profile_hub.rs) ──
+    // "Synced · 5 classes"
+    hero-line: string,
+    // "Fall 2026" | "This term" | "Set your term dates"
+    term-title: string,
+    // "Week 10 of 15" | "Starts in 3 days" | "Term ended" | ""
+    term-week: string,
+    term-fraction: float,
+    has-term: bool,
+    gpa-value: string,
+    gpa-caption: string,
+    finals-value: string,
+    finals-caption: string,
+    reminders-value: string,
+    reminders-caption: string,
+    initials: string,
+    // The sidebar's sync chip, and whether it's good news (the pass's dot).
+    sync-label: string,
+    sync-good: bool,
+    version: string,
 }
 
 export struct FeedRow { id: string, label: string, detail: string }
@@ -196,55 +217,138 @@ export struct RestoreData {
     error: string,
 }
 
+// A card in the detail pane. Each section's cards are made fresh when it
+// opens, so `init` runs on every switch and the card fades in (it keeps a
+// short fade with Reduce motion: fade, don't cut).
 component Card inherits GlassCard {
     in property <string> title;
     in property <string> hint;
+    property <bool> shown: false;
+    init => { shown = true; }
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: Theme.reduce-motion ? 120ms : 180ms; easing: ease-out; }
     VerticalLayout {
         padding: 24px;
         spacing: 14px;
-        Text { text: root.title; font-size: 19px; font-weight: 700; color: Theme.ink; }
+        if root.title != "": Text { text: root.title; font-size: 19px; font-weight: 700; color: Theme.ink; }
         if root.hint != "": Text { text: root.hint; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
         @children
     }
 }
 
-// One keyboard-accessible destination in the grouped profile menu.
-component ProfileLink inherits Pressable {
-    in property <string> title;
-    in property <string> detail;
-    in property <IconName> icon;
-    label: title;
-    min-height: 76px;
-    border-radius: 16px;
-    focus-radius: 16px;
-    background: self.hovered ? Theme.brand-soft : transparent;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
-        Rectangle {
-            width: 46px;
-            height: 46px;
-            border-radius: 13px;
-            background: Theme.brand-soft;
-            Icon { name: root.icon; tint: Theme.brand-ink; size: 20px; }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 3px;
-            Text { text: root.title; font-size: 17px; font-weight: 700; color: Theme.ink; }
-            Text { text: root.detail; font-size: 14px; color: Theme.muted; }
-        }
-        Icon { name: IconName.chevron; tint: Theme.muted; size: 17px; }
-    }
+// The quiet caps over a picker ("THEME").
+component CapsLabel inherits Text {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.muted-2;
 }
 
-component ProfileGroupLabel inherits Text {
-    font-size: 12.5px;
-    font-weight: 700;
-    letter-spacing: 1px;
+// A picker's footnote.
+component Footnote inherits Text {
+    font-size: 13px;
     color: Theme.muted;
+    wrap: word-wrap;
+}
+
+// "Saved." with a tick, in the green that passes AA as text.
+component SavedNote inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 6px;
+    Icon { name: IconName.check; size: 14px; tint: Theme.good-ink; y: (parent.height - self.height) / 2; }
+    Text { text: root.text; font-size: 14px; font-weight: 600; color: Theme.good-ink; vertical-alignment: center; wrap: word-wrap; }
+}
+
+// One of the hub's tiles, as data, so the 2 × 2 grid and the row of four
+// draw from the same list.
+struct HubTile {
+    key: string,
+    icon: IconName,
+    title: string,
+    value: string,
+    caption: string,
+    tint: color,
+}
+
+component HubTileView inherits PastelTile {
+    in property <HubTile> tile;
+    in property <string> shown;
+    icon: tile.icon;
+    title: tile.title;
+    value: tile.value;
+    caption: tile.caption;
+    tint: tile.tint;
+    selected: tile.key == shown;
+    // The same starting width for every tile, so stretching keeps a row even
+    // whatever each one's text measures.
+    preferred-width: 120px;
+    horizontal-stretch: 1;
+    if root.tile.key == "appearance": AppearanceSwatches { }
+}
+
+// Where you stand: the hero, the four things changed most, then the rest.
+// `wide` stacks it into a 380px column beside the open section.
+component ProfileHub inherits VerticalLayout {
+    in property <SettingsData> data;
+    in property <image> avatar-image;
+    in property <bool> has-avatar;
+    in property <bool> wide;
+    // The section on show beside the hub (wide only), to mark it.
+    in property <string> shown;
+    callback open(string);
+    property <[HubTile]> tiles: [
+        { key: "grades", icon: IconName.cap, title: "Grades & GPA", value: root.data.gpa-value, caption: root.data.gpa-caption, tint: Theme.brand-wash },
+        { key: "semester", icon: IconName.calendar, title: "Term & finals", value: root.data.finals-value, caption: root.data.finals-caption, tint: Theme.tile-sage },
+        { key: "appearance", icon: IconName.palette, title: "Appearance", value: "", caption: (root.data.dark ? "Dark" : "Light") + " \u{00B7} " + (root.data.ocean ? "Ocean" : "Baby Pink"), tint: Theme.tile-lavender },
+        { key: "reminders", icon: IconName.alarm, title: "Reminders", value: root.data.reminders-value, caption: root.data.reminders-caption, tint: Theme.tile-butter },
+    ];
+    property <string> marked: root.wide ? root.shown : "";
+    spacing: 16px;
+    ProfileHero {
+        name: root.data.username;
+        line: root.data.hero-line;
+        term-title: root.data.term-title;
+        term-week: root.data.term-week;
+        term-fraction: root.data.term-fraction;
+        has-term: root.data.has-term;
+        avatar-image: root.avatar-image;
+        has-avatar: root.has-avatar;
+        initials: root.data.initials;
+        horizontal: !root.wide;
+        selected: root.marked == "account";
+        clicked => { root.open("account"); }
+        set-dates => { root.open("semester"); }
+    }
+    if root.wide: VerticalLayout {
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 16px;
+            for t in [root.tiles[0], root.tiles[1]]: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            for t in [root.tiles[2], root.tiles[3]]: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
+        }
+    }
+    if !root.wide: HorizontalLayout {
+        spacing: 16px;
+        for t in root.tiles: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
+    }
+    Rectangle { height: 4px; }
+    HorizontalLayout {
+        padding-left: 6px;
+        GroupLabel { text: "DATA & MORE"; }
+    }
+    GlassCard {
+        border-radius: 22px;
+        VerticalLayout {
+            padding: 4px;
+            GroupRow { icon: IconName.tray; title: "Your data"; detail: "Backup & restore"; selected: root.marked == "data"; clicked => { root.open("data"); } }
+            GroupRow { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; selected: root.marked == "import"; clicked => { root.open("import"); } }
+            GroupRow { icon: IconName.trash; title: "Recently Deleted"; detail: "Bring back what you removed"; clicked => { root.open("trash"); } }
+            GroupRow { icon: IconName.info; title: "About & updates"; aside: root.data.version; last: true; clicked => { root.open("about"); } }
+        }
+    }
 }
 
 export component SettingsScreen inherits Rectangle {
@@ -255,6 +359,9 @@ export component SettingsScreen inherits Rectangle {
     in property <ScaleCheck> scale-check;
     in property <[FeedRow]> feeds;
     in property <[ImportChoiceRow]> import-choices;
+    // From the *window's* width (app.slint), never this screen's own, so the
+    // layout can't feed back into the flag that chooses it.
+    in property <bool> wide;
     callback set-scale(string);
     callback scale-band(int, string, string);
     callback scale-add();
@@ -271,6 +378,7 @@ export component SettingsScreen inherits Rectangle {
     callback set-theme(bool);
     callback set-accent(bool);
     callback open-about();
+    callback open-grades();
     callback export();
     callback import();
     callback open-trash();
@@ -290,398 +398,394 @@ export component SettingsScreen inherits Rectangle {
     callback import-cancel();
     callback feed-refresh(string);
     callback feed-remove(string);
+    // "" is the hub. Owned by AppWindow so Esc and ⌘[ (Rust) can go back.
     in-out property <string> section: "";
+    // A wide window always shows a section beside the hub: Appearance until
+    // you pick one, rather than a second copy of your photo (Account).
+    property <string> shown: root.section == "" && root.wide ? "appearance" : root.section;
+    property <bool> show-hub: root.wide || root.section == "";
+
+    pure function title-of(key: string) -> string {
+        key == "account" ? "Account"
+            : key == "grades" ? "Grades & GPA"
+            : key == "semester" ? "Term & finals"
+            : key == "appearance" ? "Appearance"
+            : key == "reminders" ? "Reminders"
+            : key == "data" ? "Your data"
+            : key == "import" ? "Import"
+            : "Profile"
+    }
+
     ScrollView {
         VerticalLayout {
-            padding: 40px;
+            padding: root.wide ? 40px : 32px;
             spacing: 22px;
             alignment: start;
-            Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
-            if root.data.error != "": FormError { message: root.data.error; }
+            if root.show-hub: Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            // Narrow: the section has replaced the hub, iOS-style, with a way back.
+            if !root.show-hub: HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                PillButton {
+                    text: "\u{2039} Profile";
+                    kind: PillKind.soft;
+                    height: 36px;
+                    font-size: 14px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.section = ""; }
+                }
+                Text { text: root.title-of(root.shown); font-size: 30px; font-weight: 700; letter-spacing: -0.6px; color: Theme.ink; vertical-alignment: center; }
+            }
             HorizontalLayout {
-                spacing: 24px;
-                alignment: start;
-                VerticalLayout {
-                    width: 390px;
-                    spacing: 16px;
-                    Pressable {
-                        label: "Edit profile";
-                        min-height: 118px;
-                        border-radius: 22px;
-                        focus-radius: 22px;
-                        background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
-                        border-width: 1px;
-                        border-color: Theme.glass-border;
-                        clicked => { root.section = "semester"; }
-                        HorizontalLayout {
-                            padding: 18px;
-                            spacing: 16px;
-                            Rectangle {
-                                width: 68px; height: 68px; border-radius: 34px;
-                                border-width: 2px; border-color: Theme.brand;
-                                background: Theme.hero-grad;
-                                clip: true;
-                                if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
-                                if !root.has-avatar: Text { text: "CP"; font-size: 23px; font-weight: 700; color: Theme.on-brand; }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                spacing: 4px;
-                                Text { text: root.data.username == "" ? "Your profile" : root.data.username; font-size: 22px; font-weight: 700; color: Theme.ink; overflow: elide; }
-                                Text { text: root.data.sync-detail == "" ? "Saved on this device" : root.data.sync-detail; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
-                                if root.data.status != "": Text { text: root.data.status; font-size: 13px; font-weight: 600; color: Theme.good; wrap: word-wrap; }
-                            }
-                            Icon { name: IconName.chevron; tint: Theme.muted; size: 17px; }
-                        }
-                    }
-                    GlassCard {
-                        min-height: 84px;
-                        HorizontalLayout {
-                            padding: 18px;
-                            spacing: 14px;
-                            Rectangle {
-                                width: 46px; height: 46px; border-radius: 13px; background: Theme.brand-soft;
-                                Icon { name: IconName.tray; tint: Theme.brand-ink; size: 20px; }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                spacing: 4px;
-                                Text { text: "This device"; font-size: 16px; font-weight: 650; color: Theme.ink; }
-                                Text { text: root.data.sync-detail == "" ? "Your planner is saved here." : root.data.sync-detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
-                            }
-                        }
-                    }
-                    GlassCard {
-                        height: 188px;
-                        VerticalLayout {
-                            padding: 18px;
-                            spacing: 14px;
-                            ProfileGroupLabel { text: "QUICK LOOK"; }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                Chip { text: "Light"; on: !root.data.dark; clicked => { root.set-theme(false); } }
-                                Chip { text: "Dark"; on: root.data.dark; clicked => { root.set-theme(true); } }
-                            }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                Chip { text: "Baby Pink"; on: !root.data.ocean; clicked => { root.set-accent(false); } }
-                                Chip { text: "Ocean"; on: root.data.ocean; clicked => { root.set-accent(true); } }
-                            }
+                spacing: 28px;
+                if root.show-hub: ProfileHub {
+                    min-width: root.wide ? 380px : 0px;
+                    max-width: root.wide ? 380px : 100000px;
+                    horizontal-stretch: root.wide ? 0 : 1;
+                    data: root.data;
+                    avatar-image: root.avatar-image;
+                    has-avatar: root.has-avatar;
+                    wide: root.wide;
+                    shown: root.shown;
+                    open(key) => {
+                        if key == "trash" {
+                            root.open-trash();
+                        } else if key == "about" {
+                            root.open-about();
+                        } else {
+                            root.section = key;
                         }
                     }
                 }
-                VerticalLayout {
+                if root.shown != "": VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 10px;
-                    ProfileGroupLabel { text: "SCHOOL"; }
-                    GlassCard {
-                        VerticalLayout {
-                            ProfileLink { icon: IconName.cap; title: "Grading scale & grades"; detail: "GPA & scales"; clicked => { root.section = "grades"; } }
-                            Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { icon: IconName.calendar; title: "Semester"; detail: "Term dates & finals"; clicked => { root.section = "semester"; } }
+                    max-width: 760px;
+                    spacing: 16px;
+                    alignment: start;
+                    if root.data.error != "": FormError { message: root.data.error; }
+
+                    // ── Account: the pass, your name, and how you're signed in
+                    if root.shown == "account": StudentPass {
+                        name: root.data.username;
+                        term-name: root.data.term-name;
+                        status: root.data.sync-label;
+                        status-good: root.data.sync-good;
+                        avatar-image: root.avatar-image;
+                        has-avatar: root.has-avatar;
+                        initials: root.data.initials;
+                        pick-avatar => { root.pick-avatar(); }
+                        remove-avatar => { root.remove-avatar(); }
+                    }
+                    if root.shown == "account": Card {
+                        title: "You";
+                        hint: "The name on your Student Pass and in Today's greeting.";
+                        Field {
+                            label: "Your name";
+                            placeholder: "What should ClassPing call you?";
+                            text: root.data.username;
+                            edited(t) => { root.field("username", t); }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 14px;
+                            PillButton { text: "Save"; clicked => { root.save(); } }
+                            if root.data.status != "": SavedNote { text: root.data.status; }
                         }
                     }
-                    Rectangle { height: 6px; }
-                    ProfileGroupLabel { text: "PREFERENCES"; }
-                    GlassCard {
-                        VerticalLayout {
-                            ProfileLink { icon: IconName.palette; title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.section = "appearance"; } }
-                            Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { icon: IconName.alarm; title: "Reminders"; detail: "Quiet hours, nudges & startup"; clicked => { root.section = "reminders"; } }
-                        }
-                    }
-                    Rectangle { height: 6px; }
-                    ProfileGroupLabel { text: "DATA & FEEDBACK"; }
-                    GlassCard {
-                        VerticalLayout {
-                            ProfileLink { icon: IconName.tray; title: "Your data"; detail: "Backup, restore & account"; clicked => { root.section = "data"; } }
-                            Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.section = "import"; } }
-                        }
-                    }
-                    Pressable {
-                        label: "About ClassPing";
-                        height: 36px;
-                        border-radius: 18px;
-                        focus-radius: 18px;
-                        background: self.hovered ? Theme.glass-bg-strong : transparent;
-                        clicked => { root.open-about(); }
+                    if root.shown == "account": Card {
+                        title: "Account";
+                        hint: root.data.account-detail;
                         Text {
-                            text: "About ClassPing";
-                            font-size: 13.5px;
-                            color: Theme.muted;
+                            text: root.data.account-title;
+                            font-size: 17px;
+                            font-weight: 650;
+                            color: Theme.ink;
+                            wrap: word-wrap;
                         }
-                    }
-                }
-            }
-            if root.section != "": HorizontalLayout {
-                alignment: start;
-                PillButton { text: "← All settings"; kind: PillKind.soft; clicked => { root.section = ""; } }
-            }
-            if root.section == "data": Card {
-                title: "Account";
-                hint: root.data.account-detail;
-                Text {
-                    text: root.data.account-title;
-                    font-size: 17px;
-                    font-weight: 650;
-                    color: Theme.ink;
-                    wrap: word-wrap;
-                }
-                if !root.data.signed-in: HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    PillButton {
-                        text: root.data.auth-action;
-                        enabled: !root.data.auth-busy;
-                        clicked => { root.sign-in(); }
-                    }
-                }
-                if root.data.auth-waiting && !root.data.signed-in: VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Press Open ClassPing in your browser and you'll come straight back here. If nothing happens (a development build isn't registered for links), paste the classping-native:// link below.";
-                        font-size: 13.5px;
-                        color: Theme.muted-2;
-                        wrap: word-wrap;
-                    }
-                    Field {
-                        label: "Return URL";
-                        placeholder: "classping-native://auth?ticket=…&state=…";
-                        text: root.data.auth-return-url;
-                        edited(t) => { root.auth-return(t); }
-                    }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-                        PillButton {
-                            text: root.data.auth-busy ? "Signing in…" : "Finish sign-in";
-                            enabled: !root.data.auth-busy && root.data.auth-return-url != "";
-                            clicked => { root.finish-sign-in(); }
-                        }
-                    }
-                }
-                if root.data.signed-in: HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    PillButton { text: "Sign out"; kind: PillKind.soft; clicked => { root.sign-out(); } }
-                }
-                if root.data.needs-adoption: VerticalLayout {
-                    spacing: 10px;
-                    Text {
-                        text: "Open this account's planner from the cloud. Work made before sign-in stays on this device unless you choose to bring it.";
-                        font-size: 14px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        PillButton { text: "Open account planner"; clicked => { root.adopt(false); } }
-                        PillButton { text: "Bring device planner"; kind: PillKind.soft; clicked => { root.adopt(true); } }
-                    }
-                }
-                if root.data.signed-in && !root.data.needs-adoption: VerticalLayout {
-                    spacing: 10px;
-                    Text { text: "Planner storage on this device"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Chip {
-                            text: "Sync across devices";
-                            on: !root.data.planner-on-device;
-                            clicked => { root.storage(false); }
-                        }
-                        Chip {
-                            text: "This device only";
-                            on: root.data.planner-on-device;
-                            clicked => { root.storage(true); }
-                        }
-                    }
-                    Text { text: root.data.sync-detail; font-size: 13.5px; color: Theme.muted-2; wrap: word-wrap; }
-                }
-                FormError { message: root.data.auth-error; }
-            }
-            if root.section == "import": Card {
-                title: "Import your schedule";
-                hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    PillButton { text: "Choose ICS"; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
-                    PillButton { text: "Choose CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
-                }
-                if root.data.signed-in: VerticalLayout {
-                    spacing: 10px;
-                    Field {
-                        label: "Saved calendar feed";
-                        placeholder: "https://school.example/calendar.ics";
-                        text: root.data.import-url;
-                        edited(t) => { root.import-url(t); }
-                    }
-                    HorizontalLayout { alignment: start; PillButton { text: root.data.import-busy ? "Checking…" : "Preview feed"; enabled: !root.data.import-busy && root.data.import-url != ""; clicked => { root.import-feed(); } } }
-                    for feed in root.feeds: Rectangle {
-                        min-height: feed-line.preferred-height;
-                        border-radius: 14px;
-                        background: Theme.input;
-                        feed-line := HorizontalLayout {
-                            padding: 12px;
-                            spacing: 10px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                Text { text: feed.label; font-size: 14px; font-weight: 650; color: Theme.ink; }
-                                Text { text: feed.detail; font-size: 12.5px; color: Theme.muted-2; }
+                        if !root.data.signed-in: HorizontalLayout {
+                            alignment: start;
+                            PillButton {
+                                text: root.data.auth-action;
+                                enabled: !root.data.auth-busy;
+                                clicked => { root.sign-in(); }
                             }
-                            PillButton { text: "Refresh"; kind: PillKind.soft; height: 34px; clicked => { root.feed-refresh(feed.id); } }
-                            PillButton { text: "Remove"; kind: PillKind.soft; height: 34px; clicked => { root.feed-remove(feed.id); } }
+                        }
+                        if root.data.auth-waiting && !root.data.signed-in: VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Press Open ClassPing in your browser and you'll come straight back here. If nothing happens (a development build isn't registered for links), paste the classping-native:// link below.";
+                                font-size: 13.5px;
+                                color: Theme.muted-2;
+                                wrap: word-wrap;
+                            }
+                            Field {
+                                label: "Return URL";
+                                placeholder: "classping-native://auth?ticket=…&state=…";
+                                text: root.data.auth-return-url;
+                                edited(t) => { root.auth-return(t); }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                PillButton {
+                                    text: root.data.auth-busy ? "Signing in…" : "Finish sign-in";
+                                    enabled: !root.data.auth-busy && root.data.auth-return-url != "";
+                                    clicked => { root.finish-sign-in(); }
+                                }
+                            }
+                        }
+                        if root.data.needs-adoption: VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Open this account's planner from the cloud. Work made before sign-in stays on this device unless you choose to bring it.";
+                                font-size: 14px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                PillButton { text: "Open account planner"; clicked => { root.adopt(false); } }
+                                PillButton { text: "Bring device planner"; kind: PillKind.soft; clicked => { root.adopt(true); } }
+                            }
+                        }
+                        if root.data.signed-in && !root.data.needs-adoption: VerticalLayout {
+                            spacing: 12px;
+                            CapsLabel { text: "PLANNER STORAGE ON THIS DEVICE"; }
+                            PillPicker {
+                                label: "Planner storage";
+                                options: [
+                                    { title: "Sync across devices", fill: Theme.input, ink: Theme.ink },
+                                    { title: "This device only", fill: Theme.input, ink: Theme.ink },
+                                ];
+                                selected: root.data.planner-on-device ? 1 : 0;
+                                choose(i) => { root.storage(i == 1); }
+                            }
+                        }
+                        if root.data.sync-detail != "": Text { text: root.data.sync-detail; font-size: 13.5px; color: Theme.muted-2; wrap: word-wrap; }
+                        FormError { message: root.data.auth-error; }
+                        // Set apart at the bottom: the one action you can't undo here.
+                        if root.data.signed-in: Rectangle { height: 1px; background: Theme.line; }
+                        if root.data.signed-in: HorizontalLayout {
+                            alignment: start;
+                            Pressable {
+                                label: "Sign out";
+                                height: 36px;
+                                min-width: sign-out-text.preferred-width + 24px;
+                                border-radius: 18px;
+                                focus-radius: 18px;
+                                background: self.hovered ? Theme.danger.with-alpha(0.12) : transparent;
+                                clicked => { root.sign-out(); }
+                                sign-out-text := Text { text: "Sign out"; font-size: 15px; font-weight: 600; color: Theme.danger-ink; }
+                            }
                         }
                     }
-                }
-                if root.data.import-ready: VerticalLayout {
-                    spacing: 10px;
-                    Text { text: root.data.import-summary; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
-                    for item in root.import-choices: Chip { text: item.title + " · " + item.detail; on: item.on; clicked => { root.import-toggle(item.key); } }
-                    if root.data.import-has-term: Chip { text: "Use the suggested semester dates"; on: root.data.import-use-term; clicked => { root.import-term(!root.data.import-use-term); } }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-                        PillButton { text: "Apply import"; clicked => { root.import-apply(); } }
-                        PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.import-cancel(); } }
+
+                    // ── Grades & GPA
+                    if root.shown == "grades": Card {
+                        title: "Grading scale";
+                        hint: "Turns each class's percentage into a letter and grade points for your GPA.";
+                        PillPicker {
+                            label: "Grading scale";
+                            options: [
+                                { title: "A / A\u{2212}", fill: Theme.input, ink: Theme.ink },
+                                { title: "A / B / C", fill: Theme.input, ink: Theme.ink },
+                                { title: "Custom", fill: Theme.input, ink: Theme.ink },
+                            ];
+                            selected: root.data.scale == "standard" ? 0 : root.data.scale == "simple" ? 1 : 2;
+                            choose(i) => { root.set-scale(i == 0 ? "standard" : i == 1 ? "simple" : "custom"); }
+                        }
+                        if root.data.scale != "custom": Footnote { text: root.data.scale-note; }
+                        if root.data.scale == "custom": ScaleEditorView {
+                            rows: root.scale-rows;
+                            check: root.scale-check;
+                            band(i, f, t) => { root.scale-band(i, f, t); }
+                            add => { root.scale-add(); }
+                            remove(i) => { root.scale-remove(i); }
+                            start-from(id) => { root.scale-start(id); }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Pressable {
+                                label: "Open Grades";
+                                height: 36px;
+                                min-width: open-grades-text.preferred-width + 24px;
+                                border-radius: 18px;
+                                focus-radius: 18px;
+                                background: self.hovered ? Theme.brand-soft : transparent;
+                                clicked => { root.open-grades(); }
+                                open-grades-text := Text { text: "Open Grades \u{203A}"; font-size: 15px; font-weight: 600; color: Theme.brand-ink; }
+                            }
+                        }
                     }
-                }
-                FormError { message: root.data.import-error; }
-                if root.data.import-status != "": Text { text: root.data.import-status; font-size: 13.5px; color: Theme.good; wrap: word-wrap; }
-            }
-            if root.section == "semester": Card {
-                title: "You and the term";
-                hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
-                Field {
-                    label: "Name";
-                    placeholder: "What should ClassPing call you?";
-                    text: root.data.username;
-                    edited(t) => { root.field("username", t); }
-                }
-                Field {
-                    label: "Current term (optional)";
-                    placeholder: "e.g. Fall 2026";
-                    text: root.data.term-name;
-                    edited(t) => { root.field("term-name", t); }
-                }
-                HorizontalLayout {
-                    spacing: 12px;
-                    Field {
-                        label: "Semester starts";
-                        placeholder: "YYYY-MM-DD";
-                        text: root.data.term-start;
-                        edited(t) => { root.field("term-start", t); }
+
+                    // ── Term & finals
+                    if root.shown == "semester": Card {
+                        title: "Semester";
+                        hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
+                        Field {
+                            label: "Current term (optional)";
+                            placeholder: "e.g. Fall 2026";
+                            text: root.data.term-name;
+                            edited(t) => { root.field("term-name", t); }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field {
+                                label: "Semester starts";
+                                placeholder: "YYYY-MM-DD";
+                                text: root.data.term-start;
+                                edited(t) => { root.field("term-start", t); }
+                            }
+                            Field {
+                                label: "Semester ends";
+                                placeholder: "YYYY-MM-DD";
+                                text: root.data.term-end;
+                                edited(t) => { root.field("term-end", t); }
+                            }
+                            Field {
+                                label: "Finals begin";
+                                placeholder: "YYYY-MM-DD";
+                                text: root.data.finals;
+                                edited(t) => { root.field("finals", t); }
+                            }
+                        }
+                        if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 14px;
+                            PillButton { text: "Save"; clicked => { root.save(); } }
+                            if root.data.status != "": SavedNote { text: root.data.status; }
+                        }
                     }
-                    Field {
-                        label: "Semester ends";
-                        placeholder: "YYYY-MM-DD";
-                        text: root.data.term-end;
-                        edited(t) => { root.field("term-end", t); }
+
+                    // ── Appearance
+                    if root.shown == "appearance": Card {
+                        CapsLabel { text: "THEME"; }
+                        PillPicker {
+                            label: "Theme";
+                            options: [
+                                { title: "Light", fill: Theme.pill-light, ink: Theme.pill-light-ink },
+                                { title: "Dark", fill: Theme.pill-dark, ink: Theme.pill-dark-ink },
+                            ];
+                            selected: root.data.dark ? 1 : 0;
+                            choose(i) => { root.set-theme(i == 1); }
+                        }
+                        Footnote { text: "Dark is true black: easy on the eyes for late-night planning."; }
+                        Rectangle { height: 4px; }
+                        CapsLabel { text: "APP COLOUR"; }
+                        PillPicker {
+                            label: "App colour";
+                            options: [
+                                { title: "Baby Pink", fill: Theme.pill-pink, ink: Theme.pill-pink-ink },
+                                { title: "Ocean", fill: Theme.pill-ocean, ink: Theme.pill-ocean-ink },
+                            ];
+                            selected: root.data.ocean ? 1 : 0;
+                            choose(i) => { root.set-accent(i == 1); }
+                        }
+                        Footnote { text: "Reskins the whole app, here and on your other devices."; }
+                        Rectangle { height: 4px; }
+                        CapsLabel { text: "TODAY LOOKS AHEAD"; }
+                        PillPicker {
+                            label: "Today looks ahead";
+                            options: [
+                                { title: "3 days", fill: Theme.input, ink: Theme.ink },
+                                { title: "4 days", fill: Theme.input, ink: Theme.ink },
+                            ];
+                            selected: root.data.attention == 4 ? 1 : 0;
+                            choose(i) => { root.attention(i == 1 ? 4 : 3); }
+                        }
+                        Footnote { text: "How far ahead Today looks for work due soon."; }
                     }
-                    Field {
-                        label: "Finals begin";
-                        placeholder: "YYYY-MM-DD";
-                        text: root.data.finals;
-                        edited(t) => { root.field("finals", t); }
+
+                    // ── Reminders
+                    if root.shown == "reminders": Card {
+                        Toggle {
+                            text: "Quiet hours";
+                            hint: "Holds task nudges from 10 PM to 7 AM. A class alarm still rings: you set that class for that morning.";
+                            on: root.data.quiet-hours;
+                            clicked => { root.reminders-quiet(!root.data.quiet-hours); }
+                        }
+                        Rectangle { height: 1px; background: Theme.line; }
+                        Toggle {
+                            text: "Ask about homework after class";
+                            hint: "A gentle nudge when a class ends, so new work gets written down.";
+                            on: root.data.post-class;
+                            clicked => { root.reminders-post-class(!root.data.post-class); }
+                        }
+                        Rectangle { height: 1px; background: Theme.line; }
+                        Toggle {
+                            text: "Open ClassPing at login";
+                            hint: "Closing the window keeps ClassPing in the menu bar or tray so reminders still arrive. Quit from its icon.";
+                            on: root.data.open-at-login;
+                            clicked => { root.open-at-login(!root.data.open-at-login); }
+                        }
                     }
-                }
-                if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
-                FormError { message: root.data.error; }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 12px;
-                    PillButton { text: "Save"; clicked => { root.save(); } }
-                    if root.data.status != "": Text {
-                        text: root.data.status;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.good;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
+
+                    // ── Your data
+                    if root.shown == "data": Card {
+                        title: "Backup & restore";
+                        hint: "A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PillButton { text: "Export backup"; clicked => { root.export(); } }
+                            PillButton { text: "Restore from backup"; kind: PillKind.soft; clicked => { root.import(); } }
+                            PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+                        }
+                        if root.data.status != "": SavedNote { text: root.data.status; }
                     }
-                }
-            }
-            if root.section == "reminders": Card {
-                title: "Reminders";
-                hint: "Quiet hours hold task nudges overnight. A class alarm still rings: you set that class for that morning.";
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Chip { text: "Quiet 10 PM – 7 AM"; on: root.data.quiet-hours; clicked => { root.reminders-quiet(!root.data.quiet-hours); } }
-                    Chip { text: "Ask about homework after class"; on: root.data.post-class; clicked => { root.reminders-post-class(!root.data.post-class); } }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Chip { text: "Open at login"; on: root.data.open-at-login; clicked => { root.open-at-login(!root.data.open-at-login); } }
-                }
-                Text {
-                    text: "Closing the window keeps ClassPing in the menu bar or tray so reminders still arrive. Quit from its icon.";
-                    font-size: 12.5px;
-                    color: Theme.muted-2;
-                    wrap: word-wrap;
-                }
-            }
-            if root.section == "appearance": Card {
-                title: "Needs attention";
-                hint: "How far ahead Today looks for work due soon.";
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Chip { text: "3 days"; on: root.data.attention == 3; clicked => { root.attention(3); } }
-                    Chip { text: "4 days"; on: root.data.attention == 4; clicked => { root.attention(4); } }
-                }
-            }
-            if root.section == "grades": Card {
-                title: "Grading scale";
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Chip { text: "A / A\u{2212}"; on: root.data.scale == "standard"; clicked => { root.set-scale("standard"); } }
-                    Chip { text: "A / B / C"; on: root.data.scale == "simple"; clicked => { root.set-scale("simple"); } }
-                    Chip { text: "Custom"; on: root.data.scale == "custom"; clicked => { root.set-scale("custom"); } }
-                }
-                if root.data.scale != "custom": Text {
-                    text: root.data.scale-note;
-                    font-size: 13.5px;
-                    color: Theme.muted-2;
-                    wrap: word-wrap;
-                }
-                if root.data.scale == "custom": ScaleEditorView {
-                    rows: root.scale-rows;
-                    check: root.scale-check;
-                    band(i, f, t) => { root.scale-band(i, f, t); }
-                    add => { root.scale-add(); }
-                    remove(i) => { root.scale-remove(i); }
-                    start-from(id) => { root.scale-start(id); }
-                }
-            }
-            if root.section == "appearance": Card {
-                title: "Look";
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Chip { text: "Light"; on: !root.data.dark; clicked => { root.set-theme(false); } }
-                    Chip { text: "Dark"; on: root.data.dark; clicked => { root.set-theme(true); } }
-                    Rectangle { width: 16px; }
-                    Chip { text: "Baby Pink"; on: !root.data.ocean; clicked => { root.set-accent(false); } }
-                    Chip { text: "Ocean"; on: root.data.ocean; clicked => { root.set-accent(true); } }
-                }
-            }
-            if root.section == "data": Card {
-                title: "Your data";
-                hint: "Everything is saved on this device. A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    PillButton { text: "Export backup"; clicked => { root.export(); } }
-                    PillButton { text: "Restore from backup"; kind: PillKind.soft; clicked => { root.import(); } }
-                    PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+
+                    // ── Import
+                    if root.shown == "import": Card {
+                        title: "Import your schedule";
+                        hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PillButton { text: "Choose ICS"; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
+                            PillButton { text: "Choose CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
+                        }
+                        if root.data.signed-in: VerticalLayout {
+                            spacing: 10px;
+                            Field {
+                                label: "Saved calendar feed";
+                                placeholder: "https://school.example/calendar.ics";
+                                text: root.data.import-url;
+                                edited(t) => { root.import-url(t); }
+                            }
+                            HorizontalLayout { alignment: start; PillButton { text: root.data.import-busy ? "Checking…" : "Preview feed"; enabled: !root.data.import-busy && root.data.import-url != ""; clicked => { root.import-feed(); } } }
+                            for feed in root.feeds: Rectangle {
+                                min-height: feed-line.preferred-height;
+                                border-radius: 14px;
+                                background: Theme.input;
+                                feed-line := HorizontalLayout {
+                                    padding: 12px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: feed.label; font-size: 14px; font-weight: 650; color: Theme.ink; }
+                                        Text { text: feed.detail; font-size: 12.5px; color: Theme.muted-2; }
+                                    }
+                                    PillButton { text: "Refresh"; kind: PillKind.soft; height: 34px; clicked => { root.feed-refresh(feed.id); } }
+                                    PillButton { text: "Remove"; kind: PillKind.soft; height: 34px; clicked => { root.feed-remove(feed.id); } }
+                                }
+                            }
+                        }
+                        if root.data.import-ready: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: root.data.import-summary; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
+                            for item in root.import-choices: Chip { text: item.title + " · " + item.detail; on: item.on; clicked => { root.import-toggle(item.key); } }
+                            if root.data.import-has-term: Chip { text: "Use the suggested semester dates"; on: root.data.import-use-term; clicked => { root.import-term(!root.data.import-use-term); } }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: start;
+                                PillButton { text: "Apply import"; clicked => { root.import-apply(); } }
+                                PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.import-cancel(); } }
+                            }
+                        }
+                        FormError { message: root.data.import-error; }
+                        if root.data.import-status != "": SavedNote { text: root.data.import-status; }
+                    }
                 }
             }
         }

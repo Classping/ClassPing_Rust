@@ -121,6 +121,17 @@ pub fn command_for(key: &KeyPress<'_>, sheet: Sheet) -> Option<Command> {
     }
 }
 
+/// Esc or ⌘[ (Ctrl+[ on Windows) on Profile steps back from a section to the
+/// hub, like the iOS back swipe. Only with nothing floating on top: then Esc
+/// belongs to the sheet. The caller checks that a section is actually open.
+pub fn profile_back(key: &KeyPress<'_>, sheet: Sheet, screen: Screen) -> bool {
+    if screen != Screen::Settings || sheet != Sheet::None {
+        return false;
+    }
+    let primary = (key.control || key.meta) && !key.alt;
+    key.text == ESCAPE || (primary && key.text == "[")
+}
+
 /// Where the window ends up after a command: (screen, sheet).
 ///
 /// Going to a screen closes any sheet, so a shortcut never leaves an editor
@@ -262,6 +273,20 @@ mod tests {
         assert_eq!(command_for(&key(ESCAPE), Sheet::None), None);
         assert_eq!(command_for(&key(ESCAPE), Sheet::NewMenu), Some(Command::Close));
         assert_eq!(command_for(&key(ESCAPE), Sheet::TaskEditor), Some(Command::Close));
+    }
+
+    #[test]
+    fn profile_back_only_on_profile_with_nothing_on_top() {
+        let cmd_bracket = KeyPress {
+            text: "[",
+            meta: true,
+            ..KeyPress::default()
+        };
+        assert!(profile_back(&key(ESCAPE), Sheet::None, Screen::Settings));
+        assert!(profile_back(&cmd_bracket, Sheet::None, Screen::Settings));
+        assert!(!profile_back(&key("["), Sheet::None, Screen::Settings));
+        assert!(!profile_back(&key(ESCAPE), Sheet::Restore, Screen::Settings));
+        assert!(!profile_back(&key(ESCAPE), Sheet::None, Screen::Today));
     }
 
     #[test]

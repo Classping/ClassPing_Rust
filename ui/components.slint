@@ -8,7 +8,7 @@ import { Theme } from "theme.slint";
 // 24-unit box, so they match pixel for pixel at any size.
 export enum IconName {
     home, book, checklist, cap, plus, search, bell, clock, sun, moon,
-    calendar, palette, alarm, tray, import, filter, trash, chevron
+    calendar, palette, alarm, tray, import, filter, trash, chevron, check, info
 }
 
 export component Icon inherits Path {
@@ -40,6 +40,8 @@ export component Icon inherits Path {
         : name == IconName.import ? "M12 3v11M8 10l4 4 4-4M5 18v2h14v-2"
         : name == IconName.filter ? "M4 6h16M7 12h10M10 18h4"
         : name == IconName.trash ? "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+        : name == IconName.check ? "M5 12.5l4.5 4.5L19 7.5"
+        : name == IconName.info ? "M12 3a9 9 0 110 18 9 9 0 010-18zM12 11v5.5M12 7.5h.01"
         : "M9 5l7 7-7 7";
 }
 
@@ -124,7 +126,7 @@ export component HeroCard inherits Rectangle {
         width: parent.width * 0.6;
         height: self.width;
         border-radius: self.width / 2;
-        background: #FFFFFF0F;
+        background: Theme.hero-glow;
     }
     @children
 }
@@ -255,7 +257,7 @@ export component PillButton inherits Pressable {
     min-width: label-text.preferred-width + 40px;
     label: text;
     background: kind == PillKind.brand ? Theme.hero-grad
-        : kind == PillKind.white ? #FFFFFF
+        : kind == PillKind.white ? Theme.on-brand
         : Theme.brand-soft;
     label-text := Text {
         text: root.text;
@@ -264,5 +266,75 @@ export component PillButton inherits Pressable {
         color: root.kind == PillKind.brand ? Theme.on-brand
             : root.kind == PillKind.white ? Theme.hero-to
             : Theme.brand-ink;
+    }
+}
+
+// One choice in a PillPicker: its words, its fill and the ink that passes AA
+// on that fill. Colour choices (Theme, App colour) wear their own colour;
+// plain ones use Theme.input / Theme.ink.
+export struct PillOption { title: string, fill: color, ink: color }
+
+// A row of equal pills where exactly one is chosen (iOS PillPicker.swift).
+// The choice is marked by shape, a ring and a check, never by colour alone,
+// so it reads the same on every fill. The check always keeps its room, so
+// choosing never shifts the words. Tab reaches each pill; Space or Enter
+// chooses it.
+export component PillPicker inherits HorizontalLayout {
+    // Read out before each pill: "Theme: Dark".
+    in property <string> label;
+    in property <[PillOption]> options;
+    in property <int> selected;
+    callback choose(int);
+    spacing: 12px;
+    for o[i] in root.options: Pressable {
+        property <bool> chosen: i == root.selected;
+        label: root.label + ": " + o.title;
+        accessible-checkable: true;
+        accessible-checked: chosen;
+        horizontal-stretch: 1;
+        min-width: 96px;
+        height: 44px;
+        border-radius: 22px;
+        focus-radius: 22px;
+        background: o.fill;
+        border-width: 1px;
+        border-color: Theme.line;
+        clicked => { root.choose(i); }
+        // The ring sits 4px outside the pill; a hover previews it faintly.
+        Rectangle {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            border-radius: 26px;
+            border-width: 2.5px;
+            border-color: Theme.ink;
+            opacity: chosen ? 1 : (parent.hovered ? 0.35 : 0);
+            animate opacity { duration: Theme.reduce-motion ? 0ms : 150ms; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            padding-left: 12px;
+            padding-right: 12px;
+            Icon {
+                name: IconName.check;
+                size: 14px;
+                tint: o.ink;
+                y: (parent.height - self.height) / 2;
+                opacity: chosen ? 1 : 0;
+                animate opacity { duration: Theme.reduce-motion ? 0ms : 150ms; }
+            }
+            Text {
+                text: o.title;
+                font-size: 15px;
+                font-weight: 600;
+                color: o.ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            // Balances the check's room so the words stay centred.
+            Rectangle { width: 14px; }
+        }
     }
 }

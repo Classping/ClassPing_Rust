@@ -481,6 +481,18 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-21: Profile rebuilt as the desktop version of the iOS hub described
+  in the wiki (`docs/design/ios-desktop-redesign.md` §3): a hero card with the
+  term bar, four pastel tiles (Grades, Term & finals, Appearance, Reminders),
+  pill pickers, and the Student Pass back in Account, which also restores
+  changing and removing the photo (no control called them after `0707ad4`).
+  From a 1100px window the hub and the open section sit side by side; below,
+  the section replaces the hub and Esc or ⌘[ goes back. Tile and hero text
+  comes from the new `domain::profile_hub`. New tokens are AA-checked in
+  `contrast.rs`; the `Chip` on-state moved to `hero-from` (white on the raw
+  pink was 3.30:1). Format, strict Clippy, all 523 workspace tests, a release
+  build and snapshots at 1360 and 960 in light/dark, pink/ocean passed.
+  Dev switches `CLASSPING_SECTION` and `CLASSPING_SIZE` added for snapshots.
 - 2026-11-21: On `feat/swift-style-desktop-pages`, Profile, Tasks, and the
   Add Grade sheet were restyled from the current iOS SwiftUI hierarchy for a
   keyboard-first desktop layout. Profile now uses grouped destination rows,
