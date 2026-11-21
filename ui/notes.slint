@@ -2,7 +2,7 @@
 // in Rust (ported from web lib/notes.ts); this file lays out UI and reports edits.
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ClassBadge, GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { ClassBadge, GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { Field } from "forms.slint";
 import { ClassCard } from "classes.slint";
 
@@ -11,6 +11,23 @@ export struct NoteRow {
     title: string,
     detail: string,
     preview: string,
+}
+
+// The Notes home (iOS NotesView), shown while no note is open.
+export struct RecentNoteRow { id: string, title: string, detail: string, color: int }
+export struct NotesHomeData {
+    // The class on now, or the next to meet.
+    has-up-next: bool,
+    up-next-id: string,
+    up-next-live: bool,
+    // "ON NOW · UNTIL 11:15 AM", "UP NEXT · TOMORROW 9:30 AM".
+    up-next-caps: string,
+    up-next-name: string,
+    up-next-initials: string,
+    up-next-color: int,
+    // "Science Hall 104 · 3 notes".
+    up-next-detail: string,
+    recent: [RecentNoteRow],
 }
 
 export struct NoteClassRow {
@@ -506,6 +523,135 @@ export component NoteReaderView inherits VerticalLayout {
     }
 }
 
+// The class on now or next, as a notebook on its pastel, with Start note.
+component UpNextNotebook inherits Pressable {
+    in property <NotesHomeData> home;
+    callback start(string, bool);
+    label: "Show notes for " + root.home.up-next-name;
+    border-radius: Theme.radius-hero;
+    focus-radius: Theme.radius-hero;
+    min-height: row.preferred-height;
+    background: Theme.subject-bg(root.home.up-next-color);
+    border-width: Theme.dark ? 1px : 0px;
+    border-color: root.hovered ? Theme.line-strong : Theme.glass-border;
+    row := HorizontalLayout {
+        padding: 22px;
+        spacing: 18px;
+        // A small notebook in the class's colour (iOS SubjectBook): a badge
+        // on its own pastel would vanish into the card.
+        Rectangle {
+            width: 52px;
+            height: 66px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            background: Theme.subject-bar[root.home.up-next-color];
+            clip: true;
+            Rectangle { x: 0; width: 8px; background: Theme.book-spine; }
+            Rectangle {
+                x: 14px;
+                y: 10px;
+                height: 22px;
+                width: book-label.preferred-width + 12px;
+                border-radius: 6px;
+                background: Theme.cover-label-bg;
+                book-label := Text { text: root.home.up-next-initials; font-size: 11px; font-weight: 800; color: Theme.on-subject-bar; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: root.home.up-next-caps; font-size: 12.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.subject-text(root.home.up-next-color); }
+            Text { text: root.home.up-next-name; font-size: 22px; font-weight: 700; letter-spacing: -0.44px; color: Theme.ink; overflow: elide; }
+            Text { text: root.home.up-next-detail; font-size: 14px; color: Theme.muted; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            PillButton {
+                text: root.home.up-next-live ? "Today's note" : "Start note";
+                label: (root.home.up-next-live ? "Open today's note for " : "Start a note for ") + root.home.up-next-name;
+                kind: PillKind.ink;
+                clicked => { root.start(root.home.up-next-id, root.home.up-next-live); }
+            }
+        }
+    }
+}
+
+// One recently edited note: its class's dot, title and where it lives.
+component RecentRow inherits Pressable {
+    in property <RecentNoteRow> item;
+    label: "Open " + root.item.title;
+    min-height: 56px;
+    border-radius: 14px;
+    focus-radius: 14px;
+    background: self.hovered ? Theme.surface-2 : transparent;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 14px;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: root.item.color < 0 ? Theme.line-strong : Theme.subject-bar[root.item.color];
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.item.title; font-size: 15px; font-weight: 650; color: Theme.ink; overflow: elide; }
+            Text { text: root.item.detail; font-size: 13px; color: Theme.muted; overflow: elide; }
+        }
+        Icon { name: IconName.chevron; size: 16px; tint: Theme.muted; y: (parent.height - self.height) / 2; }
+    }
+}
+
+// A class's notebook: a cover in its colour with a spine, its short label
+// and how many notes are inside. Charcoal text: white fails on these bars.
+component NotebookCover inherits Pressable {
+    in property <NoteClassRow> item;
+    label: "Show notes for " + root.item.name + ", " + (root.item.count == 1 ? "1 note" : root.item.count + " notes");
+    height: 168px;
+    preferred-width: 100px;
+    horizontal-stretch: 1;
+    border-radius: 22px;
+    focus-radius: 22px;
+    background: Theme.subject-bar[root.item.color];
+    clip: true;
+    drop-shadow-blur: Theme.dark ? 0px : (root.hovered ? 18px : 8px);
+    drop-shadow-offset-y: Theme.dark ? 0px : (root.hovered ? 8px : 3px);
+    drop-shadow-color: Theme.glass-shadow;
+    animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.reduce-motion ? 0ms : 200ms; easing: ease-out; }
+    Rectangle { x: 0; width: 14px; background: Theme.book-spine; }
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 30px;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                height: 26px;
+                width: label-text.preferred-width + 18px;
+                border-radius: 8px;
+                background: Theme.cover-label-bg;
+                label-text := Text { text: root.item.initials; font-size: 13px; font-weight: 700; color: Theme.on-subject-bar; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Text { text: root.item.name; font-size: 18px; font-weight: 700; color: Theme.on-subject-bar; wrap: word-wrap; overflow: elide; max-height: 48px; }
+        Text { text: root.item.count == 0 ? "Empty" : (root.item.count == 1 ? "1 note" : root.item.count + " notes"); font-size: 14px; font-weight: 600; color: Theme.on-subject-bar; }
+    }
+}
+
+// The quiet caps over a group on the Notes home.
+component HomeCaps inherits Text {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    color: Theme.muted;
+}
+
 export component NotesScreen inherits Rectangle {
     in property <[NoteRow]> rows;
     in property <[NoteClassRow]> note-classes;
@@ -515,6 +661,7 @@ export component NotesScreen inherits Rectangle {
     in property <string> query;
     in property <string> selected-class;
     in property <NoteStatus> status;
+    in property <NotesHomeData> home;
     callback search(string);
     callback filter(string);
     callback create();
@@ -534,6 +681,12 @@ export component NotesScreen inherits Rectangle {
     callback close();
     callback print-note();
     callback export-word();
+    // Up next's button: a note in that class (today's, while it's on).
+    callback start-note(string, bool);
+    // Notebook covers per row on the home: as many ~200px covers as fit the
+    // pane beside the 258px rail (minus the 32px padding each side), at least
+    // two. From this screen's width, which the window sets, so no loop.
+    property <int> home-cols: max(2, floor((root.width - 258px - 48px) / 216px));
     background: Theme.canvas;
     HorizontalLayout {
         spacing: 0px;
@@ -639,13 +792,63 @@ export component NotesScreen inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 0px;
-            if root.editor.id == "": VerticalLayout {
+            // No note open: the iOS Notes home. Up next, what you touched
+            // last, and every class as a notebook.
+            if root.editor.id == "" && root.note-classes.length == 0: VerticalLayout {
                 alignment: center;
                 padding: 32px;
                 spacing: 12px;
-                Text { text: "A space for every class thought"; font-size: 24px; font-weight: 700; color: Theme.ink; }
-                Text { text: "Choose a note or make a new one to start writing."; font-size: 15px; color: Theme.muted; }
-                PillButton { text: "New note"; width: 180px; clicked => { root.create(); } }
+                Text { text: "Notes live in a notebook per class"; font-size: 24px; font-weight: 700; color: Theme.ink; horizontal-alignment: center; }
+                Text { text: "Add a class and its notebook appears here, or write in the Inbox."; font-size: 15px; color: Theme.muted; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    PillButton { text: "Add your first class"; clicked => { root.add-class(); } }
+                    PillButton { text: "New note"; kind: PillKind.soft; clicked => { root.create(); } }
+                }
+            }
+            if root.editor.id == "" && root.note-classes.length > 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 32px;
+                    spacing: 16px;
+                    alignment: start;
+                    if root.home.has-up-next: UpNextNotebook {
+                        home: root.home;
+                        clicked => { root.filter(root.home.up-next-id); }
+                        start(id, live) => { root.start-note(id, live); }
+                    }
+                    if root.home.recent.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        padding-top: 8px;
+                        HomeCaps { text: "RECENTLY EDITED"; }
+                        GlassCard {
+                            border-radius: 22px;
+                            VerticalLayout {
+                                padding: 6px;
+                                for r in root.home.recent: RecentRow {
+                                    item: r;
+                                    clicked => { root.select(r.id); }
+                                }
+                            }
+                        }
+                    }
+                    HomeCaps { text: "ALL NOTEBOOKS"; }
+                    for r in ceil(root.note-classes.length / root.home-cols): HorizontalLayout {
+                        spacing: 16px;
+                        for c in root.home-cols: HorizontalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 100px;
+                            if r * root.home-cols + c < root.note-classes.length: NotebookCover {
+                                item: root.note-classes[r * root.home-cols + c];
+                                clicked => { root.filter(root.note-classes[r * root.home-cols + c].id); }
+                            }
+                            // An empty layout has no width, so a blank cell
+                            // keeps the last row's covers the same size.
+                            if r * root.home-cols + c >= root.note-classes.length: Rectangle { }
+                        }
+                    }
+                }
             }
             if root.editor.id != "": VerticalLayout {
                 spacing: 0px;

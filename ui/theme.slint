@@ -109,6 +109,14 @@ export global Theme {
     out property <color> hero-glow: #FFFFFF0F;
     out property <color> hero-chip: #00000080;
 
+    // ── notebook covers (Notes/NotebookPieces.swift) ────────────────────
+    // A cover is the class's full subject colour in both themes. iOS writes
+    // white on it, which measures 1.96–2.56:1, so the desktop writes in
+    // charcoal (6.05–7.90:1) and drops the gradient and text shadow.
+    out property <color> on-subject-bar: #26232A;
+    out property <color> cover-label-bg: #FFFFFFEB;
+    out property <color> book-spine: #0000001A;
+
     // ── notes (the web's .note-body in app/globals.css) ─────────────────
     // Pens store a *name* in the note ([[red|late]]); each theme picks the
     // ink: deep on cream paper, lifted on black. The app reads these and

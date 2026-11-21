@@ -1,9 +1,11 @@
-//! Today's iOS-style cards: the status card, Up first and Exams ahead.
+//! The iOS app's home cards: Today's status card, Up first and Exams ahead,
+//! and the Notes home's Up next notebook and Recently edited.
 //!
-//! The web's Today has none of these, so the named source is the iOS app:
-//! `Screens/Today/TodayView.swift` (`status(_:_:)`, `meetingLine`) and
+//! The web has none of these, so the named source is the iOS app:
+//! `Screens/Today/TodayView.swift` (`status(_:_:)`, `meetingLine`),
 //! `Screens/Today/HomeSections.swift` (`UpFirstCard`, `ExamsAhead.makeTiles`),
-//! plus `Logic/Week.swift` (`termRangeLabel`). The term, meeting and deadline
+//! `Screens/NotesView.swift` (up next, recent) and `Logic/Week.swift`
+//! (`termRangeLabel`). The term, meeting and deadline
 //! rules underneath are the web's, through this crate's existing modules.
 //!
 //! Pure: every function takes `now`, so tests can pin any moment.
@@ -15,6 +17,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
 use crate::deadline::{Deadline, compare_tasks, days_until, format_minutes, month_short};
 use crate::meetings::{self, Meeting};
 use crate::model::{ClassItem, DayIndex, Profile, TaskItem, TaskKind};
+use crate::notes::Note;
 use crate::term::is_within_term;
 use crate::today::{finals_progress, week_of};
 
@@ -279,6 +282,75 @@ pub fn exams_ahead(
     tiles
 }
 
+/// The Notes home's lead notebook: the class on now, or the next to meet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassUpNext<'a> {
+    pub class: &'a ClassItem,
+    /// In session right now.
+    pub live: bool,
+    /// "ON NOW · UNTIL 11:15 AM", "UP NEXT · TOMORROW 9:30 AM".
+    pub caps: String,
+    /// The meeting's room, when it has one.
+    pub room: Option<&'a str>,
+}
+
+/// The class in session now, else the next one to meet (up to a week out).
+pub fn class_up_next<'a>(
+    classes: &'a [ClassItem],
+    profile: &Profile,
+    now: NaiveDateTime,
+) -> Option<ClassUpNext<'a>> {
+    let in_term = |d: NaiveDate| is_within_term(profile.term_start, profile.term_end, d);
+    let all = meetings::expand(classes.iter().filter(|c| c.is_active()));
+    let now_min = (now.hour() * 60 + now.minute()) as u16;
+    let room = |m: &Meeting<'a>| m.room.filter(|r| !r.is_empty());
+    if in_term(now.date())
+        && let Some(m) = meetings::meetings_on(&all, now.date())
+            .into_iter()
+            .find(|m| m.start <= now_min && now_min < m.end)
+    {
+        return Some(ClassUpNext {
+            class: m.class,
+            live: true,
+            caps: format!("ON NOW \u{00B7} UNTIL {}", format_minutes(u32::from(m.end))),
+            room: room(&m),
+        });
+    }
+    let (m, date) = meetings::next_meeting(&all, now, in_term)?;
+    let today = now.date();
+    let day = if date == today {
+        "TODAY".to_owned()
+    } else if Some(date) == today.succ_opt() {
+        "TOMORROW".to_owned()
+    } else {
+        DayIndex::of(date).short_name().to_uppercase()
+    };
+    Some(ClassUpNext {
+        class: m.class,
+        live: false,
+        caps: format!("UP NEXT \u{00B7} {day} {}", format_minutes(u32::from(m.start))),
+        room: room(&m),
+    })
+}
+
+/// Today's note for a class, so "Start note" during class reopens it rather
+/// than filing a blank twin (iOS NotesView).
+pub fn todays_note<'a>(notes: &'a [Note], class_id: &str, today: NaiveDate) -> Option<&'a Note> {
+    let day = today.to_string();
+    notes
+        .iter()
+        .filter(|n| n.deleted_at.is_none() && n.class_id == class_id && n.date == day)
+        .max_by_key(|n| n.updated_at)
+}
+
+/// The most recently edited notes, newest first.
+pub fn recently_edited(notes: &[Note], limit: usize) -> Vec<&Note> {
+    let mut live: Vec<&Note> = notes.iter().filter(|n| n.deleted_at.is_none()).collect();
+    live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
+    live.truncate(limit);
+    live
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,6 +480,58 @@ mod tests {
         assert!(!pick.can_put_off);
         let today = [task("mid", "2026-11-16", TaskKind::Exam)];
         assert!(!up_first(&today, &none, now).unwrap().exam_ahead);
+    }
+
+    fn note(id: &str, class: &str, date: &str, updated: i64) -> Note {
+        Note {
+            id: id.into(),
+            class_id: class.into(),
+            task_id: None,
+            date: date.into(),
+            title: id.into(),
+            body: String::new(),
+            updated_at: updated,
+            deleted_at: None,
+        }
+    }
+
+    #[test]
+    fn up_next_is_the_live_class_or_the_next_one() {
+        let classes = [bio()];
+        let live = class_up_next(&classes, &term(), at("2026-11-16 10:00")).unwrap();
+        assert!(live.live);
+        assert_eq!(live.caps, "ON NOW · UNTIL 11:15 AM");
+        assert_eq!(live.room, Some("Science Hall 104"));
+
+        let tomorrow = class_up_next(&classes, &term(), at("2026-11-17 12:00")).unwrap();
+        assert!(!tomorrow.live);
+        assert_eq!(tomorrow.caps, "UP NEXT · TOMORROW 9:30 AM");
+        assert_eq!(
+            class_up_next(&classes, &term(), at("2026-11-16 12:00"))
+                .unwrap()
+                .caps,
+            "UP NEXT · WED 9:30 AM"
+        );
+        assert!(class_up_next(&classes, &term(), at("2027-02-01 09:00")).is_none());
+    }
+
+    #[test]
+    fn todays_note_and_recent_notes() {
+        let mut gone = note("gone", "bio", "2026-11-16", 9);
+        gone.deleted_at = Some(1);
+        let notes = [
+            note("old", "bio", "2026-11-09", 5),
+            note("today", "bio", "2026-11-16", 3),
+            note("other", "chem", "2026-11-16", 7),
+            gone,
+        ];
+        assert_eq!(
+            todays_note(&notes, "bio", d("2026-11-16")).map(|n| n.id.as_str()),
+            Some("today")
+        );
+        assert!(todays_note(&notes, "bio", d("2026-11-17")).is_none());
+        let recent: Vec<&str> = recently_edited(&notes, 2).iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(recent, ["other", "old"]);
     }
 
     #[test]

@@ -382,6 +382,25 @@ mod tests {
                     );
                 }
             }
+            // Notebook covers: charcoal on each subject colour, and on the
+            // white label chip laid over it.
+            for i in 0..9 {
+                let bar = t.list("subject-bar", i);
+                check(
+                    &format!("{name}: on-subject-bar on bar {i}"),
+                    t.color("on-subject-bar"),
+                    bar,
+                    AA_NORMAL,
+                    &mut failures,
+                );
+                check(
+                    &format!("{name}: on-subject-bar on the label over bar {i}"),
+                    t.color("on-subject-bar"),
+                    composite(t.color("cover-label-bg"), bar),
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
             // "Saved." on the card, and each pill picker's text on its fill.
             for (ink, bg) in [
                 ("good-ink", "card"),

@@ -415,15 +415,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    // Dev-only: open the newest note to "read" or "edit" for snapshots.
+    // Dev-only: open the newest note to "read" or "edit" for snapshots, or
+    // "none" for the Notes home.
     if let Ok(mode) = std::env::var("CLASSPING_NOTE") {
         let mut s = state.borrow_mut();
-        s.note_draft = s
-            .notes
-            .iter()
-            .filter(|n| n.deleted_at.is_none())
-            .max_by_key(|n| n.updated_at)
-            .cloned();
+        s.note_draft = if mode == "none" {
+            None
+        } else {
+            s.notes
+                .iter()
+                .filter(|n| n.deleted_at.is_none())
+                .max_by_key(|n| n.updated_at)
+                .cloned()
+        };
         s.note_reading = mode != "edit";
     }
     show_place(&window, &state.borrow());
@@ -1466,6 +1470,7 @@ fn show_notes(w: &AppWindow, s: &State) {
         })
         .collect();
     w.set_note_rows(model(rows));
+    w.set_notes_home(notes_home(s));
     w.set_note_status(note_status(s, false));
     w.set_note_query(s.note_query.clone().into());
     w.set_note_filter(s.note_filter.clone().into());
@@ -1624,6 +1629,24 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
         });
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    // Up next's button: show that class, then reopen today's note while the
+    // class is on (no blank twin), or start a new one in it.
+    window.on_note_start(move |class_id, live| {
+        let Some(w) = weak.upgrade() else { return };
+        let existing = live
+            .then(|| {
+                let s = st.borrow();
+                classping_domain::home::todays_note(&s.notes, &class_id, now().date()).map(|n| n.id.clone())
+            })
+            .flatten();
+        // The borrow is released above: these callbacks borrow the state too.
+        w.invoke_note_filter_change(class_id);
+        match existing {
+            Some(id) => w.invoke_note_select(id.into()),
+            None => w.invoke_note_create(),
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -3996,6 +4019,68 @@ fn task_row(t: today::TaskRow) -> TaskRow {
         meta: t.meta.into(),
         color: t.color as i32,
         show_start: t.show_start,
+    }
+}
+
+/// The Notes home: the class on now or next, and the latest edited notes.
+fn notes_home(s: &State) -> NotesHomeData {
+    use classping_domain::home::{class_up_next, recently_edited};
+    let today = now().date();
+    let class_of = |id: &str| s.classes.iter().find(|c| c.id == id);
+    let count = |id: &str| {
+        s.notes
+            .iter()
+            .filter(|n| n.deleted_at.is_none() && n.class_id == id)
+            .count()
+    };
+    let up = class_up_next(&s.classes, &s.profile, now());
+    let detail = up.as_ref().map(|u| {
+        let notes = match count(&u.class.id) {
+            0 => "No notes yet".to_owned(),
+            1 => "1 note".to_owned(),
+            n => format!("{n} notes"),
+        };
+        match u.room {
+            Some(room) => format!("{room} · {notes}"),
+            None => notes,
+        }
+    });
+    NotesHomeData {
+        has_up_next: up.is_some(),
+        up_next_id: up.as_ref().map(|u| u.class.id.clone()).unwrap_or_default().into(),
+        up_next_live: up.as_ref().is_some_and(|u| u.live),
+        up_next_caps: up.as_ref().map(|u| u.caps.clone()).unwrap_or_default().into(),
+        up_next_name: up
+            .as_ref()
+            .map(|u| u.class.name.clone())
+            .unwrap_or_default()
+            .into(),
+        up_next_initials: up
+            .as_ref()
+            .map(|u| classping_domain::initials::class_initials(&u.class.name))
+            .unwrap_or_default()
+            .into(),
+        up_next_color: up.as_ref().map_or(0, |u| u.class.color.index() as i32),
+        up_next_detail: detail.unwrap_or_default().into(),
+        recent: model(
+            recently_edited(&s.notes, 4)
+                .into_iter()
+                .map(|n| {
+                    let class = class_of(&n.class_id);
+                    RecentNoteRow {
+                        id: n.id.clone().into(),
+                        title: note_title(n).into(),
+                        detail: format!(
+                            "{} · {}",
+                            class.map_or("Inbox", |c| c.name.as_str()),
+                            day_label(&n.date, today)
+                        )
+                        .into(),
+                        color: class.map_or(-1, |c| c.color.index() as i32),
+                    }
+                })
+                .collect(),
+        ),
     }
 }
 
