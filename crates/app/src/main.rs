@@ -443,6 +443,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (weak, st) = (window.as_weak(), Rc::clone(&state));
     sync_clock.start(TimerMode::Repeated, Duration::from_millis(800), move || {
         let Some(w) = weak.upgrade() else { return };
+        if state_busy(&st) {
+            return;
+        }
         sync_tick(&w, &mut st.borrow_mut());
     });
 
@@ -453,6 +456,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reminder_clock = Timer::default();
     let st = Rc::clone(&state);
     reminder_clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
+        // A dialog open across a tick only delays a reminder by 30 s: the
+        // loop rings anything due since the last run.
+        if state_busy(&st) {
+            return;
+        }
         reminder_tick(&st.borrow());
     });
 
@@ -461,6 +469,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (weak, st) = (window.as_weak(), Rc::clone(&state));
     clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
         if let Some(w) = weak.upgrade() {
+            if state_busy(&st) {
+                return;
+            }
             let s = st.borrow();
             // Rebinding a live TextEdit moves its caret. Notes has no clock
             // labels, so leave its draft alone during the countdown tick.
@@ -597,13 +608,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !scripted {
         let (weak, st) = (window.as_weak(), Rc::clone(&state));
         Timer::single_shot(Duration::from_secs(5), move || {
-            if let Some(w) = weak.upgrade() {
-                start_update_check(&w, &mut st.borrow_mut(), false);
-            }
+            let state = Rc::clone(&st);
+            when_free(&st, move || {
+                if let Some(w) = weak.upgrade() {
+                    start_update_check(&w, &mut state.borrow_mut(), false);
+                }
+            });
         });
         let (weak, st) = (window.as_weak(), Rc::clone(&state));
         update_clock.start(TimerMode::Repeated, UPDATE_EVERY, move || {
             if let Some(w) = weak.upgrade() {
+                if state_busy(&st) {
+                    return;
+                }
                 start_update_check(&w, &mut st.borrow_mut(), false);
             }
         });
@@ -615,6 +632,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (weak, st, avatar) = (window.as_weak(), Rc::clone(&state), Rc::clone(&avatar));
     avatar_clock.start(TimerMode::Repeated, Duration::from_millis(80), move || {
         let Some(w) = weak.upgrade() else { return };
+        // Fires inside a native file dialog's loop too (Add photo): skip.
+        if state_busy(&st) {
+            return;
+        }
         avatar::sync(&mut avatar.borrow_mut(), &w, &st.borrow().profile);
     });
     // Runs until Quit, not until the last window closes: a hidden window is
@@ -713,6 +734,15 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_update_arrived(move || {
             let Some(w) = weak.upgrade() else { return };
+            if state_busy(&st) {
+                let weak = w.as_weak();
+                when_free(&st, move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.invoke_update_arrived();
+                    }
+                });
+                return;
+            }
             let mut s = st.borrow_mut();
             let outcome = s.update.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
             s.update.busy = false;
@@ -809,6 +839,27 @@ fn show_window(w: &AppWindow) {
     }
 }
 
+/// True while something on this thread already holds the planner state. In
+/// practice that's a native file dialog: macOS runs the dialog's own event
+/// loop inside the click that opened it (which still holds the state), so
+/// timers and posted work keep firing in there, and borrowing the state a
+/// second time would panic.
+fn state_busy<T>(state: &RefCell<T>) -> bool {
+    state.try_borrow_mut().is_err()
+}
+
+/// Run `f` now if the state is free, otherwise try again every 100 ms until
+/// it is. For one-off work that mustn't be dropped; repeating timers just
+/// skip a busy tick instead.
+fn when_free<T: 'static>(state: &Rc<RefCell<T>>, f: impl FnOnce() + 'static) {
+    if state_busy(state) {
+        let state = Rc::clone(state);
+        Timer::single_shot(Duration::from_millis(100), move || when_free(&state, f));
+    } else {
+        f();
+    }
+}
+
 fn hide_window(w: &AppWindow) {
     let _ = w.hide();
     classping_integrations::set_dock_visible(false);
@@ -819,6 +870,16 @@ fn wire_external(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_external(move |text| {
         let Some(w) = weak.upgrade() else { return };
+        // Quit needs no state; anything else waits for an open dialog.
+        if text.as_str() != tray::QUIT && state_busy(&st) {
+            let weak = w.as_weak();
+            when_free(&st, move || {
+                if let Some(w) = weak.upgrade() {
+                    w.invoke_external(text);
+                }
+            });
+            return;
+        }
         match text.as_str() {
             tray::QUIT => {
                 let _ = slint::quit_event_loop();
@@ -1956,21 +2017,24 @@ fn tick(weak: &slint::Weak<AppWindow>, state: &Rc<RefCell<State>>, id: String) {
     w.set_celebrating_id(id.clone().into());
     let (weak, st) = (weak.clone(), Rc::clone(state));
     Timer::single_shot(Duration::from_millis(650), move || {
-        let undo = {
-            let mut s = st.borrow_mut();
-            complete_task_now(&mut s, &id);
-            let title = s.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone());
-            PendingUndo {
-                action: UndoAction::Complete,
-                label: format!("{} done", title.unwrap_or_else(|| "Task".into())),
-                id: id.clone(),
-                at: now_ms(),
+        let state = Rc::clone(&st);
+        when_free(&state, move || {
+            let undo = {
+                let mut s = st.borrow_mut();
+                complete_task_now(&mut s, &id);
+                let title = s.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone());
+                PendingUndo {
+                    action: UndoAction::Complete,
+                    label: format!("{} done", title.unwrap_or_else(|| "Task".into())),
+                    id: id.clone(),
+                    at: now_ms(),
+                }
+            };
+            if let Some(w) = weak.upgrade() {
+                w.set_celebrating_id(SharedString::new());
+                offer_undo(&w, &st, undo);
             }
-        };
-        if let Some(w) = weak.upgrade() {
-            w.set_celebrating_id(SharedString::new());
-            offer_undo(&w, &st, undo);
-        }
+        });
     });
 }
 
@@ -1983,13 +2047,16 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
     let (weak, st) = (w.as_weak(), Rc::clone(state));
     let wait = u64::try_from(UNDO_WINDOW_MS).unwrap_or(8_000) + 100;
     Timer::single_shot(Duration::from_millis(wait), move || {
-        let mut s = st.borrow_mut();
-        if s.undo.as_ref().is_some_and(|u| u.at == at) {
-            s.undo = None;
-            if let Some(w) = weak.upgrade() {
-                refresh(&w, &s);
+        let state = Rc::clone(&st);
+        when_free(&state, move || {
+            let mut s = st.borrow_mut();
+            if s.undo.as_ref().is_some_and(|u| u.at == at) {
+                s.undo = None;
+                if let Some(w) = weak.upgrade() {
+                    refresh(&w, &s);
+                }
             }
-        }
+        });
     });
 }
 
@@ -2664,7 +2731,8 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.imports.busy = false;
         s.imports.reset_preview();
     }));
-    window.on_import_arrived(act(|_, s| {
+    // A feed result can land while a file dialog is open: wait for it.
+    let import_arrived = Rc::new(act(|_, s| {
         let arrival = s.imports.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some((generation, feed, result)) = arrival else {
             return;
@@ -2683,6 +2751,13 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         }
     }));
+    {
+        let st = Rc::clone(state);
+        window.on_import_arrived(move || {
+            let arrived = Rc::clone(&import_arrived);
+            when_free(&st, move || arrived());
+        });
+    }
 }
 
 /// Redraw only the Account card after a background auth request. Rebuilding
@@ -3591,6 +3666,11 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         let tick = move || {
             let Some(w) = weak.upgrade() else { return };
+            // The block's end is read from the clock, so a skipped tick only
+            // delays the redraw.
+            if state_busy(&st) {
+                return;
+            }
             let mut s = st.borrow_mut();
             let at = now_ms();
             let advance = s.study.as_mut().and_then(|r| {
@@ -4268,5 +4348,41 @@ mod account_scope_tests {
             let _ = std::fs::remove_file(format!("{}-wal", path.display()));
             let _ = std::fs::remove_file(format!("{}-shm", path.display()));
         }
+    }
+}
+
+#[cfg(test)]
+mod busy_state_tests {
+    use super::*;
+
+    #[test]
+    fn busy_only_while_something_holds_the_state() {
+        let state = RefCell::new(0);
+        assert!(!state_busy(&state));
+        // A click handler that opened a file dialog still holds the state...
+        let held = state.borrow_mut();
+        // ...so a timer firing inside the dialog must see it as busy.
+        assert!(state_busy(&state));
+        drop(held);
+        // A shared borrow counts too: the waiting work may need to write.
+        let read = state.borrow();
+        assert!(state_busy(&state));
+        drop(read);
+        assert!(!state_busy(&state));
+    }
+
+    #[test]
+    fn free_state_runs_the_work_at_once() {
+        let state = Rc::new(RefCell::new(0));
+        let ran = Rc::new(std::cell::Cell::new(false));
+        let flag = Rc::clone(&ran);
+        let inner = Rc::clone(&state);
+        when_free(&state, move || {
+            // The probe borrow is already released, so the work can borrow.
+            *inner.borrow_mut() += 1;
+            flag.set(true);
+        });
+        assert!(ran.get());
+        assert_eq!(*state.borrow(), 1);
     }
 }
