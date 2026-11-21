@@ -251,6 +251,8 @@ use classping_domain::task_view::{Tab, TaskFilters, task_list};
 pub struct ListRow {
     pub id: String,
     pub title: String,
+    /// Lowercase task kind, used only to style the small Exam / Quiz badge.
+    pub kind: String,
     /// "Exam · Cell Biology · Fri, Nov 20 · 9:00 AM · ~45 min".
     pub meta: String,
     /// "Due tomorrow", "Overdue".
@@ -339,6 +341,7 @@ pub fn list_view(
                     ListRow {
                         id: t.id.clone(),
                         title: t.title.clone(),
+                        kind: t.kind.as_str().to_string(),
                         meta: meta.join(" · "),
                         due: if t.done { "Done".into() } else { label.text },
                         urgent: !t.done && label.urgent,
@@ -373,8 +376,8 @@ pub fn list_view(
         filter_count: filters.active_count(),
         empty: match (tab, filters.active_count()) {
             (_, n) if n > 0 => "Nothing matches these filters.".into(),
-            (Tab::Open, _) => "All clear. Press ⌘N (Ctrl+N on Windows) to add a task.".into(),
-            (Tab::Done, _) => "Nothing ticked off yet.".into(),
+            (Tab::Open, _) => "There’s no open work right now.".into(),
+            (Tab::Done, _) => "Nothing completed yet.".into(),
             (Tab::All, _) => "No tasks yet.".into(),
         },
     }

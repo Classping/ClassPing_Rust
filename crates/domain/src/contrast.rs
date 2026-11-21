@@ -310,6 +310,114 @@ mod tests {
                     &mut failures,
                 );
             }
+            // The hero's glow circle sits in the top-right corner. On a 135°
+            // gradient that corner is halfway along, so measure white over the
+            // midpoint with the glow on top. (Over the light end it would be
+            // 4.24:1, but the glow never reaches there.)
+            let mut mid = t.color("hero-from");
+            mid.a = 0.5;
+            let mid = composite(mid, t.color("hero-to"));
+            check(
+                &format!("{name}: on-brand on the hero under the glow"),
+                t.color("on-brand"),
+                composite(t.color("hero-glow"), mid),
+                AA_NORMAL,
+                &mut failures,
+            );
+            // Profile's pastel tiles: their text, and the accent icons (3:1).
+            let canvas = t.color("canvas");
+            for tile in ["tile-sage", "tile-lavender", "tile-butter", "brand-wash"] {
+                let bg = composite(t.color(tile), canvas);
+                for ink in ["ink", "muted"] {
+                    check(
+                        &format!("{name}: {ink} on {tile}"),
+                        t.color(ink),
+                        bg,
+                        AA_NORMAL,
+                        &mut failures,
+                    );
+                }
+                check(
+                    &format!("{name}: brand-ink icon on {tile}"),
+                    t.color("brand-ink"),
+                    bg,
+                    AA_LARGE,
+                    &mut failures,
+                );
+            }
+            // Today's status card caps: green on sage (free), accent on the
+            // accent wash (busy).
+            check(
+                &format!("{name}: good-ink on tile-sage"),
+                t.color("good-ink"),
+                t.color("tile-sage"),
+                AA_NORMAL,
+                &mut failures,
+            );
+            check(
+                &format!("{name}: brand-ink text on brand-wash"),
+                t.color("brand-ink"),
+                composite(t.color("brand-wash"), canvas),
+                AA_NORMAL,
+                &mut failures,
+            );
+            // Up first and the exam tiles: grey meta and the red "Due
+            // tomorrow" on each class pastel (light), or its wash over the
+            // canvas (dark).
+            for i in 0..9 {
+                let bg = if dark {
+                    let mut bar = t.list("subject-bar", i);
+                    bar.a = 0.18;
+                    composite(bar, canvas)
+                } else {
+                    t.list("subject-bg-light", i)
+                };
+                for ink in ["muted", "danger-ink", "ink"] {
+                    check(
+                        &format!("{name}: {ink} on subject {i}"),
+                        t.color(ink),
+                        bg,
+                        AA_NORMAL,
+                        &mut failures,
+                    );
+                }
+            }
+            // Notebook covers: charcoal on each subject colour, and on the
+            // white label chip laid over it.
+            for i in 0..9 {
+                let bar = t.list("subject-bar", i);
+                check(
+                    &format!("{name}: on-subject-bar on bar {i}"),
+                    t.color("on-subject-bar"),
+                    bar,
+                    AA_NORMAL,
+                    &mut failures,
+                );
+                check(
+                    &format!("{name}: on-subject-bar on the label over bar {i}"),
+                    t.color("on-subject-bar"),
+                    composite(t.color("cover-label-bg"), bar),
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
+            // "Saved." on the card, and each pill picker's text on its fill.
+            for (ink, bg) in [
+                ("good-ink", "card"),
+                ("good-ink", "canvas"),
+                ("pill-pink-ink", "pill-pink"),
+                ("pill-ocean-ink", "pill-ocean"),
+                ("pill-light-ink", "pill-light"),
+                ("pill-dark-ink", "pill-dark"),
+            ] {
+                check(
+                    &format!("{name}: {ink} on {bg}"),
+                    t.color(ink),
+                    t.color(bg),
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
             check(
                 &format!("{name}: toast"),
                 t.color("toast-ink"),

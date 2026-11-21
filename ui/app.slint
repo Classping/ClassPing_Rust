@@ -5,11 +5,11 @@
 import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
 import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
-import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow } from "today.slint";
+import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow } from "today.slint";
 import { Screen, Sheet } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
-import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus } from "notes.slint";
+import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
@@ -19,7 +19,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Theme, TodayData, DayCell, ClassRow, TaskRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
+export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -163,6 +163,8 @@ export component AppWindow inherits Window {
     in property <[NoteRow]> note-rows;
     in property <[NoteClassRow]> note-classes;
     in property <NoteEditorData> note-editor;
+    // What the Notes pane shows while no note is open.
+    in property <NotesHomeData> notes-home;
     in property <string> note-query;
     in property <string> note-filter;
     in property <NoteStatus> note-status;
@@ -171,6 +173,9 @@ export component AppWindow inherits Window {
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
+    // Which Profile section is open ("" = the hub). Here rather than in the
+    // screen so Esc and ⌘[ (handled in Rust) can step back to the hub.
+    in-out property <string> profile-section;
     in property <image> avatar-image;
     in property <bool> has-avatar;
     in property <RestoreData> restore;
@@ -219,6 +224,8 @@ export component AppWindow inherits Window {
     callback note-create();
     callback note-close();
     callback note-select(string);
+    // Up next's "Start note" / "Today's note" (class id, class is on now).
+    callback note-start(string, bool);
     callback note-field(string, string);
     callback note-class(string);
     callback note-save();
@@ -252,6 +259,8 @@ export component AppWindow inherits Window {
 
     // The task editor (crates/app/src/tasks.rs).
     callback edit-task(string);
+    // Up first's Later: put this task off for the session.
+    callback today-later(string);
     callback task-field(string, string);
     callback task-pick(string, string);
     callback task-preset(int);
@@ -414,7 +423,7 @@ export component AppWindow inherits Window {
                                     viewbox-width: 24;
                                     viewbox-height: 24;
                                     commands: "M12 3.2a4.8 4.8 0 00-4.8 4.8c0 4.6-1.9 5.8-1.9 5.8h13.4s-1.9-1.2-1.9-5.8A4.8 4.8 0 0012 3.2z";
-                                    fill: #FFFFFF;
+                                    fill: Theme.on-brand;
                                 }
                                 Path {
                                     width: 18px;
@@ -422,7 +431,7 @@ export component AppWindow inherits Window {
                                     viewbox-width: 24;
                                     viewbox-height: 24;
                                     commands: "M10.3 19.4a2 2 0 003.4 0";
-                                    stroke: #FFFFFF;
+                                    stroke: Theme.on-brand;
                                     stroke-width: 1.7px;
                                     stroke-line-cap: round;
                                     fill: transparent;
@@ -450,8 +459,8 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 8px;
-                                Icon { name: IconName.plus; tint: #FFFFFF; y: (parent.height - self.height) / 2; }
-                                if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                Icon { name: IconName.plus; tint: Theme.on-brand; y: (parent.height - self.height) / 2; }
+                                if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: Theme.on-brand; vertical-alignment: center; }
                             }
                         }
 
@@ -499,7 +508,7 @@ export component AppWindow inherits Window {
                                             text: root.today.avatar;
                                             font-size: 15px;
                                             font-weight: 700;
-                                            color: #FFFFFF;
+                                            color: Theme.on-brand;
                                         }
                                     }
                                 }
@@ -550,6 +559,16 @@ export component AppWindow inherits Window {
                     navigate(s) => { root.go(s); }
                     open-pings => { root.open-pings(); }
                     join(url) => { root.join-meeting(url); }
+                    open-task(id) => { root.edit-task(id); }
+                    later(id) => { root.today-later(id); }
+                    edit-class(id) => { root.edit-class(id); }
+                    add-class => { root.menu-choose("class"); }
+                    log-work => { root.menu-choose("task:assignment"); }
+                    // Going to Profile opens its hub, so pick the section after.
+                    open-finals => {
+                        root.go(Screen.settings);
+                        root.profile-section = "semester";
+                    }
                 }
                 if root.screen == Screen.week: WeekScreen {
                     data: root.week;
@@ -565,6 +584,8 @@ export component AppWindow inherits Window {
                     classes: root.classes-active;
                     archived: root.classes-archived;
                     editor: root.note-editor;
+                    home: root.notes-home;
+                    start-note(id, live) => { root.note-start(id, live); }
                     query: root.note-query;
                     selected-class: root.note-filter;
                     search(t) => { root.note-search(t); }
@@ -624,6 +645,10 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
+                    // Hub and section side by side from 1100px of window.
+                    wide: root.width >= 1100px;
+                    section <=> root.profile-section;
+                    open-grades => { root.go(Screen.grades); }
                     avatar-image: root.avatar-image;
                     has-avatar: root.has-avatar;
                     scale-rows: root.scale-rows;

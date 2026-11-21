@@ -81,6 +81,9 @@ struct State {
     profile: Profile,
     /// The day the week strip has selected, in days from today.
     offset: i64,
+    /// Tasks put off with Up first's Later. Session only, like iOS: never
+    /// saved, so a relaunch starts from the soonest again.
+    later: std::collections::BTreeSet<String>,
     screen: nav::Screen,
     sheet: nav::Sheet,
     /// Whether the New menu's "More" has been opened.
@@ -292,6 +295,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         note_reading: false,
         profile: Profile::default(),
         offset: 0,
+        later: std::collections::BTreeSet::new(),
         screen: nav::Screen::Today,
         sheet: nav::Sheet::None,
         menu_more: false,
@@ -411,15 +415,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    // Dev-only: open the newest note to "read" or "edit" for snapshots.
+    // Dev-only: open the newest note to "read" or "edit" for snapshots, or
+    // "none" for the Notes home.
     if let Ok(mode) = std::env::var("CLASSPING_NOTE") {
         let mut s = state.borrow_mut();
-        s.note_draft = s
-            .notes
-            .iter()
-            .filter(|n| n.deleted_at.is_none())
-            .max_by_key(|n| n.updated_at)
-            .cloned();
+        s.note_draft = if mode == "none" {
+            None
+        } else {
+            s.notes
+                .iter()
+                .filter(|n| n.deleted_at.is_none())
+                .max_by_key(|n| n.updated_at)
+                .cloned()
+        };
         s.note_reading = mode != "edit";
     }
     show_place(&window, &state.borrow());
@@ -487,6 +495,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.settings = settings::Form::open(&s.profile);
         show_settings(&window, &s);
         show_place(&window, &s);
+    }
+
+    // Dev-only, for snapshots: a Profile section to open ("account"), and a
+    // window size ("960x680") so the narrow layouts can be checked too.
+    if let Ok(section) = std::env::var("CLASSPING_SECTION") {
+        window.set_profile_section(section.into());
+    }
+    if let Some((w, h)) = std::env::var("CLASSPING_SIZE")
+        .ok()
+        .and_then(|v| {
+            v.split_once('x')
+                .map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>()))
+        })
+        .and_then(|(w, h)| Some((w.ok()?, h.ok()?)))
+    {
+        window.window().set_size(slint::LogicalSize::new(w, h));
     }
 
     if let Some(path) = std::env::var_os("CLASSPING_SNAPSHOT") {
@@ -887,6 +911,15 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_tick(move |id| tick(&weak, &st, id.to_string()));
     }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_today_later(move |id| {
+            st.borrow_mut().later.insert(id.to_string());
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &st.borrow());
+            }
+        });
+    }
     window.on_add_sample(on(|w, s| {
         let today = now().date();
         if let Err(e) = s.db.import(&sample::classes(), &sample::tasks(today), now_ms()) {
@@ -961,6 +994,10 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 shift,
             };
             let mut s = st.borrow_mut();
+            if nav::profile_back(&key, s.sheet, s.screen) && !w.get_profile_section().is_empty() {
+                w.set_profile_section("".into());
+                return true;
+            }
             match nav::command_for(&key, s.sheet) {
                 Some(cmd) => {
                     run_command(&w, &mut s, cmd);
@@ -982,6 +1019,8 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
         show_class_editor(w, s);
     }
     if cmd == nav::Command::Go(nav::Screen::Settings) {
+        // Arriving at Profile opens on the hub, as tapping a tab does on iOS.
+        w.set_profile_section("".into());
         s.settings = settings::Form::open(&s.profile);
         show_settings(w, s);
     }
@@ -1431,6 +1470,7 @@ fn show_notes(w: &AppWindow, s: &State) {
         })
         .collect();
     w.set_note_rows(model(rows));
+    w.set_notes_home(notes_home(s));
     w.set_note_status(note_status(s, false));
     w.set_note_query(s.note_query.clone().into());
     w.set_note_filter(s.note_filter.clone().into());
@@ -1589,6 +1629,24 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
         });
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
+        }
+    });
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
+    // Up next's button: show that class, then reopen today's note while the
+    // class is on (no blank twin), or start a new one in it.
+    window.on_note_start(move |class_id, live| {
+        let Some(w) = weak.upgrade() else { return };
+        let existing = live
+            .then(|| {
+                let s = st.borrow();
+                classping_domain::home::todays_note(&s.notes, &class_id, now().date()).map(|n| n.id.clone())
+            })
+            .flatten();
+        // The borrow is released above: these callbacks borrow the state too.
+        w.invoke_note_filter_change(class_id);
+        match existing {
+            Some(id) => w.invoke_note_select(id.into()),
+            None => w.invoke_note_create(),
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -2193,8 +2251,25 @@ fn show_settings(w: &AppWindow, s: &State) {
     // `sync_detail` briefly reads auth too, so compute it before holding the
     // account guard rather than trying to lock the same mutex twice.
     let sync_detail = sync_detail(s);
+    let status = sync_status(s);
+    let hub = hub_text(s, &status);
     let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
     w.set_settings(SettingsData {
+        hero_line: hub.hero_line.into(),
+        term_title: hub.term.title.into(),
+        term_week: hub.term.week.into(),
+        term_fraction: hub.term.fraction.unwrap_or_default() as f32,
+        has_term: hub.term.fraction.is_some(),
+        gpa_value: hub.gpa.value.into(),
+        gpa_caption: hub.gpa.caption.into(),
+        finals_value: hub.finals.value.into(),
+        finals_caption: hub.finals.caption.into(),
+        reminders_value: hub.reminders.value.into(),
+        reminders_caption: hub.reminders.caption.into(),
+        initials: avatar_initial(&s.profile).into(),
+        sync_label: status.label().into(),
+        sync_good: status.tone() == Tone::Good,
+        version: env!("CARGO_PKG_VERSION").into(),
         username: f.draft.username.clone().into(),
         term_name: f.draft.term_name.clone().into(),
         term_start: f.draft.term_start.clone().into(),
@@ -2238,6 +2313,42 @@ fn show_settings(w: &AppWindow, s: &State) {
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
+}
+
+/// The Profile hub's words and numbers, phrased by `domain::profile_hub` from
+/// the *saved* profile (not the open form), so the hero only changes on Save.
+struct HubText {
+    hero_line: String,
+    term: classping_domain::profile_hub::HeroTerm,
+    gpa: classping_domain::profile_hub::TileText,
+    finals: classping_domain::profile_hub::TileText,
+    reminders: classping_domain::profile_hub::TileText,
+}
+
+fn hub_text(s: &State, status: &SyncStatus) -> HubText {
+    use classping_domain::profile_hub as hub;
+    let today = now().date();
+    let p = &s.profile;
+    let active = grades::active(&s.classes);
+    // The same GPA as the Grades screen's hero: this term's classes, live grades.
+    let gpa = classping_domain::gpa::overall_gpa(
+        &active,
+        &grades::live(&s.grades),
+        &classping_domain::gpa::resolve_scale(p),
+    )
+    .map(|g| classping_domain::grade_view::js_to_fixed(g, 2));
+    HubText {
+        hero_line: hub::hero_line(&status.label(), active.len()),
+        term: hub::hero_term(
+            &classping_domain::profile_form::term_name(p),
+            p.term_start,
+            p.term_end,
+            today,
+        ),
+        gpa: hub::gpa_tile(gpa.as_deref()),
+        finals: hub::finals_tile(p.finals_date, today),
+        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p).is_some()),
+    }
 }
 
 /// The saved feeds and, while a feed preview is open, its tickable lines.
@@ -2951,6 +3062,7 @@ fn show_task_list(w: &AppWindow, s: &State) {
                             .map(|r| TaskListRow {
                                 id: r.id.into(),
                                 title: r.title.into(),
+                                kind: r.kind.into(),
                                 meta: r.meta.into(),
                                 due: r.due.into(),
                                 urgent: r.urgent,
@@ -3818,7 +3930,7 @@ fn sync_detail(s: &State) -> String {
 }
 
 fn refresh(w: &AppWindow, s: &State) {
-    let view = today::build(&s.classes, &s.tasks, &s.profile, now(), s.offset);
+    let view = today::build(&s.classes, &s.tasks, &s.profile, now(), s.offset, &s.later);
     let status = sync_status(s);
     w.set_open_tasks(view.open_tasks as i32);
     w.set_username(s.profile.username.clone().into());
@@ -3910,24 +4022,109 @@ fn task_row(t: today::TaskRow) -> TaskRow {
     }
 }
 
-/// Copy the plain view into Slint's generated types. Nothing is decided here.
-fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
-    use today::{ClassState, DayNote};
-    let avatar: String = p
+/// The Notes home: the class on now or next, and the latest edited notes.
+fn notes_home(s: &State) -> NotesHomeData {
+    use classping_domain::home::{class_up_next, recently_edited};
+    let today = now().date();
+    let class_of = |id: &str| s.classes.iter().find(|c| c.id == id);
+    let count = |id: &str| {
+        s.notes
+            .iter()
+            .filter(|n| n.deleted_at.is_none() && n.class_id == id)
+            .count()
+    };
+    let up = class_up_next(&s.classes, &s.profile, now());
+    let detail = up.as_ref().map(|u| {
+        let notes = match count(&u.class.id) {
+            0 => "No notes yet".to_owned(),
+            1 => "1 note".to_owned(),
+            n => format!("{n} notes"),
+        };
+        match u.room {
+            Some(room) => format!("{room} · {notes}"),
+            None => notes,
+        }
+    });
+    NotesHomeData {
+        has_up_next: up.is_some(),
+        up_next_id: up.as_ref().map(|u| u.class.id.clone()).unwrap_or_default().into(),
+        up_next_live: up.as_ref().is_some_and(|u| u.live),
+        up_next_caps: up.as_ref().map(|u| u.caps.clone()).unwrap_or_default().into(),
+        up_next_name: up
+            .as_ref()
+            .map(|u| u.class.name.clone())
+            .unwrap_or_default()
+            .into(),
+        up_next_initials: up
+            .as_ref()
+            .map(|u| classping_domain::initials::class_initials(&u.class.name))
+            .unwrap_or_default()
+            .into(),
+        up_next_color: up.as_ref().map_or(0, |u| u.class.color.index() as i32),
+        up_next_detail: detail.unwrap_or_default().into(),
+        recent: model(
+            recently_edited(&s.notes, 4)
+                .into_iter()
+                .map(|n| {
+                    let class = class_of(&n.class_id);
+                    RecentNoteRow {
+                        id: n.id.clone().into(),
+                        title: note_title(n).into(),
+                        detail: format!(
+                            "{} · {}",
+                            class.map_or("Inbox", |c| c.name.as_str()),
+                            day_label(&n.date, today)
+                        )
+                        .into(),
+                        color: class.map_or(-1, |c| c.color.index() as i32),
+                    }
+                })
+                .collect(),
+        ),
+    }
+}
+
+/// One Exams ahead tile: "12 days", or "Today" on the day itself.
+fn exam_row(t: classping_domain::home::ExamTile) -> ExamRow {
+    let (count, unit) = match t.days {
+        0 => ("Today".to_owned(), ""),
+        1 => ("1".to_owned(), "day"),
+        n => (n.to_string(), "days"),
+    };
+    ExamRow {
+        finals: t.task_id.is_none(),
+        id: t.task_id.unwrap_or_default().into(),
+        count: count.into(),
+        unit: unit.into(),
+        title: t.title.into(),
+        detail: t.detail.into(),
+        color: t.color.map_or(-1, |c| c as i32),
+        progress: t.progress.map_or(-1.0, |p| p as f32),
+    }
+}
+
+/// The letter in the round avatar when there's no photo: the first name's
+/// initial, or "CP" before a name is set.
+fn avatar_initial(p: &Profile) -> String {
+    let initial: String = p
         .first_name()
         .chars()
         .take(1)
         .flat_map(char::to_uppercase)
         .collect();
+    if initial.is_empty() { "CP".into() } else { initial }
+}
+
+/// Copy the plain view into Slint's generated types. Nothing is decided here.
+fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
+    use today::{ClassState, DayNote};
+    let avatar = avatar_initial(p);
     let next = v.next_class;
-    let hero = v.hero;
+    let first = v.up_first;
+    let status = v.status;
     TodayData {
         first_run: v.first_run,
-        avatar: if avatar.is_empty() {
-            "CP".into()
-        } else {
-            avatar.into()
-        },
+        avatar: avatar.into(),
         greeting: v.greeting.into(),
         today_line: v.today_line.into(),
         just_ended: v.just_ended.unwrap_or_default().into(),
@@ -4002,21 +4199,41 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         // Filled in by `refresh`, which also builds the pings.
         bell_dot: false,
         bell_label: "Recent pings".into(),
-        has_hero: hero.is_some(),
-        hero_id: hero.as_ref().map(|h| h.id.clone()).unwrap_or_default().into(),
-        hero_title: hero.as_ref().map(|h| h.title.clone()).unwrap_or_default().into(),
-        hero_meta: hero.as_ref().map(|h| h.meta.clone()).unwrap_or_default().into(),
-        hero_due: hero.map(|h| h.due).unwrap_or_default().into(),
-        attention_days: i32::from(v.attention_days),
-        coming_up: model(v.coming_up.into_iter().map(task_row).collect()),
-        finals_days: v
-            .finals
-            .days
-            .map_or_else(|| "–".to_string(), |d| d.to_string())
+        status_mood: match status.mood {
+            classping_domain::home::Mood::Free => "free",
+            classping_domain::home::Mood::Busy => "busy",
+            classping_domain::home::Mood::Outside => "outside",
+        }
+        .into(),
+        status_caps: status.caps.into(),
+        status_title: status.title.into(),
+        status_line: status.line.into(),
+        has_up_first: first.is_some(),
+        up_first_id: first.as_ref().map(|f| f.id.clone()).unwrap_or_default().into(),
+        up_first_title: first.as_ref().map(|f| f.title.clone()).unwrap_or_default().into(),
+        up_first_place: first.as_ref().map(|f| f.place.clone()).unwrap_or_default().into(),
+        up_first_due: first
+            .as_ref()
+            .map(|f| f.due_text.clone())
+            .unwrap_or_default()
             .into(),
-        finals_title: v.finals.title.into(),
-        finals_subtitle: v.finals.subtitle.into(),
-        finals_progress: v.finals.progress.map_or(-1.0, |p| p as f32),
+        up_first_urgent: first.as_ref().is_some_and(|f| f.urgent),
+        up_first_color: first.as_ref().map_or(1, |f| f.color as i32),
+        up_first_exam: first.as_ref().is_some_and(|f| f.exam),
+        up_first_exam_ahead: first.as_ref().is_some_and(|f| f.exam_ahead),
+        up_first_can_later: first.as_ref().is_some_and(|f| f.can_put_off),
+        coming_up: model(v.coming_up.into_iter().map(task_row).collect()),
+        exams: model(v.exams.into_iter().map(exam_row).collect()),
+        class_chips: model(
+            v.class_chips
+                .into_iter()
+                .map(|c| ClassChipRow {
+                    id: c.id.into(),
+                    name: c.name.into(),
+                    color: c.color as i32,
+                })
+                .collect(),
+        ),
     }
 }
 
