@@ -31,13 +31,12 @@ app ──► domain
 
 ## Notes editing
 
-The Notes screen uses a local Wry child view for its document body because a
-Slint text input cannot style individual selected runs. `ui/rich-editor.js`
-handles visual formatting and standard keyboard shortcuts. The bundled
-`ui/note-markdown.js` is compiled from the web app's `lib/notes.ts`; it converts
-between the visual document and the existing Markdown storage and sync format.
-The child view loads no remote content. `app::rich_editor` handles its messages,
-saves the resulting note, and uses the native Word export and print actions.
+The Notes screen uses Slint's native multiline text input so the body participates
+in normal focus, keyboard and accessibility handling on both macOS and Windows.
+Formatting commands are pure functions in `domain::notes::editor`, ported from
+the web app's `lib/notes.ts`; the UI applies their returned text and selection.
+Notes remain Markdown for storage and sync, while Preview renders the structured
+document. Save, Word export and print are native app callbacks.
 
 ## Profile photos
 

@@ -18,7 +18,6 @@ mod imports;
 mod nav;
 mod note_view;
 mod pings;
-mod rich_editor;
 mod sample;
 mod settings;
 mod snapshot;
@@ -427,9 +426,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     show_settings(&window, &state.borrow());
     apply_theme(&window, &state.borrow().profile);
     refresh(&window, &state.borrow());
-    let rich_editor = Rc::new(RefCell::new(rich_editor::Controller::default()));
     let avatar = Rc::new(RefCell::new(avatar::Controller::default()));
-    wire_callbacks(&window, &state, &rich_editor);
+    wire_callbacks(&window, &state);
 
     // The same 800 ms window as the web coalesces a burst of local writes
     // into one push. This timer also notices reconnects and worker results.
@@ -588,23 +586,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     window.show()?;
-    // The native handle exists only after the window joins the event loop.
-    // Keep the child editor aligned when the window or sidebar resizes.
-    let rich_clock = Timer::default();
-    let (weak, st, rich, avatar) = (
-        window.as_weak(),
-        Rc::clone(&state),
-        Rc::clone(&rich_editor),
-        Rc::clone(&avatar),
-    );
-    rich_clock.start(TimerMode::Repeated, Duration::from_millis(80), move || {
+    // Keep native avatar images aligned when the window or sidebar resizes.
+    let avatar_clock = Timer::default();
+    let (weak, st, avatar) = (window.as_weak(), Rc::clone(&state), Rc::clone(&avatar));
+    avatar_clock.start(TimerMode::Repeated, Duration::from_millis(80), move || {
         let Some(w) = weak.upgrade() else { return };
         avatar::sync(&mut avatar.borrow_mut(), &w, &st.borrow().profile);
-        if let Err(error) = rich.borrow_mut().sync(&w, &st) {
-            let mut s = st.borrow_mut();
-            s.note_error = error;
-            show_notes(&w, &s);
-        }
     });
     // Runs until Quit, not until the last window closes: a hidden window is
     // still ClassPing running, ringing reminders from the tray.
@@ -846,11 +833,7 @@ fn set_open_at_login(s: &mut State, on: bool) {
     }
 }
 
-fn wire_callbacks(
-    window: &AppWindow,
-    state: &Rc<RefCell<State>>,
-    rich_editor: &Rc<RefCell<rich_editor::Controller>>,
-) {
+fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
     wire_task_editor(window, state);
@@ -860,7 +843,7 @@ fn wire_callbacks(
     wire_scale(window, state);
     wire_task_list(window, state);
     wire_settings(window, state);
-    wire_notes(window, state, rich_editor);
+    wire_notes(window, state);
     wire_study(window, state);
     wire_week(window, state);
     wire_pings(window, state);
@@ -1548,18 +1531,9 @@ fn save_note_draft(s: &mut State) {
     }
 }
 
-fn wire_notes(
-    window: &AppWindow,
-    state: &Rc<RefCell<State>>,
-    rich_editor: &Rc<RefCell<rich_editor::Controller>>,
-) {
-    let rich = Rc::clone(rich_editor);
-    window.on_note_command(move |action| rich.borrow().command(&action));
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_close(move || {
-        if rich.borrow().request("close") {
-            return;
-        }
         let mut s = st.borrow_mut();
         let blank_new = s.note_draft.as_ref().is_some_and(|draft| {
             draft.title.trim().is_empty()
@@ -1593,14 +1567,11 @@ fn wire_notes(
             show_notes(&w, &s);
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_create(move || {
-        if rich.borrow().request("create") {
-            return;
-        }
         let mut s = st.borrow_mut();
         s.note_error.clear();
-        // A new note opens in the visual editor.
+        // A new note opens ready for typing.
         s.note_reading = false;
         s.note_draft = Some(Note {
             id: new_id(),
@@ -1620,11 +1591,8 @@ fn wire_notes(
             show_notes(&w, &s);
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_select(move |id| {
-        if rich.borrow().request(&format!("select:{id}")) {
-            return;
-        }
         let mut s = st.borrow_mut();
         s.note_draft = s
             .notes
@@ -1659,22 +1627,16 @@ fn wire_notes(
             show_notes(&w, &s);
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_save(move || {
-        if rich.borrow().request("save") {
-            return;
-        }
         let mut s = st.borrow_mut();
         save_note_draft(&mut s);
         if let Some(w) = weak.upgrade() {
             show_notes(&w, &s);
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_mode(move |reading| {
-        if reading && rich.borrow().request("preview") {
-            return;
-        }
         let mut s = st.borrow_mut();
         s.note_reading = reading;
         if let Some(w) = weak.upgrade() {
@@ -1732,11 +1694,8 @@ fn wire_notes(
             eprintln!("ClassPing could not open {href}: {e}");
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_export_word(move || {
-        if rich.borrow().request("word") {
-            return;
-        }
         let draft = st.borrow().note_draft.clone();
         let Some(note) = draft else { return };
         let result = export_note_word(&note);
@@ -1748,11 +1707,8 @@ fn wire_notes(
             }
         }
     });
-    let (weak, st, rich) = (window.as_weak(), Rc::clone(state), Rc::clone(rich_editor));
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_print(move || {
-        if rich.borrow().request("print") {
-            return;
-        }
         let draft = st.borrow().note_draft.clone();
         let Some(note) = draft else { return };
         let result = print_note(&note);

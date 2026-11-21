@@ -93,11 +93,10 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
     checklists that tick and save, quotes, code, columns, tables, links
     (re-checked with `safe_href`, opened by the OS), pen inks from theme
     tokens. Rendered in light and dark with `CLASSPING_SNAPSHOT`.
-  - ☑ Original editor pass (`notes/editor.rs`): toolbar for every web command
-    except emoji, Ctrl/Cmd+B/I/U/S, Tab between table cells, budget footer.
-    The later visual editor embeds a local Wry view in the Slint Notes screen;
-    students format selected text without seeing Markdown. It autosaves and
-    offers print and `.docx` export. See [ARCHITECTURE.md](ARCHITECTURE.md).
+  - ☑ Native editor (`notes/editor.rs`, `ui/notes.slint`): accessible multiline
+    input, toolbar for every web command except emoji, Ctrl/Cmd+B/I/U/S, Tab
+    between table cells, budget footer, print and `.docx` export. Preview renders
+    the saved Markdown as a visual document. See [ARCHITECTURE.md](ARCHITECTURE.md).
   - ☐ Windows hands-on check: the cross compile passes; verify the
     `ShellExecuteW` default-app opener, Ctrl shortcuts, print, and Word export
     on a Windows machine.
