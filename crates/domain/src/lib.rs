@@ -27,6 +27,7 @@ pub mod notes;
 pub mod online;
 pub mod pings;
 pub mod profile_form;
+pub mod profile_hub;
 pub mod recovery;
 pub mod recurrence;
 pub mod reminders;
