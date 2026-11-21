@@ -5,15 +5,23 @@ date: 2026-11-21
 
 # iOS → desktop redesign: Profile, Today, Notes home
 
-Status: **Profile built** (§3, 2026-11-21); Today (§4) and the Notes home
-(§5) are not built yet. Branch `feat/swift-style-desktop-pages`. Author: ui-ux
-agent for Kelvin Wilch.
+Status: **built** (2026-11-21): Profile (§3), Today (§4), the Notes home (§5)
+and the §7 fixes. Branch `feat/swift-style-desktop-pages`. Author: ui-ux agent
+for Kelvin Wilch.
 
 Built differently from this spec, on purpose: the wide default section is
 **Appearance**, not Account (question 1: avoids two photo cards side by side);
 the Reminders tile says "Quiet" / "Always" (question 2); PillPicker has no
 arrow-key roving yet (Tab + Space/Enter only, so focus never disagrees with the
 choice); no photo-processing shimmer.
+
+Today and Notes, also on purpose: My classes is a grid (2 or 3 to a row) with
+Add class in the last cell, not one elided row, so every name stays whole;
+class chips have no right-click menu yet; Up first shows **Open** for an exam
+before its day (question 3); the Notes home's Up next uses a small notebook in
+the class colour, not the 64 × 36 SubjectBook drawing; Today's free / outside
+day notes are folded into the status card. Tasks' Open/Completed and Restore's
+Merge/Replace became PillPickers too.
 
 The goal: the desktop app should read as *the desktop version of the iOS app*
 (decision C-5). We keep the iOS look (hero card, pastel tiles, pill pickers,

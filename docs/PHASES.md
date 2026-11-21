@@ -481,6 +481,16 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-21: Today and Notes rebuilt from the iOS app
+  (`docs/design/ios-desktop-redesign.md` §4–§5). Today: a status card for the
+  picked day, Up first (soonest open task; Later skips it for the session;
+  Open for an exam before its day), Exams ahead tiles with finals last, and
+  My classes chips; the Next class and Finals cards fold into these, the dead
+  search button is gone and "Log it" now opens a new assignment. Notes: with
+  no note open, Up next, Recently edited and notebook covers. Rules live in
+  the new `domain::home`; Tasks and Restore use PillPickers. Format, strict
+  Clippy, all 531 workspace tests, a release build and snapshots (Today at
+  1360 and 960, Notes home light and dark-ocean) passed.
 - 2026-11-21: Profile rebuilt as the desktop version of the iOS hub described
   in the wiki (`docs/design/ios-desktop-redesign.md` §3): a hero card with the
   term bar, four pastel tiles (Grades, Term & finals, Appearance, Reminders),
