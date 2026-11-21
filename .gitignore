@@ -8,3 +8,7 @@
 .CLAUDE.md
 .AGENTS.md
 dist/
+
+# Local agent files: per-machine, never part of the project.
+.claude/
+AGENTS.md
