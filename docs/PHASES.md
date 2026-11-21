@@ -481,6 +481,13 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-21: On `feat/swift-style-desktop-pages`, Profile, Tasks, and the
+  Add Grade sheet were restyled from the current iOS SwiftUI hierarchy for a
+  keyboard-first desktop layout. Profile now uses grouped destination rows,
+  Tasks consolidates filters behind view options, and Add Grade is a
+  score-first two-column sheet. Format, strict Clippy, all 517 workspace tests,
+  a release build, and light/true-black dark snapshots passed. No Windows
+  installer was built; packaging waits for the remaining design and bug pass.
 - 2026-11-20: Desktop 0.2.1 is live on classping.space/download (web PR #11,
   old Tauri `ClassPing-Setup.exe` copy removed in #12). Live files match the
   build's SHA-256 (`.dmg` `e2c89251…`, `.exe` `e622c192…`); format, Clippy

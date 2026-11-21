@@ -26,6 +26,8 @@ export struct GradeEditorData {
     title: string,
     score: string,
     max: string,
+    // Score divided by maximum, clamped to 0–1 for the visual meter.
+    score-fraction: float,
     weight: string,
     date: string,
     extra-credit: string,
@@ -501,6 +503,77 @@ component SheetLabel inherits Text {
     color: Theme.muted-2;
 }
 
+// The iOS score dial adapted for keyboard-first desktop use. The direct
+// number boxes remain the controls; the ring and meter make their relationship
+// legible at a glance without becoming the only way to enter a score.
+component ScoreDial inherits VerticalLayout {
+    in-out property <string> score;
+    in-out property <string> maximum;
+    in property <float> fraction;
+    callback score-edited(string);
+    callback maximum-edited(string);
+    spacing: 14px;
+    alignment: center;
+    Rectangle {
+        width: 248px;
+        height: 248px;
+        border-radius: 124px;
+        background: Theme.brand-grad;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.brand.with-alpha(0.22);
+        Rectangle {
+            width: 210px;
+            height: 210px;
+            border-radius: 105px;
+            background: Theme.card;
+            VerticalLayout {
+                padding: 28px;
+                alignment: center;
+                spacing: 8px;
+                Text { text: "SCORE"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.4px; color: Theme.muted-2; }
+                score-field := LineEdit {
+                    width: 132px;
+                    height: 58px;
+                    text <=> root.score;
+                    placeholder-text: "—";
+                    accessible-label: "Score earned";
+                    input-type: decimal;
+                    font-size: 42px;
+                    horizontal-alignment: center;
+                    edited(t) => { root.score-edited(t); }
+                }
+                Text { text: "out of"; font-size: 13px; color: Theme.muted; }
+                max-field := LineEdit {
+                    width: 104px;
+                    height: 44px;
+                    text <=> root.maximum;
+                    accessible-label: "Maximum score";
+                    input-type: decimal;
+                    font-size: 18px;
+                    horizontal-alignment: center;
+                    edited(t) => { root.maximum-edited(t); }
+                }
+            }
+        }
+    }
+    Rectangle {
+        width: 248px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.line;
+        clip: true;
+        Rectangle { width: parent.width * clamp(root.fraction, 0, 1); background: Theme.brand-grad; }
+    }
+    Text {
+        width: 248px;
+        text: "Type the exact score and maximum";
+        font-size: 13px;
+        color: Theme.muted;
+        horizontal-alignment: center;
+    }
+}
+
 // New Grade / Edit Grade (the web's grades/new and grades/[id]/edit).
 export component GradeEditor inherits Rectangle {
     in property <GradeEditorData> data;
@@ -518,7 +591,7 @@ export component GradeEditor inherits Rectangle {
         width: root.width;
         height: root.height;
         title: root.data.heading;
-        sheet-width: 640px;
+        sheet-width: 820px;
         dismiss => { root.dismiss(); }
 
         if !root.data.has-classes: VerticalLayout {
@@ -540,82 +613,110 @@ export component GradeEditor inherits Rectangle {
         // A button changed a field in Rust: show the new text in the boxes.
         function reload() {
             title-field.text = root.data.title;
-            score-box.text = root.data.score;
-            max-box.text = root.data.max;
             weight-box.text = root.data.weight;
             date-field.text = root.data.date;
         }
         ScrollView {
             preferred-height: min(form.preferred-height, root.height - 240px);
             min-height: 200px;
-            form := VerticalLayout {
+            form := HorizontalLayout {
                 padding-right: 14px;
-                spacing: 18px;
+                spacing: 28px;
                 VerticalLayout {
-                    spacing: 8px;
-                    SheetLabel { text: "CLASS"; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        for c in root.data.classes: Pressable {
-                            label: c.label;
-                            accessible-checked: c.on;
-                            height: 40px;
-                            min-width: class-text.preferred-width + 28px;
-                            border-radius: 12px;
-                            focus-radius: 12px;
-                            background: c.on ? Theme.subject-bar[c.color] : (self.hovered ? Theme.surface-2 : Theme.input);
-                            clicked => { root.class-pick(c.id); }
-                            class-text := Text {
-                                text: c.label;
-                                font-size: 14px;
-                                font-weight: 600;
-                                color: c.on ? Theme.ink : Theme.subject-text(c.color);
-                            }
-                        }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 8px;
-                    SheetLabel { text: "TYPE"; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        for k in root.data.kinds: Chip {
-                            text: k.label;
-                            on: k.on;
-                            clicked => {
-                                root.kind(k.id);
-                                sheet-body.reload();
-                            }
-                        }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 8px;
-                    SheetLabel { text: "WHAT WAS GRADED?"; }
-                    title-field := LineEdit {
-                        text: root.data.title;
-                        placeholder-text: "e.g. Midterm exam";
-                        accessible-label: "What was graded?";
-                        font-size: 15px;
-                        edited(t) => { root.field("title", t); }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 8px;
-                    SheetLabel { text: "SCORE"; }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        score-box := NumberBox { label: "EARNED"; text: root.data.score; edited(t) => { root.field("score", t); } }
-                        max-box := NumberBox { label: "OUT OF"; text: root.data.max; edited(t) => { root.field("max", t); } }
-                        weight-box := NumberBox { label: "WEIGHT %"; text: root.data.weight; edited(t) => { root.field("weight", t); } }
+                    width: 276px;
+                    alignment: center;
+                    spacing: 12px;
+                    ScoreDial {
+                        score: root.data.score;
+                        maximum: root.data.max;
+                        fraction: root.data.score-fraction;
+                        score-edited(t) => { root.field("score", t); }
+                        maximum-edited(t) => { root.field("max", t); }
                     }
                     if root.data.extra-credit != "": Text {
+                        width: 248px;
                         text: root.data.extra-credit;
                         font-size: 13px;
                         color: Theme.warn-ink;
                         wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 18px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        SheetLabel { text: "CLASS"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for c in root.data.classes: Pressable {
+                                label: c.label;
+                                accessible-checked: c.on;
+                                height: 42px;
+                                min-width: class-text.preferred-width + 30px;
+                                border-radius: 13px;
+                                focus-radius: 13px;
+                                background: c.on ? Theme.subject-bg(c.color) : (self.hovered ? Theme.surface-2 : Theme.input);
+                                border-width: c.on ? 2px : 0px;
+                                border-color: c.on ? Theme.subject-bar[c.color] : transparent;
+                                clicked => { root.class-pick(c.id); }
+                                class-text := Text {
+                                    text: c.label;
+                                    font-size: 14px;
+                                    font-weight: 650;
+                                    color: c.on ? Theme.subject-text(c.color) : Theme.muted;
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        SheetLabel { text: "TYPE"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for k in root.data.kinds: Chip {
+                                text: k.label;
+                                on: k.on;
+                                clicked => {
+                                    root.kind(k.id);
+                                    sheet-body.reload();
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        SheetLabel { text: "WHAT WAS GRADED?"; }
+                        title-field := LineEdit {
+                            text: root.data.title;
+                            placeholder-text: "e.g. Midterm exam";
+                            accessible-label: "What was graded?";
+                            font-size: 15px;
+                            edited(t) => { root.field("title", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 8px;
+                            SheetLabel { text: "DATE"; }
+                            date-field := LineEdit {
+                                text: root.data.date;
+                                placeholder-text: "2026-11-19";
+                                accessible-label: "Date";
+                                font-size: 15px;
+                                edited(t) => { root.field("date", t); }
+                            }
+                        }
+                        weight-box := NumberBox {
+                            label: "WEIGHT %";
+                            text: root.data.weight;
+                            edited(t) => { root.field("weight", t); }
+                        }
                     }
                     if root.data.has-budget: VerticalLayout {
                         spacing: 8px;
@@ -653,17 +754,6 @@ export component GradeEditor inherits Rectangle {
                                 }
                             }
                         }
-                    }
-                }
-                VerticalLayout {
-                    spacing: 8px;
-                    SheetLabel { text: "DATE"; }
-                    date-field := LineEdit {
-                        text: root.data.date;
-                        placeholder-text: "2026-11-19";
-                        accessible-label: "Date";
-                        font-size: 15px;
-                        edited(t) => { root.field("date", t); }
                     }
                 }
             }

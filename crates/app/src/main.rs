@@ -2951,6 +2951,7 @@ fn show_task_list(w: &AppWindow, s: &State) {
                             .map(|r| TaskListRow {
                                 id: r.id.into(),
                                 title: r.title.into(),
+                                kind: r.kind.into(),
                                 meta: r.meta.into(),
                                 due: r.due.into(),
                                 urgent: r.urgent,

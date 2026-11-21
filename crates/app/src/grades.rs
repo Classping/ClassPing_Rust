@@ -96,6 +96,11 @@ pub fn editor_data(e: &Editor, classes: &[ClassItem], grades: &[GradeItem]) -> G
     let chosen = offered.iter().find(|c| c.id == d.class_id);
     let used = used_by_others(grades, &d.class_id, e.editing.as_deref());
     let meter = chosen.map(|c| budget(used, d.weight_n(), &c.name));
+    let score_fraction = if d.score_n().is_finite() && d.max_n().is_finite() && d.max_n() > 0.0 {
+        (d.score_n() / d.max_n()).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
     let short = |c: &ClassItem| {
         if c.short.trim().is_empty() {
             c.name.clone()
@@ -137,6 +142,7 @@ pub fn editor_data(e: &Editor, classes: &[ClassItem], grades: &[GradeItem]) -> G
         title: d.title.clone().into(),
         score: d.score.clone().into(),
         max: d.max.clone().into(),
+        score_fraction,
         weight: d.weight.clone().into(),
         date: d.date.clone().into(),
         extra_credit: d.extra_credit().unwrap_or_default().into(),
@@ -410,6 +416,19 @@ mod tests {
         );
         edit.tap_kind("not-a-kind");
         assert_eq!(edit.draft.kind, Some(GradeKind::Quiz));
+    }
+
+    #[test]
+    fn the_editor_meter_clamps_the_score_fraction() {
+        let classes = [klass("bio")];
+        let mut editor = Editor::new_grade(&classes, &[], Some("bio"), day());
+        editor.draft.score = "84".into();
+        editor.draft.max = "100".into();
+        assert_eq!(editor_data(&editor, &classes, &[]).score_fraction, 0.84);
+        editor.draft.score = "120".into();
+        assert_eq!(editor_data(&editor, &classes, &[]).score_fraction, 1.0);
+        editor.draft.max = "0".into();
+        assert_eq!(editor_data(&editor, &classes, &[]).score_fraction, 0.0);
     }
 
     #[test]

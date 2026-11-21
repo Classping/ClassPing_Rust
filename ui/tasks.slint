@@ -5,7 +5,7 @@
 
 import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, Pressable, PillButton, PillKind, TickBox } from "components.slint";
+import { GlassCard, Pressable, PillButton, PillKind, TickBox, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -285,6 +285,7 @@ export component TaskEditor inherits Rectangle {
 export struct TaskListRow {
     id: string,
     title: string,
+    kind: string,
     meta: string,
     due: string,
     urgent: bool,
@@ -314,7 +315,7 @@ component TaskLine inherits Pressable {
     in property <bool> celebrating;
     callback tick();
     label: "Edit " + item.title + ", " + item.due;
-    min-height: 68px;
+    min-height: 76px;
     border-radius: 18px;
     background: self.hovered ? Theme.glass-bg-strong : transparent;
     opacity: celebrating ? 0.4 : 1.0;
@@ -322,33 +323,59 @@ component TaskLine inherits Pressable {
     HorizontalLayout {
         padding-left: 6px;
         padding-right: 16px;
-        spacing: 8px;
-        TickBox {
+        spacing: 10px;
+        Pressable {
             label: (root.item.done ? "Mark not done: " : "Mark done: ") + root.item.title;
-            checked: root.item.done || root.celebrating;
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            focus-radius: 12px;
             y: (parent.height - self.height) / 2;
             clicked => { root.tick(); }
-        }
-        Rectangle {
-            width: 4px;
-            height: 30px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 2px;
-            background: Theme.subject-bar[root.item.color];
+            Rectangle {
+                width: 28px; height: 28px; border-radius: 8px;
+                border-width: 2px; border-color: Theme.subject-bar[root.item.color];
+                background: root.item.done || root.celebrating ? Theme.subject-bar[root.item.color] : transparent;
+                animate background { duration: Theme.reduce-motion ? 0ms : 180ms; }
+                if root.item.done || root.celebrating: Path {
+                    width: 15px; height: 15px; viewbox-width: 14; viewbox-height: 14;
+                    commands: "M3 7.4l2.6 2.6L11 4.4";
+                    stroke: Theme.on-brand; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
+                }
+            }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             padding-left: 6px;
-            spacing: 2px;
-            Text {
-                text: root.item.title;
-                font-size: 16px;
-                font-weight: 600;
-                color: root.item.done ? Theme.muted : Theme.ink;
-                overflow: elide;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 7px;
+                if root.item.kind == "exam" || root.item.kind == "quiz": Rectangle {
+                    height: 22px;
+                    width: kind-label.preferred-width + 12px;
+                    border-radius: 11px;
+                    background: root.item.kind == "exam" ? Theme.warn-ink.with-alpha(0.16) : Theme.brand-soft;
+                    kind-label := Text {
+                        text: root.item.kind == "exam" ? "EXAM" : "QUIZ";
+                        font-size: 10px; font-weight: 700;
+                        color: root.item.kind == "exam" ? Theme.warn-ink : Theme.brand-ink;
+                    }
+                }
+                Text {
+                    text: root.item.title;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: root.item.done ? Theme.muted : Theme.ink;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
             }
-            Text { text: root.item.meta; font-size: 13.5px; color: Theme.muted; overflow: elide; }
+            HorizontalLayout {
+                spacing: 7px;
+                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.subject-bar[root.item.color]; }
+                Text { text: root.item.meta; font-size: 14px; color: Theme.muted; overflow: elide; horizontal-stretch: 1; }
+            }
         }
         Text {
             text: root.item.due;
@@ -370,15 +397,27 @@ export component TasksScreen inherits Rectangle {
     callback edit(string);
     callback add();
     callback open-trash();
+    property <bool> options-open: false;
     ScrollView {
         VerticalLayout {
             padding: 48px;
-            spacing: 16px;
+            spacing: 14px;
             alignment: start;
             HorizontalLayout {
-                spacing: 12px;
+                spacing: 10px;
                 Text { text: "Tasks"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
-                PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+                Pressable {
+                    label: "View options";
+                    accessible-expanded: root.options-open;
+                    width: 44px; height: 44px; border-radius: 22px; focus-radius: 22px;
+                    background: root.options-open || root.data.filter-count > 0 ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : Theme.surface-2);
+                    clicked => { root.options-open = !root.options-open; }
+                    Icon { name: IconName.filter; size: 18px; tint: root.options-open || root.data.filter-count > 0 ? Theme.brand-ink : Theme.muted; }
+                    if root.data.filter-count > 0: Rectangle {
+                        x: 28px; y: 4px; width: 14px; height: 14px; border-radius: 7px; background: Theme.brand-ink;
+                        Text { text: root.data.filter-count; font-size: 9px; font-weight: 700; color: Theme.on-brand; }
+                    }
+                }
                 PillButton { text: "Add task"; clicked => { root.add(); } }
             }
             HorizontalLayout {
@@ -387,41 +426,79 @@ export component TasksScreen inherits Rectangle {
                 accessible-role: tab-list;
                 Chip { text: "Open"; on: root.data.tab == "open"; clicked => { root.set-tab("open"); } }
                 Chip { text: "Completed"; on: root.data.tab == "done"; clicked => { root.set-tab("done"); } }
-                Chip { text: "All"; on: root.data.tab == "all"; clicked => { root.set-tab("all"); } }
             }
-            ChoiceRow {
-                items: root.data.subjects;
-                selected: root.data.subject;
-                choose(id) => { root.filter("subject", id); }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                ChoiceRow {
-                    horizontal-stretch: 1;
-                    items: root.data.kinds;
-                    selected: root.data.kind;
-                    choose(id) => { root.filter("kind", id); }
+            if root.data.filter-count > 0: HorizontalLayout {
+                spacing: 10px;
+                Text { text: root.data.filter-count + (root.data.filter-count == 1 ? " active filter" : " active filters"); font-size: 13px; font-weight: 600; color: Theme.muted; }
+                Pressable {
+                    label: "Clear task filters";
+                    height: 32px; border-radius: 16px; focus-radius: 16px;
+                    clicked => {
+                        root.filter("subject", "");
+                        root.filter("kind", "");
+                        if !root.data.include-archived { root.filter("archived", ""); }
+                    }
+                    Text { text: "Clear"; font-size: 13px; font-weight: 650; color: Theme.brand-ink; }
                 }
-                Chip {
-                    text: root.data.include-archived ? "Hide archived classes" : "Show archived classes";
-                    on: !root.data.include-archived;
-                    clicked => { root.filter("archived", ""); }
+            }
+            if root.options-open: GlassCard {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    Text { text: "CLASS"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+                    ChoiceRow {
+                        items: root.data.subjects;
+                        selected: root.data.subject;
+                        choose(id) => { root.filter("subject", id); }
+                    }
+                    Text { text: "TYPE"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+                    ChoiceRow {
+                        items: root.data.kinds;
+                        selected: root.data.kind;
+                        choose(id) => { root.filter("kind", id); }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Chip {
+                            text: root.data.include-archived ? "Hide archived classes" : "Show archived classes";
+                            on: !root.data.include-archived;
+                            clicked => { root.filter("archived", ""); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Pressable {
+                            label: "Open Recently Deleted";
+                            height: 36px; border-radius: 18px; focus-radius: 18px;
+                            clicked => { root.open-trash(); }
+                            HorizontalLayout {
+                                spacing: 7px;
+                                Icon { name: IconName.trash; size: 16px; tint: Theme.muted; }
+                                Text { text: "Recently Deleted"; font-size: 13px; font-weight: 600; color: Theme.muted; }
+                            }
+                        }
+                    }
                 }
             }
             if root.data.groups.length == 0: GlassCard {
+                min-height: 190px;
                 VerticalLayout {
-                    padding: 24px;
-                    Text { text: root.data.empty; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+                    padding: 28px;
+                    alignment: center;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 52px; height: 52px; border-radius: 26px; background: Theme.brand-soft;
+                        Path { width: 25px; height: 25px; viewbox-width: 24; viewbox-height: 24; commands: "M5 12.5l4 4L19 7"; stroke: Theme.brand-ink; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent; }
+                    }
+                    Text { text: root.data.filter-count > 0 ? "Nothing matches" : (root.data.tab == "done" ? "Nothing completed yet" : "All caught up"); font-size: 20px; font-weight: 700; color: Theme.ink; }
+                    Text { text: root.data.empty; font-size: 15px; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; }
+                    if root.data.filter-count == 0 && root.data.tab != "done": PillButton { text: "Add task"; kind: PillKind.soft; clicked => { root.add(); } }
                 }
             }
             for g in root.data.groups: VerticalLayout {
-                spacing: 6px;
-                Text {
-                    text: g.label;
-                    font-size: 20px;
-                    font-weight: 700;
-                    color: Theme.ink;
-                    accessible-role: AccessibleRole.text;
+                spacing: 10px;
+                HorizontalLayout {
+                    padding-left: 6px; padding-right: 6px;
+                    Text { text: g.label; font-size: 18px; font-weight: 700; color: g.label == "Overdue" ? Theme.danger-ink : Theme.ink; accessible-role: AccessibleRole.text; horizontal-stretch: 1; }
+                    Text { text: g.rows.length; font-size: 15px; font-weight: 600; color: Theme.muted; }
                 }
                 GlassCard {
                     VerticalLayout {

@@ -5,7 +5,7 @@
 
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, PillButton, PillKind, Pressable } from "components.slint";
+import { GlassCard, PillButton, PillKind, Pressable, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -212,8 +212,9 @@ component Card inherits GlassCard {
 component ProfileLink inherits Pressable {
     in property <string> title;
     in property <string> detail;
+    in property <IconName> icon;
     label: title;
-    min-height: 72px;
+    min-height: 76px;
     border-radius: 16px;
     focus-radius: 16px;
     background: self.hovered ? Theme.brand-soft : transparent;
@@ -222,28 +223,28 @@ component ProfileLink inherits Pressable {
         padding-right: 16px;
         spacing: 12px;
         Rectangle {
-            width: 42px;
-            height: 42px;
-            border-radius: 14px;
+            width: 46px;
+            height: 46px;
+            border-radius: 13px;
             background: Theme.brand-soft;
-            // A shape stays optically centred; a text bullet sits high on its
-            // font baseline even when the text box itself is centred.
-            Rectangle {
-                width: 7px;
-                height: 7px;
-                border-radius: 3.5px;
-                background: Theme.brand-ink;
-            }
+            Icon { name: root.icon; tint: Theme.brand-ink; size: 20px; }
         }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 3px;
-            Text { text: root.title; font-size: 16px; font-weight: 650; color: Theme.ink; }
-            Text { text: root.detail; font-size: 13px; color: Theme.muted; }
+            Text { text: root.title; font-size: 17px; font-weight: 700; color: Theme.ink; }
+            Text { text: root.detail; font-size: 14px; color: Theme.muted; }
         }
-        Text { text: "›"; font-size: 25px; color: Theme.muted; vertical-alignment: center; }
+        Icon { name: IconName.chevron; tint: Theme.muted; size: 17px; }
     }
+}
+
+component ProfileGroupLabel inherits Text {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: Theme.muted;
 }
 
 export component SettingsScreen inherits Rectangle {
@@ -295,133 +296,109 @@ export component SettingsScreen inherits Rectangle {
             padding: 40px;
             spacing: 22px;
             alignment: start;
-            Text { text: "Profile"; font-size: 38px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
+            Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
+            if root.data.error != "": FormError { message: root.data.error; }
             HorizontalLayout {
                 spacing: 24px;
                 alignment: start;
                 VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 18px;
-                    Rectangle {
-                        min-height: 270px;
-                        border-radius: 28px;
-                        background: Theme.hero-grad;
-                        VerticalLayout {
-                            padding: 28px;
-                            spacing: 24px;
-                            Text { text: "C L A S S P I N G                          S T U D E N T  P A S S"; font-size: 12px; font-weight: 700; color: Theme.on-brand; }
-                            HorizontalLayout {
-                                spacing: 20px;
-                                Rectangle {
-                                    width: 96px; height: 96px; border-radius: 24px;
-                                    background: Theme.on-brand.with-alpha(0.28);
-                                    clip: true;
-                                    if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
-                                    if !root.has-avatar: Text { text: "CP"; font-size: 32px; font-weight: 700; color: Theme.on-brand; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 8px;
-                                    Text { text: "Your name"; font-size: 14px; color: Theme.on-brand; }
-                                    Text { text: root.data.username == "" ? "Add your name" : root.data.username; font-size: 27px; font-weight: 700; color: Theme.on-brand; }
-                                    Text { text: root.data.term-name == "" ? "Set your semester" : root.data.term-name; font-size: 14px; color: Theme.on-brand; }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        PillButton { text: root.has-avatar ? "Change photo" : "Add photo"; kind: PillKind.white; clicked => { root.pick-avatar(); } }
-                                        if root.has-avatar: PillButton { text: "Remove"; kind: PillKind.white; clicked => { root.remove-avatar(); } }
-                                    }
-                                    if root.data.error != "": Text { text: root.data.error; font-size: 12px; color: Theme.on-brand; wrap: word-wrap; }
-                                    if root.data.status != "": Text { text: root.data.status; font-size: 12px; color: Theme.on-brand; wrap: word-wrap; }
-                                }
+                    width: 390px;
+                    spacing: 16px;
+                    Pressable {
+                        label: "Edit profile";
+                        min-height: 118px;
+                        border-radius: 22px;
+                        focus-radius: 22px;
+                        background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+                        clicked => { root.section = "semester"; }
+                        HorizontalLayout {
+                            padding: 18px;
+                            spacing: 16px;
+                            Rectangle {
+                                width: 68px; height: 68px; border-radius: 34px;
+                                border-width: 2px; border-color: Theme.brand;
+                                background: Theme.hero-grad;
+                                clip: true;
+                                if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
+                                if !root.has-avatar: Text { text: "CP"; font-size: 23px; font-weight: 700; color: Theme.on-brand; }
                             }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Text { text: root.data.sync-detail == "" ? "This device" : root.data.sync-detail; font-size: 13px; color: Theme.on-brand; horizontal-stretch: 1; wrap: word-wrap; }
-                                PillButton { text: "Edit profile"; kind: PillKind.white; clicked => { root.section = "semester"; } }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: root.data.username == "" ? "Your profile" : root.data.username; font-size: 22px; font-weight: 700; color: Theme.ink; overflow: elide; }
+                                Text { text: root.data.sync-detail == "" ? "Saved on this device" : root.data.sync-detail; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+                                if root.data.status != "": Text { text: root.data.status; font-size: 13px; font-weight: 600; color: Theme.good; wrap: word-wrap; }
                             }
+                            Icon { name: IconName.chevron; tint: Theme.muted; size: 17px; }
                         }
                     }
                     GlassCard {
-                        min-height: 78px;
+                        min-height: 84px;
                         HorizontalLayout {
-                            padding: 20px;
+                            padding: 18px;
                             spacing: 14px;
-                            Text { text: "▣"; font-size: 24px; color: Theme.brand-ink; vertical-alignment: center; }
+                            Rectangle {
+                                width: 46px; height: 46px; border-radius: 13px; background: Theme.brand-soft;
+                                Icon { name: IconName.tray; tint: Theme.brand-ink; size: 20px; }
+                            }
                             VerticalLayout {
                                 alignment: center;
+                                horizontal-stretch: 1;
                                 spacing: 4px;
                                 Text { text: "This device"; font-size: 16px; font-weight: 650; color: Theme.ink; }
                                 Text { text: root.data.sync-detail == "" ? "Your planner is saved here." : root.data.sync-detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
                             }
                         }
                     }
+                    GlassCard {
+                        height: 188px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 14px;
+                            ProfileGroupLabel { text: "QUICK LOOK"; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Chip { text: "Light"; on: !root.data.dark; clicked => { root.set-theme(false); } }
+                                Chip { text: "Dark"; on: root.data.dark; clicked => { root.set-theme(true); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Chip { text: "Baby Pink"; on: !root.data.ocean; clicked => { root.set-accent(false); } }
+                                Chip { text: "Ocean"; on: root.data.ocean; clicked => { root.set-accent(true); } }
+                            }
+                        }
+                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 17px;
-                    Text { text: "S C H O O L"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    spacing: 10px;
+                    ProfileGroupLabel { text: "SCHOOL"; }
                     GlassCard {
                         VerticalLayout {
-                            ProfileLink { title: "Grading scale & grades"; detail: "GPA & scales"; clicked => { root.section = "grades"; } }
+                            ProfileLink { icon: IconName.cap; title: "Grading scale & grades"; detail: "GPA & scales"; clicked => { root.section = "grades"; } }
                             Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { title: "Semester"; detail: "Term dates & finals"; clicked => { root.section = "semester"; } }
+                            ProfileLink { icon: IconName.calendar; title: "Semester"; detail: "Term dates & finals"; clicked => { root.section = "semester"; } }
                         }
                     }
-                    Text { text: "P R E F E R E N C E S"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    Rectangle { height: 6px; }
+                    ProfileGroupLabel { text: "PREFERENCES"; }
                     GlassCard {
                         VerticalLayout {
-                            ProfileLink { title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.section = "appearance"; } }
+                            ProfileLink { icon: IconName.palette; title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.section = "appearance"; } }
                             Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { title: "Reminders"; detail: "Quiet hours, nudges & startup"; clicked => { root.section = "reminders"; } }
+                            ProfileLink { icon: IconName.alarm; title: "Reminders"; detail: "Quiet hours, nudges & startup"; clicked => { root.section = "reminders"; } }
                         }
                     }
-                    Text { text: "D A T A  &  F E E D B A C K"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                    Rectangle { height: 6px; }
+                    ProfileGroupLabel { text: "DATA & FEEDBACK"; }
                     GlassCard {
                         VerticalLayout {
-                            ProfileLink { title: "Your data"; detail: "Backup, restore & account"; clicked => { root.section = "data"; } }
+                            ProfileLink { icon: IconName.tray; title: "Your data"; detail: "Backup, restore & account"; clicked => { root.section = "data"; } }
                             Rectangle { height: 1px; background: Theme.line; }
-                            ProfileLink { title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.section = "import"; } }
-                        }
-                    }
-                    // Appearance and About belong with the profile rather
-                    // than permanent navigation. This mirrors the web's
-                    // account footer and leaves the sidebar task-focused.
-                    Pressable {
-                        label: root.data.ocean ? "Switch accent to Baby Pink" : "Switch accent to Ocean";
-                        height: 48px;
-                        border-radius: 24px;
-                        focus-radius: 24px;
-                        background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
-                        border-width: 1px;
-                        border-color: Theme.glass-border;
-                        clicked => { root.set-accent(!root.data.ocean); }
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 10px;
-                            Rectangle {
-                                width: 14px;
-                                height: 14px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 7px;
-                                background: Theme.swatch-pink;
-                                border-width: root.data.ocean ? 0px : 2px;
-                                border-color: Theme.ink;
-                            }
-                            Rectangle {
-                                width: 14px;
-                                height: 14px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 7px;
-                                background: Theme.swatch-ocean;
-                                border-width: root.data.ocean ? 2px : 0px;
-                                border-color: Theme.ink;
-                            }
-                            Text {
-                                text: root.data.ocean ? "Ocean" : "Baby Pink";
-                                font-size: 13.5px;
-                                color: Theme.muted;
-                                vertical-alignment: center;
-                            }
+                            ProfileLink { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.section = "import"; } }
                         }
                     }
                     Pressable {
