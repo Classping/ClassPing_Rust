@@ -823,11 +823,14 @@ export component RestoreSheet inherits Rectangle {
                     for l in root.data.lines: Text { text: l; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
                 }
             }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Chip { text: "Merge"; on: !root.data.replace; clicked => { root.set-replace(false); } }
-                Chip { text: "Replace everything"; on: root.data.replace; clicked => { root.set-replace(true); } }
+            PillPicker {
+                label: "Restore";
+                options: [
+                    { title: "Merge", fill: Theme.input, ink: Theme.ink },
+                    { title: "Replace everything", fill: Theme.input, ink: Theme.ink },
+                ];
+                selected: root.data.replace ? 1 : 0;
+                choose(i) => { root.set-replace(i == 1); }
             }
             Text {
                 text: root.data.replace

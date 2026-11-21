@@ -5,7 +5,7 @@
 
 import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, Pressable, PillButton, PillKind, TickBox, Icon, IconName } from "components.slint";
+import { GlassCard, Pressable, PillButton, PillKind, PillPicker, TickBox, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -420,12 +420,19 @@ export component TasksScreen inherits Rectangle {
                 }
                 PillButton { text: "Add task"; clicked => { root.add(); } }
             }
+            // Open or Completed: one choice, so a pill picker (iOS segmented).
             HorizontalLayout {
-                spacing: 8px;
                 alignment: start;
-                accessible-role: tab-list;
-                Chip { text: "Open"; on: root.data.tab == "open"; clicked => { root.set-tab("open"); } }
-                Chip { text: "Completed"; on: root.data.tab == "done"; clicked => { root.set-tab("done"); } }
+                PillPicker {
+                    width: 340px;
+                    label: "Show";
+                    options: [
+                        { title: "Open", fill: Theme.input, ink: Theme.ink },
+                        { title: "Completed", fill: Theme.input, ink: Theme.ink },
+                    ];
+                    selected: root.data.tab == "done" ? 1 : 0;
+                    choose(i) => { root.set-tab(i == 1 ? "done" : "open"); }
+                }
             }
             if root.data.filter-count > 0: HorizontalLayout {
                 spacing: 10px;

@@ -704,6 +704,8 @@ component ExamGrid inherits VerticalLayout {
                 item: root.items[r * root.cols + c];
                 clicked => { root.open(root.items[r * root.cols + c]); }
             }
+            // An empty layout has no width: a blank cell keeps tiles even.
+            if r * root.cols + c >= root.items.length: Rectangle { }
         }
     }
 }
@@ -776,6 +778,7 @@ component ChipGrid inherits VerticalLayout {
                 clicked => { root.edit(root.items[r * root.cols + c].id); }
             }
             if r * root.cols + c == root.items.length: AddChip { clicked => { root.add(); } }
+            if r * root.cols + c > root.items.length: Rectangle { }
         }
     }
 }
