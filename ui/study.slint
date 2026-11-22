@@ -5,7 +5,7 @@
 // into StudyData (crates/app/src/study.rs), including the ring's arc; this
 // file shows it and reports taps.
 
-import { LineEdit } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -242,7 +242,7 @@ export component StudySheet inherits Rectangle {
                 HorizontalLayout {
                     spacing: 10px;
                     Text { text: "OR SET"; font-size: 11.5px; font-weight: 700; color: Theme.muted-2; vertical-alignment: center; }
-                    own := LineEdit {
+                    own := TextBox {
                         text: root.data.minutes-text;
                         input-type: number;
                         accessible-label: "Minutes";

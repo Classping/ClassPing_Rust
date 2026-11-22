@@ -3,7 +3,7 @@
 //
 // Layout only. Rust (crates/app/src/today_extras.rs) fills `TodayExtras.data`.
 
-import { TextEdit } from "std-widgets.slint";
+import { TextArea } from "fields.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -149,11 +149,10 @@ export component QuoteCard inherits GlassCard {
         if TodayExtras.data.quote-editing: VerticalLayout {
             spacing: 10px;
             Text { text: "Your quotes, one per line"; font-size: 14px; font-weight: 600; color: Theme.ink; }
-            TextEdit {
+            TextArea {
                 text: TodayExtras.data.quote-text;
                 accessible-label: "Your quotes, one per line";
                 font-size: 15px;
-                wrap: word-wrap;
                 min-height: 130px;
                 edited(t) => { TodayExtras.quote-field(t); }
             }

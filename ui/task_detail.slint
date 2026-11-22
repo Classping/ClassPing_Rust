@@ -5,7 +5,8 @@
 // and saves every tap; nothing here decides anything. It's a global rather
 // than thirty callbacks on the window, so the sheet stays in one file.
 
-import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind, TickBox, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -271,7 +272,7 @@ component PlanPanel inherits Panel {
     Line { text: "Pick when you want to work on this. Its deadline stays unchanged."; }
     HorizontalLayout {
         spacing: 8px;
-        day-box := LineEdit {
+        day-box := TextBox {
             text: root.day;
             placeholder-text: "2026-11-24, today or tomorrow";
             accessible-label: "Work day";
@@ -309,7 +310,7 @@ component StudyPanel inherits Panel {
     }
     if root.d.st-adjusting: HorizontalLayout {
         spacing: 8px;
-        LineEdit {
+        TextBox {
             text: root.d.st-adjust-text;
             placeholder-text: "Minutes (10\u{2013}480)";
             accessible-label: "Planning minutes, 10 to 480";
@@ -362,7 +363,7 @@ component ChecklistPanel inherits Panel {
             wrap: word-wrap;
         }
     }
-    LineEdit {
+    TextBox {
         placeholder-text: "Add a smaller step, then press Enter";
         accessible-label: "New checklist item";
         font-size: 15px;
@@ -473,7 +474,7 @@ export component TaskDetailSheet inherits Rectangle {
                 Icon { name: IconName.trash; size: 18px; tint: Theme.danger-ink; }
             }
         }
-        FormError { message: root.d.error; }
+        if root.d.error != "": FormError { message: root.d.error; }
 
         ScrollView {
             preferred-height: min(max(col-a.preferred-height, col-b.preferred-height), root.height - 270px);

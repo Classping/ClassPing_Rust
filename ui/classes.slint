@@ -4,9 +4,10 @@
 // Layout only. Rust holds the draft (crates/domain/src/class_form.rs decides
 // what's valid); this file shows it and reports every change.
 
-import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { ClassBadge, GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Choice } from "tasks.slint";
 import { Chip, Field, FormError, Swatches, Toggle } from "forms.slint";
@@ -230,7 +231,7 @@ export component ClassEditor inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     Text { text: "At"; font-size: 14px; color: Theme.muted; vertical-alignment: center; }
-                    LineEdit {
+                    TextBox {
                         width: 130px;
                         text: root.data.checkin-time;
                         placeholder-text: "18:00";
@@ -318,12 +319,11 @@ export component ClassEditor inherits Rectangle {
                 VerticalLayout {
                     spacing: 6px;
                     Text { text: "Notes"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                    TextEdit {
+                    TextArea {
                         text: root.data.notes;
                         accessible-label: "Class notes: office hours, what to bring";
                         placeholder-text: "Office hours, what to bring…";
                         font-size: 15px;
-                        wrap: word-wrap;
                         min-height: 80px;
                         edited(t) => { root.field("notes", t); }
                     }
@@ -337,7 +337,7 @@ export component ClassEditor inherits Rectangle {
             }
         }
     }
-    FormError { message: root.data.error; }
+    if root.data.error != "": FormError { message: root.data.error; }
     HorizontalLayout {
         spacing: 10px;
         if root.data.editing: PillButton {
@@ -361,73 +361,5 @@ export component ClassEditor inherits Rectangle {
             clicked => { root.save(false); }
         }
     }
-    }
-}
-
-component ClassTile inherits Pressable {
-    in property <ClassCard> card;
-    label: "Edit " + card.name + ", " + card.summary;
-    min-height: 76px;
-    border-radius: Theme.radius-card;
-    focus-radius: Theme.radius-card;
-    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
-    border-width: 1px;
-    border-color: Theme.glass-border;
-    opacity: card.archived ? 0.7 : 1.0;
-    HorizontalLayout {
-        padding: 14px;
-        spacing: 14px;
-        ClassBadge { initials: root.card.initials; color-index: root.card.color; size: 48px; y: (parent.height - self.height) / 2; }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            spacing: 2px;
-            Text { text: root.card.name; font-size: 17px; font-weight: 650; color: Theme.ink; overflow: elide; }
-            Text { text: root.card.summary; font-size: 14px; color: Theme.muted; overflow: elide; }
-        }
-    }
-}
-
-// Notes, for now: the class list, ready for phase 2's notes under each class.
-export component ClassListScreen inherits Rectangle {
-    in property <[ClassCard]> active;
-    in property <[ClassCard]> archived;
-    callback edit(string);
-    callback add();
-    callback open-trash();
-    ScrollView {
-        VerticalLayout {
-            padding: 48px;
-            spacing: 16px;
-            alignment: start;
-            HorizontalLayout {
-                spacing: 12px;
-                Text { text: "Classes"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
-                PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
-                PillButton { text: "Add class"; clicked => { root.add(); } }
-            }
-            Text {
-                text: "Notes for each class arrive in phase 2. Click a class to edit its times, colour or reminder.";
-                font-size: 15px;
-                color: Theme.muted;
-                wrap: word-wrap;
-            }
-            if root.active.length == 0 && root.archived.length == 0: GlassCard {
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 6px;
-                    Text { text: "No classes yet"; font-size: 17px; font-weight: 600; color: Theme.ink; }
-                    Text { text: "Add your first class, or press ⇧⌘N (Shift+Ctrl+N on Windows) from anywhere."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
-                }
-            }
-            for c in root.active: ClassTile { card: c; clicked => { root.edit(c.id); } }
-            if root.archived.length > 0: Text {
-                text: "Archived";
-                font-size: 20px;
-                font-weight: 700;
-                color: Theme.ink;
-            }
-            for c in root.archived: ClassTile { card: c; clicked => { root.edit(c.id); } }
-        }
     }
 }

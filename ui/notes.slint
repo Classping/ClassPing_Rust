@@ -1,6 +1,7 @@
 // Lecture notes: a searchable list and accessible Markdown editor. Rules live
 // in Rust (ported from web lib/notes.ts); this file lays out UI and reports edits.
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { ClassBadge, GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { Field } from "forms.slint";
@@ -789,7 +790,7 @@ export component NotesScreen inherits Rectangle {
                 padding: 16px;
                 spacing: 16px;
                 Text { text: "Notes"; font-size: 30px; font-weight: 750; color: Theme.ink; }
-                LineEdit {
+                TextBox {
                     text: root.query;
                     placeholder-text: "Search notes";
                     accessible-label: "Search notes";
@@ -1035,7 +1036,7 @@ export component NotesScreen inherits Rectangle {
                         padding: 12px;
                         spacing: 10px;
                         Text { text: "Date"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
-                        date-box := LineEdit {
+                        date-box := TextBox {
                             property <string> note-id: root.editor.id;
                             changed note-id => { date-box.text = root.editor.date; }
                             text: root.editor.date;

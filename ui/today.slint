@@ -222,7 +222,7 @@ component WeekStrip inherits GlassCard {
                         font-size: 13px;
                         font-weight: 500;
                         horizontal-alignment: center;
-                        color: day.selected ? Theme.on-brand.with-alpha(0.9) : (day.is-today ? Theme.brand-ink : Theme.muted);
+                        color: day.selected ? Theme.on-brand : (day.is-today ? Theme.brand-ink : Theme.muted);
                     }
                     Text {
                         text: day.date;
@@ -319,8 +319,8 @@ component ClassCard inherits Pressable {
                     width: now-text.preferred-width + 24px;
                     height: 26px;
                     border-radius: 13px;
-                    background: Theme.good;
-                    now-text := Text { text: "Now"; font-size: 12.5px; font-weight: 700; color: Theme.on-brand; }
+                    background: Theme.good-fill;
+                    now-text := Text { text: "Now"; font-size: 12.5px; font-weight: 700; color: Theme.on-good; }
                 }
                 if root.item.state == "done": Rectangle {
                     width: done-text.preferred-width + 24px;

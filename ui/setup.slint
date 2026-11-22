@@ -4,7 +4,8 @@
 // PasteScheduleView. Layout only: Rust (crates/app/src/setup.rs) fills the two
 // globals.
 
-import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind, TickBox } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -103,7 +104,7 @@ component Cell inherits VerticalLayout {
     in property <int> at;
     spacing: 4px;
     Text { text: root.label; font-size: 12.5px; color: Theme.muted; }
-    LineEdit {
+    TextBox {
         text: root.text;
         accessible-label: "Row " + (root.line + 1) + " " + root.label;
         font-size: 14px;
@@ -162,7 +163,7 @@ export component PasteSheet inherits Rectangle {
                 color: Theme.muted;
                 wrap: word-wrap;
             }
-            TextEdit {
+            TextArea {
                 text: root.d.text;
                 placeholder-text: "Paste your timetable here";
                 accessible-label: "Timetable text";

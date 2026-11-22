@@ -2,7 +2,8 @@
 // then what was found in it. Layout only: Rust (crates/app/src/handout.rs)
 // fills the global.
 
-import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { PillButton, PillKind, TickBox } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -77,8 +78,8 @@ component FoundCard inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 Text { text: root.item.kind; width: 86px; font-size: 13.5px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
-                LineEdit { text: root.item.title; accessible-label: "Title"; font-size: 14px; horizontal-stretch: 3; edited(t) => { Handout.edit(root.index, "title", t); } }
-                LineEdit { text: root.item.due; placeholder-text: "YYYY-MM-DD"; accessible-label: "Due date"; font-size: 14px; horizontal-stretch: 1; edited(t) => { Handout.edit(root.index, "due", t); } }
+                TextBox { text: root.item.title; accessible-label: "Title"; font-size: 14px; horizontal-stretch: 3; edited(t) => { Handout.edit(root.index, "title", t); } }
+                TextBox { text: root.item.due; placeholder-text: "YYYY-MM-DD"; accessible-label: "Due date"; font-size: 14px; horizontal-stretch: 1; edited(t) => { Handout.edit(root.index, "due", t); } }
             }
             Text {
                 text: root.item.source + (root.item.time == "" ? "" : " \u{00B7} " + root.item.time);
@@ -118,7 +119,7 @@ export component HandoutSheet inherits Rectangle {
                     clicked => { Handout.choose-file(); }
                 }
             }
-            TextEdit {
+            TextArea {
                 text: root.d.text;
                 placeholder-text: "Or paste the handout's text here";
                 accessible-label: "Handout text";

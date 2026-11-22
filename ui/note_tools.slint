@@ -2,7 +2,8 @@
 // an assignment for its class (QuickTaskSheet). Layout only: Rust
 // (crates/app/src/note_tools.rs) fills the NoteTools global (notes.slint).
 
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -165,7 +166,7 @@ export component StudyNoteSheet inherits Rectangle {
         title: "Study this note";
         sheet-width: 720px;
         dismiss => { root.dismiss(); }
-        LineEdit {
+        TextBox {
             text: root.d.query;
             placeholder-text: "Search this note";
             accessible-label: "Search this note";

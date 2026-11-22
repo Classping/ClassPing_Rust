@@ -5,7 +5,7 @@
 // and AccountCard. Layout only: Rust (crates/app/src/profile_more.rs) fills
 // the global. Settings.slint places these inside its own cards.
 
-import { TextEdit } from "std-widgets.slint";
+import { TextArea } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
 import { Field, FormError, Toggle } from "forms.slint";
@@ -196,6 +196,7 @@ component Star inherits Pressable {
     in property <int> value;
     in property <bool> on;
     label: value + (value == 1 ? " star" : " stars");
+    accessible-checkable: true;
     accessible-checked: on;
     width: 44px;
     height: 44px;
@@ -203,15 +204,13 @@ component Star inherits Pressable {
     focus-radius: 22px;
     background: self.hovered ? Theme.surface-2.with-alpha(0.6) : transparent;
     clicked => { ProfileMore.star(root.value); }
-    Path {
-        width: 28px;
-        height: 28px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: "M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z";
-        fill: root.on ? Theme.subject-bar[0] : transparent;
-        stroke: root.on ? Theme.subject-bar[0] : Theme.muted-2;
-        stroke-width: 1.6px;
+    // Filled or outlined, both at 3:1 or better on the card, so a rating
+    // reads without its word.
+    Icon {
+        name: IconName.star;
+        size: 28px;
+        fill: root.on ? Theme.star : transparent;
+        tint: root.on ? Theme.star : Theme.control-edge;
     }
 }
 
@@ -226,7 +225,7 @@ export component ReviewBody inherits VerticalLayout {
             Text { text: root.d.star-word; font-size: 14px; font-weight: 600; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
         }
         Text { text: "Comment (optional)"; font-size: 13.5px; color: Theme.muted; }
-        TextEdit {
+        TextArea {
             placeholder-text: "What's working for you, or not?";
             accessible-label: "Comment";
             font-size: 14px;

@@ -3,7 +3,8 @@
 //
 // Layout only. Rust validates and saves (domain profile_form.rs, backup.rs).
 
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
 import { Paste } from "setup.slint";
@@ -120,7 +121,7 @@ component ScaleEditorView inherits VerticalLayout {
     }
     for r[i] in root.rows: HorizontalLayout {
         spacing: 8px;
-        LineEdit {
+        TextBox {
             width: 90px;
             text: r.letter;
             placeholder-text: "A";
@@ -128,7 +129,7 @@ component ScaleEditorView inherits VerticalLayout {
             font-size: 14px;
             edited(t) => { root.band(i, "letter", t); }
         }
-        LineEdit {
+        TextBox {
             horizontal-stretch: 1;
             text: r.min;
             placeholder-text: "93";
@@ -137,7 +138,7 @@ component ScaleEditorView inherits VerticalLayout {
             font-size: 14px;
             edited(t) => { root.band(i, "min", t); }
         }
-        LineEdit {
+        TextBox {
             horizontal-stretch: 1;
             text: r.points;
             placeholder-text: "4.0";
@@ -572,7 +573,7 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
                         if root.data.sync-detail != "": Text { text: root.data.sync-detail; font-size: 13.5px; color: Theme.muted-2; wrap: word-wrap; }
-                        FormError { message: root.data.auth-error; }
+                        if root.data.auth-error != "": FormError { message: root.data.auth-error; }
                         // Set apart at the bottom: the one action you can't undo here.
                         if root.data.signed-in: Rectangle { height: 1px; background: Theme.line; }
                         if root.data.signed-in: HorizontalLayout {
@@ -859,7 +860,7 @@ export component SettingsScreen inherits Rectangle {
                                 PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.import-cancel(); } }
                             }
                         }
-                        FormError { message: root.data.import-error; }
+                        if root.data.import-error != "": FormError { message: root.data.import-error; }
                         if root.data.import-status != "": SavedNote { text: root.data.import-status; }
                     }
                     if root.shown == "import": Card {
@@ -924,7 +925,7 @@ export component RestoreSheet inherits Rectangle {
                 color: Theme.muted;
                 wrap: word-wrap;
             }
-            FormError { message: root.data.error; }
+            if root.data.error != "": FormError { message: root.data.error; }
             HorizontalLayout {
                 spacing: 10px;
                 Rectangle { horizontal-stretch: 1; }

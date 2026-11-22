@@ -3,7 +3,8 @@
 //
 // Layout only. Rust (crates/app/src/capture.rs) reads the sentence.
 
-import { LineEdit, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -109,7 +110,7 @@ export component CaptureSheet inherits Rectangle {
 
         VerticalLayout {
             spacing: 6px;
-            LineEdit {
+            TextBox {
                 text: root.d.text;
                 placeholder-text: "Type it the way you'd say it";
                 accessible-label: "What do you need to do?";
@@ -187,7 +188,7 @@ export component CaptureSheet inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                        LineEdit {
+                        TextBox {
                             text: root.d.date;
                             placeholder-text: "No deadline";
                             accessible-label: "Due date";
@@ -198,7 +199,7 @@ export component CaptureSheet inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         Text { text: "Time"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                        LineEdit {
+                        TextBox {
                             text: root.d.time;
                             placeholder-text: "All day";
                             accessible-label: "Due time";

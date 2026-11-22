@@ -7,8 +7,11 @@ import { Theme } from "theme.slint";
 // The web's icons (components/icons.tsx), drawn from the same SVG paths on a
 // 24-unit box, so they match pixel for pixel at any size.
 export enum IconName {
-    home, book, checklist, cap, plus, search, bell, clock, sun, moon,
-    calendar, palette, alarm, tray, import, filter, trash, chevron, check, info, pencil
+    none, home, book, checklist, cap, plus, search, bell, clock, sun, moon,
+    calendar, palette, alarm, tray, import, filter, trash, chevron, check, info, pencil,
+    // Added with the iOS design pass, drawn to the same 24-unit outline.
+    doc, flag, more, grid, list, timer, sparkles, eye, print, undo, star, close,
+    back, down, chat, mail, power
 }
 
 export component Icon inherits Path {
@@ -21,8 +24,10 @@ export component Icon inherits Path {
     viewbox-height: 24;
     fill: transparent;
     stroke: tint;
-    stroke-width: name == IconName.plus ? 2.4px : 1.8px;
+    stroke-width: name == IconName.plus ? 2.4px : name == IconName.more ? 2.8px : 1.8px;
     stroke-line-cap: round;
+    // Decorative: whatever it sits in carries the words.
+    accessible-role: none;
     commands: name == IconName.home ? "M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1H15v-5h-6v5H4a1 1 0 01-1-1V10.5z"
         : name == IconName.book ? "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1V5.5zM12 6.5V20"
         : name == IconName.checklist ? "M4 6.5l1.5 1.5L8 5.5M11 7h9M4 14.5l1.5 1.5L8 13.5M11 15h9"
@@ -43,6 +48,24 @@ export component Icon inherits Path {
         : name == IconName.check ? "M5 12.5l4.5 4.5L19 7.5"
         : name == IconName.info ? "M12 3a9 9 0 110 18 9 9 0 010-18zM12 11v5.5M12 7.5h.01"
         : name == IconName.pencil ? "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"
+        : name == IconName.doc ? "M14 3H7a1 1 0 00-1 1v16a1 1 0 001 1h10a1 1 0 001-1V7l-4-4zM14 3v4h4M9.5 12h5M9.5 16h5"
+        : name == IconName.flag ? "M5 21V4.5M5 4.5c3-1.8 6 1.6 9 0 2-1 4-.8 5-.3v9.3c-1-.5-3-.7-5 .3-3 1.6-6-1.8-9 0"
+        : name == IconName.more ? "M6 12h.01M12 12h.01M18 12h.01"
+        : name == IconName.grid ? "M5 4h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM14 4h5a1 1 0 011 1v5a1 1 0 01-1 1h-5a1 1 0 01-1-1V5a1 1 0 011-1zM5 13h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5a1 1 0 011-1zM14 13h5a1 1 0 011 1v5a1 1 0 01-1 1h-5a1 1 0 01-1-1v-5a1 1 0 011-1z"
+        : name == IconName.list ? "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"
+        : name == IconName.timer ? "M12 7a7 7 0 110 14 7 7 0 010-14zM12 11v3.5M9.5 3h5M18.5 6.5L20 8"
+        : name == IconName.sparkles ? "M10.5 4.5l1.7 4.8 4.8 1.7-4.8 1.7-1.7 4.8-1.7-4.8L4 11l4.8-1.7zM18 15.5v4.5M15.8 17.8h4.5"
+        : name == IconName.eye ? "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 100-6 3 3 0 000 6z"
+        : name == IconName.print ? "M7 8V3.5h10V8M7 17H5a1 1 0 01-1-1V9a1 1 0 011-1h14a1 1 0 011 1v7a1 1 0 01-1 1h-2M7 14h10v6.5H7V14z"
+        : name == IconName.undo ? "M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3"
+        : name == IconName.star ? "M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"
+        : name == IconName.close ? "M6 6l12 12M18 6L6 18"
+        : name == IconName.back ? "M15 5l-7 7 7 7"
+        : name == IconName.down ? "M5 9l7 7 7-7"
+        : name == IconName.chat ? "M12 4c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1.2 0-2.3-.2-3.3-.5L4 20l1.5-4.1C4.2 14.6 3.5 12.9 3.5 11c0-3.9 3.8-7 8.5-7z"
+        : name == IconName.mail ? "M5 5.5h14a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM4.5 7l7.5 6 7.5-6"
+        : name == IconName.power ? "M12 3.5V12M7 6.5a7.5 7.5 0 1010 0"
+        : name == IconName.none ? ""
         : "M9 5l7 7-7 7";
 }
 
@@ -177,6 +200,139 @@ export component ClassBadge inherits Rectangle {
     }
 }
 
+// A little closed book in the class's colour (iOS Components/SubjectBook):
+// back board, a sliver of pages, a tinted cover with the class's letters, and
+// a spine. Decoration: the class's name is always beside it.
+export component SubjectBook inherits Rectangle {
+    in property <string> initials;
+    in property <int> color-index;
+    // iOS draws it 64 wide, 56 in tight places.
+    in property <length> size: 64px;
+    property <color> bar: Theme.subject-bar[root.color-index];
+    property <length> tall: root.size * 9 / 16;
+    width: root.size;
+    height: root.tall;
+    accessible-role: none;
+    Rectangle {
+        border-radius: 4px;
+        background: root.bar;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-x: 1px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: Theme.book-shadow;
+    }
+    Rectangle {
+        x: 6px;
+        y: 5px;
+        width: root.size - 8px;
+        height: root.tall - 7px;
+        border-radius: 2px;
+        background: Theme.book-pages;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: root.tall - 5px;
+        border-radius: 4px;
+        background: Theme.card;
+        Rectangle {
+            border-radius: 4px;
+            background: root.bar.with-alpha(0.38);
+            border-width: 1px;
+            border-color: root.bar;
+        }
+        Text {
+            x: 11px;
+            width: parent.width - 15px;
+            text: root.initials;
+            font-size: root.size >= 64px ? 12px : 11px;
+            font-weight: 800;
+            color: Theme.ink;
+            horizontal-alignment: center;
+            overflow: clip;
+            accessible-role: none;
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 7px;
+        height: root.tall - 5px;
+        border-radius: 2px;
+        background: root.bar;
+        Rectangle {
+            border-radius: 2px;
+            background: @linear-gradient(90deg, Theme.book-edge 0%, transparent 50%, Theme.book-edge 100%);
+        }
+    }
+}
+
+// A rounded square holding one outline icon: the start of a settings row, an
+// empty state, a card (iOS's 36–52pt icon tiles).
+export component IconTile inherits Rectangle {
+    in property <IconName> icon;
+    in property <length> size: 40px;
+    in property <color> fill: Theme.brand-soft;
+    in property <color> tint: Theme.brand-ink;
+    width: root.size;
+    height: root.size;
+    border-radius: round(root.size / 1px * 0.28) * 1px;
+    background: root.fill;
+    accessible-role: none;
+    Icon { name: root.icon; size: round(root.size / 1px * 0.46) * 1px; tint: root.tint; }
+}
+
+// A small round button with one icon and a spoken name.
+export component IconButton inherits Pressable {
+    in property <IconName> icon;
+    in property <length> size: 44px;
+    in property <length> icon-size: 18px;
+    in property <color> tint: Theme.muted;
+    in property <color> fill: transparent;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    focus-radius: root.size / 2;
+    background: self.hovered ? Theme.surface-2 : root.fill;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-enabled: root.enabled;
+    Icon { name: root.icon; size: root.icon-size; tint: root.tint; }
+}
+
+// A two-way layout switch with an icon in each half (iOS's Widgets / List).
+export component LayoutSwitch inherits Rectangle {
+    // What it arranges, read out before each half: "Task layout: Widgets".
+    in property <string> label;
+    in property <bool> widgets;
+    callback choose(bool);
+    width: 232px;
+    height: 44px;
+    border-radius: 14px;
+    background: Theme.surface-2;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 4px;
+        for half in [{ title: "Widgets", icon: IconName.grid, on: root.widgets }, { title: "List", icon: IconName.list, on: !root.widgets }]: Pressable {
+            label: root.label + ": " + half.title;
+            accessible-checkable: true;
+            accessible-checked: half.on;
+            horizontal-stretch: 1;
+            border-radius: 10px;
+            focus-radius: 10px;
+            background: half.on ? Theme.card : transparent;
+            drop-shadow-blur: half.on ? 4px : 0px;
+            drop-shadow-color: Theme.glass-shadow;
+            clicked => { root.choose(half.icon == IconName.grid); }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 7px;
+                Icon { name: half.icon; size: 16px; tint: half.on ? Theme.brand-ink : Theme.muted; y: (parent.height - self.height) / 2; }
+                Text { text: half.title; font-size: 14px; font-weight: 600; color: half.on ? Theme.ink : Theme.muted; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
 // A round tick box that draws its check when ticked (TickBox.tsx).
 export component TickBox inherits Pressable {
     in property <bool> checked;
@@ -247,16 +403,25 @@ export component SectionHeader inherits HorizontalLayout {
 
 // A pill-shaped text button. `ink` is iOS's solid "Done" (ink fill, canvas
 // text); `neutral` is its quiet partner "Later" (card fill, hairline).
-export enum PillKind { brand, soft, white, ink, neutral }
+// `danger` is iOS's soft red Delete.
+export enum PillKind { brand, soft, white, ink, neutral, danger }
 
 export component PillButton inherits Pressable {
     in property <string> text;
     in property <PillKind> kind: PillKind.brand;
+    // An icon before the words (iOS's `Label`).
+    in property <IconName> icon: IconName.none;
     in property <length> font-size: 15px;
+    property <color> ink: root.kind == PillKind.brand ? Theme.on-brand
+        : root.kind == PillKind.white ? Theme.hero-to
+        : root.kind == PillKind.ink ? Theme.canvas
+        : root.kind == PillKind.neutral ? Theme.ink
+        : root.kind == PillKind.danger ? Theme.danger-ink
+        : Theme.brand-ink;
     height: 44px;
     border-radius: self.height / 2;
     focus-radius: self.height / 2;
-    min-width: label-text.preferred-width + 40px;
+    min-width: label-text.preferred-width + (root.icon == IconName.none ? 40px : 62px);
     label: text;
     // A button that can't be pressed yet looks it.
     opacity: root.enabled ? 1 : 0.5;
@@ -265,18 +430,33 @@ export component PillButton inherits Pressable {
         : kind == PillKind.white ? Theme.on-brand
         : kind == PillKind.ink ? Theme.ink
         : kind == PillKind.neutral ? Theme.card
+        : kind == PillKind.danger ? Theme.danger-soft
         : Theme.brand-soft;
     border-width: kind == PillKind.neutral ? 1px : 0px;
     border-color: Theme.line;
-    label-text := Text {
-        text: root.text;
-        font-size: root.font-size;
-        font-weight: 600;
-        color: root.kind == PillKind.brand ? Theme.on-brand
-            : root.kind == PillKind.white ? Theme.hero-to
-            : root.kind == PillKind.ink ? Theme.canvas
-            : root.kind == PillKind.neutral ? Theme.ink
-            : Theme.brand-ink;
+    // A hover that shows on every fill: a touch of the pill's own ink.
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.ink;
+        opacity: root.hovered && root.enabled ? 0.07 : 0;
+        animate opacity { duration: Theme.reduce-motion ? 0ms : 120ms; }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        if root.icon != IconName.none: Icon {
+            name: root.icon;
+            size: 17px;
+            tint: root.ink;
+            y: (parent.height - self.height) / 2;
+        }
+        label-text := Text {
+            text: root.text;
+            font-size: root.font-size;
+            font-weight: 600;
+            color: root.ink;
+            vertical-alignment: center;
+        }
     }
 }
 

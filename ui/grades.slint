@@ -3,7 +3,8 @@
 // Layout only: every number, letter and sentence is decided in Rust
 // (crates/domain/src/grade_view.rs) and arrives ready to draw.
 
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, HeroCard, Pressable, ClassBadge, PillButton, PillKind } from "components.slint";
 import { Chip } from "forms.slint";
@@ -322,19 +323,19 @@ export component GradesScreen inherits Rectangle {
                             spacing: 12px;
                             HorizontalLayout {
                                 spacing: 12px;
-                                Text { text: "OVERALL GPA"; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand.with-alpha(0.9); horizontal-stretch: 1; }
-                                Text { text: root.data.term; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand.with-alpha(0.9); overflow: elide; }
+                                Text { text: "OVERALL GPA"; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand; horizontal-stretch: 1; }
+                                Text { text: root.data.term; font-size: 12.5px; font-weight: 700; letter-spacing: 2px; color: Theme.on-brand; overflow: elide; }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
                                 Text { text: root.data.gpa; font-size: 64px; font-weight: 700; letter-spacing: -1.9px; color: Theme.on-brand; }
-                                Text { text: "/ 4.0"; font-size: 18px; font-weight: 600; color: Theme.on-brand.with-alpha(0.85); vertical-alignment: bottom; }
+                                Text { text: "/ 4.0"; font-size: 18px; font-weight: 600; color: Theme.on-brand; vertical-alignment: bottom; }
                             }
-                            Text { text: root.data.caption; font-size: 15px; color: Theme.on-brand.with-alpha(0.9); wrap: word-wrap; }
+                            Text { text: root.data.caption; font-size: 15px; color: Theme.on-brand; wrap: word-wrap; }
                             if root.data.projected != "": Rectangle {
                                 border-radius: 14px;
-                                background: Theme.on-brand.with-alpha(0.15);
+                                background: Theme.hero-chip.with-alpha(0.22);
                                 HorizontalLayout {
                                     padding-left: 14px;
                                     padding-right: 14px;
@@ -499,7 +500,7 @@ component NumberBox inherits VerticalLayout {
     spacing: 6px;
     horizontal-stretch: 1;
     Text { text: root.label; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; color: Theme.muted-2; }
-    LineEdit {
+    TextBox {
         text <=> root.text;
         accessible-label: root.label;
         input-type: decimal;
@@ -544,7 +545,7 @@ component ScoreDial inherits VerticalLayout {
                 alignment: center;
                 spacing: 8px;
                 Text { text: "SCORE"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.4px; color: Theme.muted-2; }
-                score-field := LineEdit {
+                score-field := TextBox {
                     width: 132px;
                     height: 58px;
                     text <=> root.score;
@@ -556,7 +557,7 @@ component ScoreDial inherits VerticalLayout {
                     edited(t) => { root.score-edited(t); }
                 }
                 Text { text: "out of"; font-size: 13px; color: Theme.muted; }
-                max-field := LineEdit {
+                max-field := TextBox {
                     width: 104px;
                     height: 44px;
                     text <=> root.maximum;
@@ -702,7 +703,7 @@ export component GradeEditor inherits Rectangle {
                     VerticalLayout {
                         spacing: 8px;
                         SheetLabel { text: "WHAT WAS GRADED?"; }
-                        title-field := LineEdit {
+                        title-field := TextBox {
                             text: root.data.title;
                             placeholder-text: "e.g. Midterm exam";
                             accessible-label: "What was graded?";
@@ -716,7 +717,7 @@ export component GradeEditor inherits Rectangle {
                             horizontal-stretch: 1;
                             spacing: 8px;
                             SheetLabel { text: "DATE"; }
-                            date-field := LineEdit {
+                            date-field := TextBox {
                                 text: root.data.date;
                                 placeholder-text: "2026-11-19";
                                 accessible-label: "Date";

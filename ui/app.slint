@@ -67,12 +67,12 @@ component NavItem inherits Pressable {
             height: 22px;
             y: (parent.height - self.height) / 2;
             border-radius: 11px;
-            background: root.active ? Theme.brand : Theme.surface-2;
+            background: root.active ? Theme.accent-fill : Theme.surface-2;
             badge-text := Text {
                 text: root.badge;
                 font-size: 12.5px;
                 font-weight: 700;
-                color: root.active ? Theme.on-brand : Theme.muted;
+                color: root.active ? Theme.on-accent : Theme.muted;
             }
         }
     }

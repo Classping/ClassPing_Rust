@@ -5,7 +5,8 @@
 
 
 import { TodayData, UpFirstCard } from "today.slint";
-import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, Pressable, PillButton, PillKind, PillPicker, TickBox, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
@@ -163,7 +164,7 @@ export component TaskEditor inherits Rectangle {
                         VerticalLayout {
                             spacing: 6px;
                             Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                            due-field := LineEdit {
+                            due-field := TextBox {
                                 text: root.data.due;
                                 placeholder-text: "2026-11-20, today or tomorrow";
                                 accessible-label: "Due date";
@@ -174,7 +175,7 @@ export component TaskEditor inherits Rectangle {
                         VerticalLayout {
                             spacing: 6px;
                             Text { text: "Time (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                            time-field := LineEdit {
+                            time-field := TextBox {
                                 text: root.data.due-time;
                                 placeholder-text: "All day, or 23:30";
                                 accessible-label: "Due time";
@@ -194,7 +195,7 @@ export component TaskEditor inherits Rectangle {
                     if root.data.repeat != "none": VerticalLayout {
                         spacing: 6px;
                         Text { text: "Repeat until (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                        LineEdit {
+                        TextBox {
                             text: root.data.repeat-until;
                             placeholder-text: "Runs on, or 2026-12-11";
                             accessible-label: "Repeat until";
@@ -213,11 +214,10 @@ export component TaskEditor inherits Rectangle {
                 }
                 Section {
                     title: "Notes";
-                    TextEdit {
+                    TextArea {
                         text: root.data.notes;
                         min-height: 90px;
                         font-size: 15px;
-                        wrap: word-wrap;
                         accessible-label: "Notes";
                         edited(t) => { root.field("notes", t); }
                     }
@@ -248,7 +248,7 @@ export component TaskEditor inherits Rectangle {
                             Text { text: "Remove"; font-size: 13.5px; font-weight: 600; color: Theme.brand-ink; }
                         }
                     }
-                    step := LineEdit {
+                    step := TextBox {
                         placeholder-text: "Add a step, then press Enter";
                         accessible-label: "New checklist item";
                         font-size: 15px;
@@ -260,7 +260,7 @@ export component TaskEditor inherits Rectangle {
                 }
             }
         }
-        FormError { message: root.data.error; }
+        if root.data.error != "": FormError { message: root.data.error; }
         HorizontalLayout {
             spacing: 10px;
             if root.data.editing: PillButton {
@@ -343,7 +343,8 @@ component TaskLine inherits Pressable {
                 if root.item.done || root.celebrating: Path {
                     width: 15px; height: 15px; viewbox-width: 14; viewbox-height: 14;
                     commands: "M3 7.4l2.6 2.6L11 4.4";
-                    stroke: Theme.on-brand; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
+                    // Charcoal: white on these pastels is about 2:1.
+                    stroke: Theme.on-subject-bar; stroke-width: 2.4px; stroke-line-cap: round; fill: transparent;
                 }
             }
         }
@@ -420,8 +421,8 @@ export component TasksScreen inherits Rectangle {
                     clicked => { root.options-open = !root.options-open; }
                     Icon { name: IconName.filter; size: 18px; tint: root.options-open || root.data.filter-count > 0 ? Theme.brand-ink : Theme.muted; }
                     if root.data.filter-count > 0: Rectangle {
-                        x: 28px; y: 4px; width: 14px; height: 14px; border-radius: 7px; background: Theme.brand-ink;
-                        Text { text: root.data.filter-count; font-size: 9px; font-weight: 700; color: Theme.on-brand; }
+                        x: 27px; y: 2px; width: 16px; height: 16px; border-radius: 8px; background: Theme.accent-fill;
+                        Text { text: root.data.filter-count; font-size: 10px; font-weight: 700; color: Theme.on-accent; }
                     }
                 }
                 PillButton { text: "Add task"; clicked => { root.add(); } }

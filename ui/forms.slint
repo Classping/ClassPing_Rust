@@ -4,9 +4,9 @@
 // Layout only. Every value comes from Rust and every change goes back to it
 // (crates/app/src/editors.rs); nothing here decides what is valid.
 
-import { LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Pressable } from "components.slint";
+import { Icon, IconName, Pressable } from "components.slint";
+import { TextBox } from "fields.slint";
 
 // A label over a text field. `edited` fires on every keystroke; Rust keeps the
 // draft and never writes the text back while typing, so the cursor stays put.
@@ -15,13 +15,29 @@ export component Field inherits VerticalLayout {
     in property <string> text;
     in property <string> placeholder;
     in property <bool> enabled: true;
+    // A coloured dot before the label (iOS's semester dates), if it's opaque.
+    in property <color> dot: transparent;
+    in property <bool> has-dot: false;
     callback edited(string);
+    callback accepted(string);
     spacing: 6px;
-    Text {
-        text: root.label;
-        font-size: 13.5px;
-        font-weight: 600;
-        color: Theme.muted;
+    HorizontalLayout {
+        spacing: 7px;
+        if root.has-dot: Rectangle {
+            width: 9px;
+            height: 9px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4.5px;
+            background: root.dot;
+        }
+        Text {
+            text: root.label;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: Theme.muted;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
     }
     // Typing breaks the box's own binding, so a text Rust *changes* (a form
     // cleared for the next class) is copied in by hand. Setting the text it
@@ -31,13 +47,14 @@ export component Field inherits VerticalLayout {
             box.text = root.text;
         }
     }
-    box := LineEdit {
+    box := TextBox {
         text: root.text;
         placeholder-text: root.placeholder;
         enabled: root.enabled;
         accessible-label: root.label;
         font-size: 15px;
         edited(t) => { root.edited(t); }
+        accepted(t) => { root.accepted(t); }
     }
 }
 
@@ -51,6 +68,9 @@ export component Chip inherits Pressable {
     border-radius: 18px;
     focus-radius: 18px;
     label: text;
+    // Off for a chip that does something once ("Snooze: 1 hour").
+    in property <bool> choice: true;
+    accessible-checkable: root.choice;
     accessible-checked: on;
     // The deep end of the hero gradient, not the raw brand: white on #E85D8A
     // is 3.30:1, below AA for this 14px label.
@@ -64,12 +84,35 @@ export component Chip inherits Pressable {
     }
 }
 
+// The switch itself: track and knob. The row around it takes the click.
+component Switch inherits Rectangle {
+    in property <bool> on;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.hero-from : Theme.control-edge.with-alpha(0.45);
+    animate background { duration: Theme.reduce-motion ? 0ms : 150ms; }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.switch-knob;
+        animate x { duration: Theme.reduce-motion ? 0ms : 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    }
+}
+
 // A labelled on/off switch row ("Schedule not known yet").
 export component Toggle inherits Pressable {
     in property <string> text;
     in property <string> hint;
     in property <bool> on;
+    // iOS's settings rows start with an icon tile and end with the switch.
+    in property <IconName> icon: IconName.none;
+    property <bool> led: root.icon != IconName.none;
     label: text;
+    accessible-role: switch;
+    accessible-checkable: true;
     accessible-checked: on;
     min-height: row.preferred-height;
     border-radius: 14px;
@@ -77,28 +120,23 @@ export component Toggle inherits Pressable {
     row := HorizontalLayout {
         padding: 6px;
         spacing: 12px;
-        Rectangle {
-            width: 40px;
-            height: 24px;
+        if root.led: Rectangle {
+            width: 36px;
+            height: 36px;
             y: (parent.height - self.height) / 2;
-            border-radius: 12px;
-            background: root.on ? Theme.brand : Theme.control-edge.with-alpha(0.45);
-            animate background { duration: Theme.reduce-motion ? 0ms : 150ms; }
-            Rectangle {
-                x: root.on ? parent.width - self.width - 3px : 3px;
-                width: 18px;
-                height: 18px;
-                border-radius: 9px;
-                background: Theme.switch-knob;
-                animate x { duration: Theme.reduce-motion ? 0ms : 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-            }
+            border-radius: 10px;
+            background: Theme.brand-soft;
+            Icon { name: root.icon; size: 17px; tint: Theme.brand-ink; }
         }
+        if !root.led: Switch { on: root.on; y: (parent.height - self.height) / 2; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
+            spacing: 1px;
             Text { text: root.text; font-size: 15px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
             if root.hint != "": Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
         }
+        if root.led: Switch { on: root.on; y: (parent.height - self.height) / 2; }
     }
 }
 
@@ -107,19 +145,34 @@ export component Swatches inherits HorizontalLayout {
     in property <int> selected;
     callback choose(int);
     property <[string]> names: ["Amber", "Indigo", "Coral", "Teal", "Pink", "Violet", "Mint", "Ocean", "Slate"];
-    spacing: 10px;
+    spacing: 4px;
     alignment: start;
+    // The chosen colour wears a ring with a gap (iOS `colorRow`), and the
+    // whole 44px cell is the target.
     for name[i] in root.names: Pressable {
         label: name + " colour";
+        accessible-checkable: true;
         accessible-checked: i == root.selected;
-        width: 34px;
-        height: 34px;
-        border-radius: 17px;
-        focus-radius: 17px;
-        background: Theme.subject-bar[i];
-        border-width: i == root.selected ? 3px : 0px;
-        border-color: Theme.ink;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        focus-radius: 22px;
         clicked => { root.choose(i); }
+        Rectangle {
+            width: 38px;
+            height: 38px;
+            border-radius: 19px;
+            border-width: 2px;
+            border-color: Theme.ink;
+            opacity: i == root.selected ? 1 : (parent.hovered ? 0.3 : 0);
+            animate opacity { duration: Theme.reduce-motion ? 0ms : 150ms; }
+        }
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.subject-bar[i];
+        }
     }
 }
 

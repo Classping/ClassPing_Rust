@@ -1,0 +1,240 @@
+// Where you type (iOS Design/Theme+Fields.swift `inputField`): a rounded well
+// washed in the accent, with accent text, so a filled-in value reads as
+// "change me" before you touch it, and an accent ring while it has the
+// keyboard.
+//
+// Why not the std widgets: their look comes from the platform style (square
+// white boxes, a system-blue focus line), and it can't be recoloured. These
+// wrap Slint's native TextInput, which does the editing, IME and undo, and
+// keep the std widgets' property names, accessibility and right-click menu.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// Cut, copy, paste and the rest, for a right click inside a field.
+component EditMenu inherits ContextMenuArea {
+    in property <bool> has-selection;
+    in property <bool> empty;
+    callback undo();
+    callback redo();
+    callback cut();
+    callback copy();
+    callback paste();
+    callback select-all();
+    Menu {
+        MenuItem { title: "Undo"; activated => { root.undo(); } }
+        MenuItem { title: "Redo"; activated => { root.redo(); } }
+        MenuSeparator { }
+        MenuItem { title: "Cut"; enabled: root.has-selection; activated => { root.cut(); } }
+        MenuItem { title: "Copy"; enabled: root.has-selection; activated => { root.copy(); } }
+        MenuItem { title: "Paste"; activated => { root.paste(); } }
+        MenuItem { title: "Select All"; enabled: !root.empty; activated => { root.select-all(); } }
+    }
+    @children
+}
+
+// The well itself: fill, hairline and the ring while focused.
+component Well inherits Rectangle {
+    in property <bool> focused;
+    in property <bool> hovered;
+    in property <bool> enabled: true;
+    // The capture box and the score dial bring their own surface.
+    in property <bool> bare;
+    border-radius: 12px;
+    background: root.bare ? transparent : (root.hovered && !root.focused ? Theme.field-well-hover : Theme.field-well);
+    border-width: root.bare ? 0px : (root.focused ? 2px : 1px);
+    border-color: root.focused ? Theme.brand-ink : Theme.field-edge;
+    opacity: root.enabled ? 1 : 0.55;
+    animate background { duration: Theme.reduce-motion ? 0ms : 120ms; }
+}
+
+// One line of text.
+export component TextBox inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <bool> bare: false;
+    in property <InputType> input-type <=> input.input-type;
+    in property <length> font-size: 15px;
+    in property <int> font-weight <=> input.font-weight;
+    in property <color> ink: Theme.brand-ink;
+    in property <TextHorizontalAlignment> horizontal-alignment <=> input.horizontal-alignment;
+    // A search or capture box draws its icon before the words.
+    in property <length> lead: 12px;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    callback key-pressed(KeyEvent) -> EventResult;
+
+    height: 40px;
+    min-width: 72px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-action-set-value(v) => {
+        root.text = v;
+        root.edited(v);
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => { input.set-selection-offsets(anchor, focus); }
+
+    Well {
+        focused: input.has-focus;
+        hovered: hover.has-hover;
+        enabled: root.enabled;
+        bare: root.bare;
+    }
+    // The whole well takes the click, not only the words.
+    hover := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    EditMenu {
+        x: root.lead;
+        width: root.width - root.lead - 12px;
+        enabled: root.enabled;
+        has-selection: input.has-selection;
+        empty: input.text == "";
+        undo => { input.undo(); }
+        redo => { input.redo(); }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        select-all => { input.select-all(); }
+        view := Rectangle {
+            clip: true;
+            Text {
+                width: 100%;
+                height: 100%;
+                visible: input.text == "" && input.preedit-text == "";
+                text: root.placeholder-text;
+                font-size: root.font-size;
+                font-weight: input.font-weight;
+                color: Theme.muted;
+                horizontal-alignment: input.horizontal-alignment;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+            input := TextInput {
+                // Scrolls sideways to keep the caret in view, as the std
+                // LineEdit does.
+                property <length> shift;
+                x: min(0px, max(view.width - self.width - self.text-cursor-width, self.shift));
+                width: max(view.width - self.text-cursor-width, self.preferred-width);
+                height: 100%;
+                enabled: root.enabled;
+                single-line: true;
+                font-size: root.font-size;
+                vertical-alignment: center;
+                color: root.ink;
+                selection-background-color: Theme.brand.with-alpha(0.35);
+                selection-foreground-color: Theme.ink;
+                accessible-role: none;
+                cursor-position-changed(p) => {
+                    if p.x + self.shift < 0px {
+                        self.shift = -p.x;
+                    } else if p.x + self.shift > view.width - self.text-cursor-width {
+                        self.shift = view.width - p.x - self.text-cursor-width;
+                    }
+                }
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+                key-pressed(event) => { root.key-pressed(event) }
+            }
+        }
+    }
+}
+
+// Several lines, scrolling when they don't fit.
+export component TextArea inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <length> font-size: 15px;
+    in property <string> font-family <=> input.font-family;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+
+    min-height: 90px;
+    horizontal-stretch: 1;
+    forward-focus: input;
+
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-action-set-value(v) => {
+        root.text = v;
+        root.edited(v);
+    }
+    accessible-action-set-selection-offsets(anchor, focus) => { input.set-selection-offsets(anchor, focus); }
+
+    Well {
+        border-radius: 14px;
+        focused: input.has-focus;
+        hovered: hover.has-hover;
+        enabled: root.enabled;
+    }
+    hover := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    Text {
+        x: 14px;
+        y: 12px;
+        width: root.width - 28px;
+        visible: input.text == "" && input.preedit-text == "";
+        text: root.placeholder-text;
+        font-size: root.font-size;
+        color: Theme.muted;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+    EditMenu {
+        enabled: root.enabled;
+        has-selection: input.has-selection;
+        empty: input.text == "";
+        undo => { input.undo(); }
+        redo => { input.redo(); }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        select-all => { input.select-all(); }
+        sv := ScrollView {
+            x: 14px;
+            y: 12px;
+            width: root.width - 22px;
+            height: root.height - 24px;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, input.preferred-height);
+            input := TextInput {
+                width: sv.visible-width - 8px;
+                enabled: root.enabled;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: root.font-size;
+                color: Theme.brand-ink;
+                selection-background-color: Theme.brand.with-alpha(0.35);
+                selection-foreground-color: Theme.ink;
+                page-height: sv.visible-height;
+                accessible-role: none;
+                edited => { root.edited(self.text); }
+                cursor-position-changed(p) => {
+                    // Keep the caret in view (the std TextEdit's rule).
+                    if p.y + sv.content-y < 0px {
+                        sv.content-y = min(0px, -p.y);
+                    } else if p.y + sv.content-y > sv.visible-height - 20px {
+                        sv.content-y = min(0px, max(sv.visible-height - self.height, sv.visible-height - p.y - 20px));
+                    }
+                }
+            }
+        }
+    }
+}
