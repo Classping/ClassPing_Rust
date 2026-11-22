@@ -783,6 +783,17 @@ component ChipGrid inherits VerticalLayout {
     }
 }
 
+// A quiet white text button on the hero gradient.
+component HeroLink inherits Pressable {
+    in property <string> text;
+    label: text;
+    height: 36px;
+    border-radius: 18px;
+    focus-radius: 18px;
+    background: self.hovered ? Theme.hero-track : transparent;
+    Text { text: root.text; font-size: 14.5px; font-weight: 600; color: Theme.on-brand; }
+}
+
 component OnboardStep inherits GlassCard {
     in property <int> n;
     in property <string> title;
@@ -820,6 +831,8 @@ export component TodayScreen inherits Rectangle {
     callback step-week(int);
     callback tick(string);
     callback add-sample();
+    // First run: straight to Profile's Import.
+    callback open-import();
     callback toggle-theme();
     callback navigate(Screen);
     callback open-pings();
@@ -921,31 +934,16 @@ export component TodayScreen inherits Rectangle {
                             }
                             Rectangle { height: 14px; }
                             PillButton {
-                                text: "Import your schedule";
-                                label: "Import your school's calendar or a CSV, in Profile";
+                                text: "Import my schedule";
+                                label: "Import your school's calendar, a CSV, or a pasted timetable";
                                 kind: PillKind.white;
                                 height: 48px;
                                 font-size: 16px;
-                                clicked => { root.navigate(Screen.settings); }
+                                clicked => { root.open-import(); }
                             }
+                            HeroLink { text: "Add a class manually"; clicked => { root.add-class(); } }
                             // The sample week stays, as the quieter second choice.
-                            sample-link := Rectangle {
-                                height: 32px;
-                                accessible-role: button;
-                                accessible-label: "Fill the planner with a sample week";
-                                accessible-action-default => { root.add-sample(); }
-                                Text {
-                                    text: "Or try a sample week";
-                                    font-size: 14px;
-                                    font-weight: 600;
-                                    color: Theme.on-brand.with-alpha(0.85);
-                                    horizontal-alignment: center;
-                                }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.add-sample(); }
-                                }
-                            }
+                            HeroLink { text: "Or try a sample week"; label: "Fill the planner with a sample week"; clicked => { root.add-sample(); } }
                         }
                     }
                 }

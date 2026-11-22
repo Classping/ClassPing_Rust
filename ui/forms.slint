@@ -23,7 +23,15 @@ export component Field inherits VerticalLayout {
         font-weight: 600;
         color: Theme.muted;
     }
-    LineEdit {
+    // Typing breaks the box's own binding, so a text Rust *changes* (a form
+    // cleared for the next class) is copied in by hand. Setting the text it
+    // already shows is a no-op, so this never moves the caret.
+    changed text => {
+        if box.text != root.text {
+            box.text = root.text;
+        }
+    }
+    box := LineEdit {
         text: root.text;
         placeholder-text: root.placeholder;
         enabled: root.enabled;

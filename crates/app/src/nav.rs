@@ -72,6 +72,10 @@ pub enum Sheet {
     PostClass,
     /// Quick add: one sentence.
     Capture,
+    /// "When does your semester run?", once.
+    TermSetup,
+    /// Pasting a timetable.
+    Paste,
 }
 
 /// Something the student asked for, by key or by menu.

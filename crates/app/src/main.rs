@@ -22,6 +22,7 @@ mod note_view;
 mod pings;
 mod sample;
 mod settings;
+mod setup;
 mod snapshot;
 mod sound;
 mod study;
@@ -99,6 +100,9 @@ struct State {
     task_detail: Option<task_detail::Open>,
     /// Today's banner, grade check-in, quote editor and post-class prompt.
     extras: today_extras::Open,
+    /// The one-time term question and the timetable paste, while open.
+    term_setup: Option<setup::TermOpen>,
+    paste: Option<setup::PasteOpen>,
     /// The quick-add sheet, while it's open.
     capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
@@ -317,6 +321,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         task_detail: None,
         extras: today_extras::Open::default(),
         capture: None,
+        term_setup: None,
+        paste: None,
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
@@ -405,6 +411,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "pings" => s.sheet = nav::Sheet::Pings,
+            "term" => setup::ask_term(&window, &mut s, None, false),
+            "paste" => setup::demo_paste(&window, &mut s),
             // "capture" reads CLASSPING_TEXT, or a sentence with a question.
             "capture" => {
                 capture::open(&window, &mut s, None);
@@ -973,6 +981,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     task_detail::wire(window, state);
     today_extras::wire(window, state);
     capture::wire(window, state);
+    setup::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1129,6 +1138,14 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     if cmd == nav::Command::Close && back_to_detail(w, s) {
         return;
     }
+    if s.sheet == nav::Sheet::TermSetup {
+        // However it closes, it counts as Not now.
+        setup::decline_term(w, s);
+        if cmd == nav::Command::Close {
+            return;
+        }
+    }
+    s.paste = None;
     // Anywhere else, the detail sheet and the prompt are done with.
     s.task_detail = None;
     s.extras.prompt = None;
@@ -1274,10 +1291,20 @@ fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
     {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
-        window.on_class_save(move || {
+        window.on_class_pick(move |f, id| {
+            let mut s = st.borrow_mut();
+            s.class_editor.pick(&f, &id);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_save(move |another| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            save_class(&w, &mut s);
+            save_class(&w, &mut s, another);
         });
     }
     {
@@ -1306,13 +1333,16 @@ fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
-fn save_class(w: &AppWindow, s: &mut State) {
+fn save_class(w: &AppWindow, s: &mut State, another: bool) {
+    // Read before adding: adding is what makes the planner non-empty.
+    let ask =
+        s.class_editor.editing.is_none() && classping_domain::term_setup::should_ask(&s.classes, &s.profile);
     let existing = s
         .class_editor
         .editing
         .as_ref()
         .and_then(|id| s.classes.iter().find(|c| &c.id == id));
-    match classping_domain::class_form::build(&s.class_editor.draft, existing, &new_id()) {
+    match classping_domain::class_form::build(&s.class_editor.draft, existing, &new_id(), now().date()) {
         Err(problem) => {
             s.class_editor.error = problem;
             show_class_editor(w, s);
@@ -1324,9 +1354,17 @@ fn save_class(w: &AppWindow, s: &mut State) {
             }
             Ok(()) => {
                 report(s.reload());
-                s.sheet = nav::Sheet::None;
+                if another {
+                    s.class_editor.next();
+                    show_class_editor(w, s);
+                } else {
+                    s.sheet = nav::Sheet::None;
+                }
                 show_place(w, s);
                 refresh(w, s);
+                if ask {
+                    setup::ask_term(w, s, None, another);
+                }
             }
         },
     }
@@ -1362,6 +1400,16 @@ fn show_class_editor(w: &AppWindow, s: &State) {
         remind: i32::from(v.remind),
         remind_choices: model(v.remind_choices.into_iter().map(i32::from).collect()),
         archived: v.archived,
+        alarm: v.alarm,
+        instructor: v.instructor.into(),
+        credits: v.credits.into(),
+        notes: v.notes.into(),
+        formats: choices(v.formats),
+        modality: v.modality.into(),
+        checkins: choices(v.checkins),
+        checkin: v.checkin.into(),
+        checkin_time: v.checkin_time.into(),
+        added: v.added.into(),
         error: v.error.into(),
     });
 }
@@ -2040,6 +2088,8 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::TaskDetail => Sheet::TaskDetail,
         nav::Sheet::PostClass => Sheet::PostClass,
         nav::Sheet::Capture => Sheet::Capture,
+        nav::Sheet::TermSetup => Sheet::TermSetup,
+        nav::Sheet::Paste => Sheet::Paste,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -2185,6 +2235,16 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             },
         }
     }));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_archive_term(move |name| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.settings.error.clear();
+            setup::archive_term(&w, &mut s, &name);
+            show_settings(&w, &s);
+        });
+    }
     window.on_settings_pick_avatar(act(|w, s| match avatar::pick() {
         Ok(Some(url)) => {
             let mut profile = s.profile.clone();
@@ -2432,6 +2492,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         term_start: f.draft.term_start.clone().into(),
         term_end: f.draft.term_end.clone().into(),
         finals: f.draft.finals.clone().into(),
+        active_classes: active_classes(s).len() as i32,
         term_note: settings::term_note(&s.profile, now().date()).into(),
         attention: i32::from(classping_domain::attention::normalize_attention_days(
             s.profile.attention_days,
@@ -2807,12 +2868,20 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_settings(&w, &s);
         });
     }
-    window.on_import_apply(act(|w, s| match apply_preview(s) {
-        Err(e) => s.imports.error = e,
-        Ok(changed) => {
-            s.imports.status = imports::applied_message(changed);
-            s.settings = settings::Form::open(&s.profile);
-            refresh(w, s);
+    window.on_import_apply(act(|w, s| {
+        // Read before importing: that's what makes the planner non-empty.
+        let ask = classping_domain::term_setup::should_ask(&s.classes, &s.profile);
+        let term = s.imports.term().cloned();
+        match apply_preview(s) {
+            Err(e) => s.imports.error = e,
+            Ok(changed) => {
+                s.imports.status = imports::applied_message(changed);
+                s.settings = settings::Form::open(&s.profile);
+                refresh(w, s);
+                if ask && s.profile.term_start.is_none() && s.profile.term_end.is_none() {
+                    setup::ask_term(w, s, term.as_ref(), false);
+                }
+            }
         }
     }));
     window.on_import_cancel(act(|_, s| {

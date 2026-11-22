@@ -260,12 +260,19 @@ component PrepPanel inherits Panel {
 
 component PlanPanel inherits Panel {
     property <TaskDetailData> d: TaskDetail.data;
+    // "Study on Sep 15" moves the day: show it, even after typing.
+    property <string> day: root.d.plan-day;
+    changed day => {
+        if day-box.text != root.day {
+            day-box.text = root.day;
+        }
+    }
     title: "Plan the work";
     Line { text: "Pick when you want to work on this. Its deadline stays unchanged."; }
     HorizontalLayout {
         spacing: 8px;
-        LineEdit {
-            text: root.d.plan-day;
+        day-box := LineEdit {
+            text: root.day;
             placeholder-text: "2026-11-24, today or tomorrow";
             accessible-label: "Work day";
             font-size: 15px;

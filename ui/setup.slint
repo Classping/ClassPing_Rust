@@ -1,0 +1,219 @@
+// Setting a semester up: the term question, and pasting a timetable.
+//
+// Web: TermSetupSheet.tsx and PasteSchedule.tsx; iOS TermSetupSheet and
+// PasteScheduleView. Layout only: Rust (crates/app/src/setup.rs) fills the two
+// globals.
+
+import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind, TickBox } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Field, FormError, Toggle } from "forms.slint";
+
+export struct TermSetupData {
+    title: string,
+    detail: string,
+    start: string,
+    end: string,
+    error: string,
+}
+
+export global TermSetup {
+    in property <TermSetupData> data;
+    callback field(string, string);
+    callback save();
+    callback not-now();
+}
+
+export component TermSetupSheet inherits Rectangle {
+    property <TermSetupData> d: TermSetup.data;
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.d.title;
+        sheet-width: 520px;
+        dismiss => { TermSetup.not-now(); }
+        Text { text: root.d.detail; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: "Semester starts";
+                placeholder: "YYYY-MM-DD";
+                text: root.d.start;
+                edited(t) => { TermSetup.field("start", t); }
+            }
+            Field {
+                label: "Semester ends";
+                placeholder: "YYYY-MM-DD";
+                text: root.d.end;
+                edited(t) => { TermSetup.field("end", t); }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Not now"; kind: PillKind.soft; clicked => { TermSetup.not-now(); } }
+            PillButton { text: "Save semester dates"; clicked => { TermSetup.save(); } }
+        }
+    }
+}
+
+export struct PasteRowData {
+    name: string,
+    days: string,
+    start: string,
+    end: string,
+    room: string,
+    instructor: string,
+    credits: string,
+    selected: bool,
+    problem: string,
+    repeated: bool,
+}
+
+export struct PasteData {
+    text: string,
+    reviewing: bool,
+    rows: [PasteRowData],
+    group: bool,
+    count: int,
+    can-add: bool,
+    error: string,
+}
+
+export global Paste {
+    in property <PasteData> data;
+    callback open();
+    callback text(string);
+    callback example();
+    callback review();
+    callback back();
+    callback toggle-row(int);
+    callback toggle-group();
+    // (row, column, text)
+    callback cell(int, int, string);
+    callback add();
+}
+
+component Cell inherits VerticalLayout {
+    in property <string> label;
+    in property <string> text;
+    in property <int> line;
+    in property <int> at;
+    spacing: 4px;
+    Text { text: root.label; font-size: 12.5px; color: Theme.muted; }
+    LineEdit {
+        text: root.text;
+        accessible-label: "Row " + (root.line + 1) + " " + root.label;
+        font-size: 14px;
+        edited(t) => { Paste.cell(root.line, root.at, t); }
+    }
+}
+
+component RowCard inherits Rectangle {
+    in property <PasteRowData> item;
+    in property <int> index;
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    opacity: item.selected ? 1 : 0.65;
+    min-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            TickBox {
+                label: (root.item.selected ? "Leave out row " : "Include row ") + (root.index + 1);
+                checked: root.item.selected;
+                clicked => { Paste.toggle-row(root.index); }
+            }
+            Cell { horizontal-stretch: 3; label: "Course"; line: root.index; at: 0; text: root.item.name; }
+            Cell { horizontal-stretch: 2; label: "Days"; line: root.index; at: 1; text: root.item.days; }
+            Cell { horizontal-stretch: 1; label: "Start"; line: root.index; at: 2; text: root.item.start; }
+            Cell { horizontal-stretch: 1; label: "End"; line: root.index; at: 3; text: root.item.end; }
+        }
+        HorizontalLayout {
+            padding-left: 50px;
+            spacing: 6px;
+            Cell { horizontal-stretch: 2; label: "Room"; line: root.index; at: 4; text: root.item.room; }
+            Cell { horizontal-stretch: 2; label: "Teacher"; line: root.index; at: 5; text: root.item.instructor; }
+            Cell { horizontal-stretch: 1; label: "Credits"; line: root.index; at: 6; text: root.item.credits; }
+        }
+        if root.item.problem != "": Text { text: root.item.problem; font-size: 13px; font-weight: 600; color: Theme.danger-ink; wrap: word-wrap; }
+        if root.item.repeated: Text { text: "This meeting already exists. Keep it unchecked to avoid adding another copy."; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+    }
+}
+
+export component PasteSheet inherits Rectangle {
+    property <PasteData> d: Paste.data;
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Paste your timetable";
+        sheet-width: 820px;
+        dismiss => { root.dismiss(); }
+        if !root.d.reviewing: VerticalLayout {
+            spacing: 12px;
+            Text {
+                text: "Copy cells from your school portal or spreadsheet. Include Course, Days, Start and End; Room, Teacher and Credits are optional. Tab-separated tables and CSV work here.";
+                font-size: 14.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            TextEdit {
+                text: root.d.text;
+                placeholder-text: "Paste your timetable here";
+                accessible-label: "Timetable text";
+                font-size: 14px;
+                min-height: 190px;
+                edited(t) => { Paste.text(t); }
+            }
+            HorizontalLayout {
+                alignment: start;
+                PillButton { text: "Use example table"; kind: PillKind.soft; height: 36px; font-size: 14px; clicked => { Paste.example(); } }
+            }
+            Text {
+                text: "Without headers, use this order: Course, Days, Start, End, Room, Teacher, Credits. Your pasted text is processed on this device.";
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.d.reviewing: VerticalLayout {
+            spacing: 12px;
+            Text {
+                text: "Edit any field before adding. Uncheck rows you do not want. Exact duplicates start unchecked; repeated selected rows are added once.";
+                font-size: 14.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            Toggle {
+                text: "Group rows with the same course name into one class";
+                hint: "A lecture and its lab become one class with two meeting times.";
+                on: root.d.group;
+                clicked => { Paste.toggle-group(); }
+            }
+            ScrollView {
+                preferred-height: min(list.preferred-height, root.height - 400px);
+                min-height: 160px;
+                list := VerticalLayout {
+                    padding-right: 14px;
+                    spacing: 10px;
+                    alignment: start;
+                    for r[i] in root.d.rows: RowCard { item: r; index: i; }
+                }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            if !root.d.reviewing: PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            if !root.d.reviewing: PillButton { text: "Review classes"; clicked => { Paste.review(); } }
+            if root.d.reviewing: PillButton { text: "Back"; kind: PillKind.soft; clicked => { Paste.back(); } }
+            if root.d.reviewing: PillButton { text: "Add selected meetings (" + root.d.count + ")"; enabled: root.d.can-add; clicked => { Paste.add(); } }
+        }
+    }
+}

@@ -6,11 +6,13 @@
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
+import { Paste } from "setup.slint";
 import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError, Toggle } from "forms.slint";
 
 export struct SettingsData {
+    active-classes: int,
     username: string,
     term-name: string,
     term-start: string,
@@ -369,6 +371,7 @@ export component SettingsScreen inherits Rectangle {
     callback scale-start(string);
     callback field(string, string);
     callback save();
+    callback archive-term(string);
     callback pick-avatar();
     callback remove-avatar();
     callback attention(int);
@@ -403,6 +406,9 @@ export component SettingsScreen inherits Rectangle {
     // A wide window always shows a section beside the hub: Appearance until
     // you pick one, rather than a second copy of your photo (Account).
     property <string> shown: root.section == "" && root.wide ? "appearance" : root.section;
+    // "Start a new term" asks for the term's name first.
+    property <bool> archiving: false;
+    property <string> archive-name;
     property <bool> show-hub: root.wide || root.section == "";
 
     pure function title-of(key: string) -> string {
@@ -658,6 +664,44 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
 
+                    if root.shown == "semester" && root.data.active-classes > 0: Card {
+                        title: "Start a new term";
+                        hint: "Finished the semester? Archive " + root.data.active-classes + (root.data.active-classes == 1 ? " class" : " classes") + " to clear your timetable. Grades stay, under that past term.";
+                        if !root.archiving: HorizontalLayout {
+                            alignment: start;
+                            PillButton {
+                                text: "Start a new term";
+                                kind: PillKind.soft;
+                                clicked => {
+                                    root.archive-name = root.data.term-name;
+                                    root.archiving = true;
+                                }
+                            }
+                        }
+                        if root.archiving: VerticalLayout {
+                            spacing: 12px;
+                            Field {
+                                label: "Name this term";
+                                placeholder: "e.g. Fall 2026";
+                                text: root.archive-name;
+                                edited(t) => { root.archive-name = t; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 10px;
+                                PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.archiving = false; } }
+                                PillButton {
+                                    text: "Archive";
+                                    enabled: root.archive-name != "";
+                                    clicked => {
+                                        root.archive-term(root.archive-name);
+                                        root.archiving = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // ── Appearance
                     if root.shown == "appearance": Card {
                         CapsLabel { text: "THEME"; }
@@ -744,6 +788,7 @@ export component SettingsScreen inherits Rectangle {
                             alignment: start;
                             PillButton { text: "Choose ICS"; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
                             PillButton { text: "Choose CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
+                            PillButton { text: "Paste timetable"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { Paste.open(); } }
                         }
                         if root.data.signed-in: VerticalLayout {
                             spacing: 10px;

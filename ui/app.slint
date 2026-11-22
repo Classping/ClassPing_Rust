@@ -14,6 +14,7 @@ import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListDa
 import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
 import { TodayExtras, TodayExtrasData, PostClassSheet } from "today_extras.slint";
 import { Capture, CaptureData, CaptureSheet, AskRow, ConfirmRow } from "capture.slint";
+import { TermSetup, TermSetupData, TermSetupSheet, Paste, PasteData, PasteRowData, PasteSheet } from "setup.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData, SoundRow } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
@@ -22,7 +23,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow }
+export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -220,7 +221,8 @@ export component AppWindow inherits Window {
     callback class-remove-meeting(int);
     callback class-color(int);
     callback class-remind(int);
-    callback class-save();
+    callback class-pick(string, string);
+    callback class-save(bool);
     callback class-delete();
     callback note-search(string);
     callback note-filter-change(string);
@@ -304,6 +306,7 @@ export component AppWindow inherits Window {
     callback untick(string);
     callback settings-field(string, string);
     callback settings-save();
+    callback archive-term(string);
     callback settings-pick-avatar();
     callback settings-remove-avatar();
     callback settings-attention(int);
@@ -561,6 +564,10 @@ export component AppWindow inherits Window {
                     step-week(n) => { root.step-week(n); }
                     tick(id) => { root.tick(id); }
                     add-sample => { root.add-sample(); }
+                    open-import => {
+                        root.go(Screen.settings);
+                        root.profile-section = "import";
+                    }
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
                     open-pings => { root.open-pings(); }
@@ -665,6 +672,7 @@ export component AppWindow inherits Window {
                     scale-start(id) => { root.scale-start(id); }
                     field(f, t) => { root.settings-field(f, t); }
                     save => { root.settings-save(); }
+                    archive-term(name) => { root.archive-term(name); }
                     pick-avatar => { root.settings-pick-avatar(); }
                     remove-avatar => { root.settings-remove-avatar(); }
                     attention(n) => { root.settings-attention(n); }
@@ -728,7 +736,9 @@ export component AppWindow inherits Window {
             remove-meeting(i) => { root.class-remove-meeting(i); }
             pick-color(i) => { root.class-color(i); }
             remind(n) => { root.class-remind(n); }
-            save => { root.class-save(); }
+            pick(f, id) => { root.class-pick(f, id); }
+            paste => { Paste.open(); }
+            save(another) => { root.class-save(another); }
             delete => { root.class-delete(); }
         }
         if root.sheet == Sheet.grade-editor: GradeEditor {
@@ -788,6 +798,15 @@ export component AppWindow inherits Window {
                     root.menu-choose(id);
                 }
             }
+        }
+        if root.sheet == Sheet.term-setup: TermSetupSheet {
+            width: root.width;
+            height: root.height;
+        }
+        if root.sheet == Sheet.paste: PasteSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
         }
         if root.sheet == Sheet.post-class: PostClassSheet {
             width: root.width;
