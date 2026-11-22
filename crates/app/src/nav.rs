@@ -68,6 +68,8 @@ pub enum Sheet {
     Pings,
     /// One task in full, opened from any list.
     TaskDetail,
+    /// "Did this class come with an assignment?"
+    PostClass,
 }
 
 /// Something the student asked for, by key or by menu.

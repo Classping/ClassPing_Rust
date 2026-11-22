@@ -14,6 +14,7 @@ import {
     ClassBadge, GlassCard, HeroCard, Icon, IconName, PillButton, PillKind, Pressable,
     RoundButton, SectionHeader, TickBox,
 } from "components.slint";
+import { TodayExtras, JustEndedBanner, FollowUpCard, QuoteCard } from "today_extras.slint";
 
 export struct DayCell {
     weekday: string,
@@ -77,7 +78,6 @@ export struct TodayData {
     avatar: string,
     greeting: string,
     today-line: string,
-    just-ended: string,
     week-label: string,
     week-chip: string,
     days: [DayCell],
@@ -830,8 +830,6 @@ export component TodayScreen inherits Rectangle {
     callback add-class();
     // The finals tile: Profile's Term & finals section.
     callback open-finals();
-    // The just-ended banner's "Log it": a new assignment.
-    callback log-work();
 
     ScrollView {
         VerticalLayout {
@@ -895,32 +893,9 @@ export component TodayScreen inherits Rectangle {
             }
 
             // A class that just ended: capture what it assigned.
-            if root.data.just-ended != "": VerticalLayout {
+            if TodayExtras.data.ended-name != "": VerticalLayout {
                 padding-top: 24px;
-                GlassCard {
-                    tinted: true;
-                    border-radius: 20px;
-                    HorizontalLayout {
-                        padding: 16px;
-                        padding-top: 12px;
-                        padding-bottom: 12px;
-                        spacing: 12px;
-                        Rectangle {
-                            width: 40px;
-                            height: 40px;
-                            border-radius: 12px;
-                            background: Theme.brand-soft;
-                            Icon { name: IconName.pencil; size: 18px; tint: Theme.brand-ink; }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text { text: root.data.just-ended + " just finished"; font-size: 15px; font-weight: 600; color: Theme.ink; overflow: elide; }
-                            Text { text: "Did it come with an assignment?"; font-size: 13.5px; color: Theme.muted; }
-                        }
-                        PillButton { text: "Log it"; label: "Log an assignment for this class"; clicked => { root.log-work(); } }
-                    }
-                }
+                JustEndedBanner { }
             }
 
             // First run: one job, get a class in.
@@ -1026,6 +1001,7 @@ export component TodayScreen inherits Rectangle {
                             clicked => { root.navigate(Screen.notes); }
                         }
                     }
+                    if TodayExtras.data.ask-id != "": FollowUpCard { }
                     VerticalLayout {
                         spacing: 12px;
                         SectionHeader { title: root.data.plan-heading; aside: root.data.plan-subtitle; }
@@ -1062,6 +1038,7 @@ export component TodayScreen inherits Rectangle {
                         rows: root.data.coming-up;
                         see-tasks => { root.navigate(Screen.tasks); }
                     }
+                    if !root.wide: QuoteCard { }
                 }
 
                 if root.wide: VerticalLayout {
@@ -1090,6 +1067,7 @@ export component TodayScreen inherits Rectangle {
                         rows: root.data.coming-up;
                         see-tasks => { root.navigate(Screen.tasks); }
                     }
+                    QuoteCard { }
                 }
             }
         }

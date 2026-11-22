@@ -12,6 +12,7 @@ import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.sli
 import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
+import { TodayExtras, TodayExtrasData, PostClassSheet } from "today_extras.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
@@ -20,7 +21,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow }
+export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -566,7 +567,6 @@ export component AppWindow inherits Window {
                     later(id) => { root.today-later(id); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
-                    log-work => { root.menu-choose("task:assignment"); }
                     // Going to Profile opens its hub, so pick the section after.
                     open-finals => {
                         root.go(Screen.settings);
@@ -773,6 +773,11 @@ export component AppWindow inherits Window {
             complete(id) => { root.tick(id); }
             edit(id) => { root.edit-task(id); }
             study => { root.detail-study(); }
+        }
+        if root.sheet == Sheet.post-class: PostClassSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
         }
         if root.sheet == Sheet.class-detail: ClassDetailSheet {
             width: root.width;

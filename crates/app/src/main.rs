@@ -27,6 +27,7 @@ mod sync_driver;
 mod task_detail;
 mod tasks;
 mod today;
+mod today_extras;
 mod trash;
 mod tray;
 mod update;
@@ -94,6 +95,8 @@ struct State {
     task_editor: tasks::Editor,
     /// The task open in the detail sheet, if any.
     task_detail: Option<task_detail::Open>,
+    /// Today's banner, grade check-in, quote editor and post-class prompt.
+    extras: today_extras::Open,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
     /// The Tasks screen's tab and filters, kept while the app is open.
@@ -306,6 +309,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
         task_detail: None,
+        extras: today_extras::Open::default(),
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
@@ -387,6 +391,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "pings" => s.sheet = nav::Sheet::Pings,
+            // "post-class" asks about the first class.
+            "post-class" => {
+                let id = s.classes.first().map(|c| c.id.clone());
+                today_extras::open_prompt(&window, &mut s, id.as_deref());
+            }
             // "task-detail" opens the first open exam (its sheet shows every
             // card), or else the first open task.
             "task-detail" => {
@@ -941,6 +950,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_class_editor(window, state);
     wire_task_editor(window, state);
     task_detail::wire(window, state);
+    today_extras::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1097,8 +1107,9 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     if cmd == nav::Command::Close && back_to_detail(w, s) {
         return;
     }
-    // Anywhere else, the detail sheet is done with.
+    // Anywhere else, the detail sheet and the prompt are done with.
     s.task_detail = None;
+    s.extras.prompt = None;
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
@@ -1999,6 +2010,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::ClassDetail => Sheet::ClassDetail,
         nav::Sheet::Pings => Sheet::Pings,
         nav::Sheet::TaskDetail => Sheet::TaskDetail,
+        nav::Sheet::PostClass => Sheet::PostClass,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -3899,7 +3911,15 @@ fn reminder_tick(s: &State) {
             .flatten()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
-    let due = due_now(&s.classes, &s.tasks, &s.profile, now, at, &stored);
+    let mut due = due_now(&s.classes, &s.tasks, &s.profile, now, at, &stored);
+    due.extend(classping_domain::follow_up::due(
+        &s.tasks,
+        &s.grades,
+        &s.profile,
+        now,
+        &stored,
+        &clock::to_local,
+    ));
     let next = next_fired(&stored, due.iter().map(|r| r.key.as_str()), now.date(), &s.tasks);
     if next != stored {
         let raw = serde_json::to_string(&next).unwrap_or_else(|_| "[]".into());
@@ -4089,6 +4109,7 @@ fn refresh(w: &AppWindow, s: &State) {
     today_data.bell_dot = pings.unread > 0;
     today_data.bell_label = pings.bell_label.clone().into();
     w.set_today(today_data);
+    today_extras::show(w, s);
     w.set_pings_unread(i32::try_from(pings.unread).unwrap_or(0));
     w.set_pings(model(
         pings
@@ -4279,7 +4300,6 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         avatar: avatar.into(),
         greeting: v.greeting.into(),
         today_line: v.today_line.into(),
-        just_ended: v.just_ended.unwrap_or_default().into(),
         week_label: v.week_label.into(),
         week_chip: v.week_chip.into(),
         days: model(

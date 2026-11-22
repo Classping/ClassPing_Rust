@@ -1,0 +1,202 @@
+// Today's quieter cards and the post-class prompt (iOS TodayView,
+// GradeFollowUpCard, QuoteBanner and PostClassPrompt).
+//
+// Layout only. Rust (crates/app/src/today_extras.rs) fills `TodayExtras.data`.
+
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GlassCard, Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+
+export struct TodayExtrasData {
+    // The class that just ended; empty hides the banner.
+    ended-name: string,
+    // The finished task to ask about; empty hides the card.
+    ask-id: string,
+    ask-title: string,
+    ask-detail: string,
+    quote: string,
+    quote-editing: bool,
+    quote-text: string,
+    // "ask", "off" or "none".
+    prompt: string,
+    prompt-title: string,
+    prompt-line: string,
+}
+
+export global TodayExtras {
+    in property <TodayExtrasData> data;
+    callback log-it();
+    callback dismiss-banner();
+    callback prompt-yes();
+    callback prompt-no();
+    callback prompt-home();
+    callback enter-grade();
+    callback skip-grade();
+    callback edit-quotes();
+    callback quote-field(string);
+    callback save-quotes();
+    callback cancel-quotes();
+}
+
+component IconWell inherits Rectangle {
+    in property <IconName> icon;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: Theme.brand-soft;
+    Icon { name: root.icon; size: 18px; tint: Theme.brand-ink; }
+}
+
+component CloseButton inherits Pressable {
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    focus-radius: 20px;
+    background: self.hovered ? Theme.surface-2 : transparent;
+    Path {
+        width: 13px;
+        height: 13px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M5 5l14 14M19 5L5 19";
+        stroke: Theme.muted;
+        stroke-width: 2.4px;
+        stroke-line-cap: round;
+    }
+}
+
+// "Biology just finished · Did it come with an assignment?"
+export component JustEndedBanner inherits GlassCard {
+    tinted: true;
+    border-radius: 20px;
+    HorizontalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; IconWell { icon: IconName.pencil; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: TodayExtras.data.ended-name + " just finished"; font-size: 15px; font-weight: 600; color: Theme.ink; overflow: elide; }
+            Text { text: "Did it come with an assignment?"; font-size: 13.5px; color: Theme.muted; }
+        }
+        PillButton { text: "Log it"; label: "Log an assignment for " + TodayExtras.data.ended-name; clicked => { TodayExtras.log-it(); } }
+        CloseButton { label: "Dismiss"; clicked => { TodayExtras.dismiss-banner(); } }
+    }
+}
+
+// Five days after finishing graded work: "How did it go?"
+export component FollowUpCard inherits GlassCard {
+    border-radius: 22px;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; IconWell { icon: IconName.cap; } }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text { text: "How did it go?"; font-size: 13.5px; font-weight: 600; color: Theme.brand-ink; }
+                Text { text: TodayExtras.data.ask-title; font-size: 17px; font-weight: 650; color: Theme.ink; overflow: elide; }
+                Text { text: TodayExtras.data.ask-detail; font-size: 13.5px; color: Theme.muted; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            PillButton { text: "Enter grade"; height: 40px; kind: PillKind.ink; label: "Enter the grade for " + TodayExtras.data.ask-title; clicked => { TodayExtras.enter-grade(); } }
+            PillButton { text: "No grade for this one"; height: 40px; kind: PillKind.neutral; clicked => { TodayExtras.skip-grade(); } }
+        }
+    }
+}
+
+// One quiet line that changes every two hours, and your own list behind it.
+export component QuoteCard inherits GlassCard {
+    border-radius: 22px;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        if !TodayExtras.data.quote-editing: HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "\u{201C}" + TodayExtras.data.quote + "\u{201D}";
+                font-size: 16px;
+                font-weight: 500;
+                font-italic: true;
+                color: Theme.ink;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                Pressable {
+                    label: "Edit quotes";
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    focus-radius: 20px;
+                    background: self.hovered ? Theme.brand-soft : transparent;
+                    clicked => { TodayExtras.edit-quotes(); }
+                    Icon { name: IconName.pencil; size: 17px; tint: Theme.brand-ink; }
+                }
+            }
+        }
+        if TodayExtras.data.quote-editing: VerticalLayout {
+            spacing: 10px;
+            Text { text: "Your quotes, one per line"; font-size: 14px; font-weight: 600; color: Theme.ink; }
+            TextEdit {
+                text: TodayExtras.data.quote-text;
+                accessible-label: "Your quotes, one per line";
+                font-size: 15px;
+                wrap: word-wrap;
+                min-height: 130px;
+                edited(t) => { TodayExtras.quote-field(t); }
+            }
+            Text { text: "Leave it empty for the built-in ones. They follow you to your other devices."; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PillButton { text: "Save quotes"; height: 40px; clicked => { TodayExtras.save-quotes(); } }
+                PillButton { text: "Cancel"; height: 40px; kind: PillKind.soft; clicked => { TodayExtras.cancel-quotes(); } }
+            }
+        }
+    }
+}
+
+// "Did this class come with an assignment?"
+export component PostClassSheet inherits Rectangle {
+    callback dismiss();
+    property <TodayExtrasData> d: TodayExtras.data;
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.d.prompt == "ask" ? root.d.prompt-title + " just ended" : root.d.prompt-title;
+        sheet-width: 520px;
+        dismiss => { root.dismiss(); }
+        if root.d.prompt == "ask": VerticalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: "Did this class come with an assignment?"; font-size: 19px; font-weight: 650; color: Theme.ink; wrap: word-wrap; }
+                Text { text: "Log it now while it's fresh, we'll keep you on track."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                PillButton { text: "Yes, add it"; horizontal-stretch: 1; clicked => { TodayExtras.prompt-yes(); } }
+                PillButton { text: "No, I'm good"; kind: PillKind.soft; horizontal-stretch: 1; clicked => { TodayExtras.prompt-no(); } }
+            }
+        }
+        if root.d.prompt != "ask": VerticalLayout {
+            spacing: 18px;
+            Text { text: root.d.prompt-line; font-size: 16px; color: Theme.muted; wrap: word-wrap; }
+            HorizontalLayout {
+                PillButton { text: "Back to Today"; horizontal-stretch: 1; clicked => { TodayExtras.prompt-home(); } }
+            }
+        }
+    }
+}

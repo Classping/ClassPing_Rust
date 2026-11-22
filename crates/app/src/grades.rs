@@ -11,7 +11,7 @@ use classping_domain::grade_form::{
     self as form, GradeDraft, KINDS, added_note, budget, fill_label, starting_class, used_by_others,
 };
 use classping_domain::grade_view::{self as view, with_goal};
-use classping_domain::{ClassItem, GradeItem, GradeKind, Profile};
+use classping_domain::{ClassItem, GradeItem, GradeKind, Profile, TaskItem, follow_up};
 use slint::StyledText;
 
 use crate::{
@@ -27,6 +27,8 @@ pub struct Editor {
     pub editing: Option<String>,
     /// How many "Save & add another" saves since the sheet opened.
     pub added: usize,
+    /// The finished task this result answers (the "How did it go?" card).
+    pub task: Option<String>,
 }
 
 impl Editor {
@@ -41,7 +43,17 @@ impl Editor {
             draft: GradeDraft::blank(&starting_class(&offered, wanted, grades), today),
             editing: None,
             added: 0,
+            task: None,
         }
+    }
+
+    /// The form the check-in card opens, filled from the finished task.
+    pub fn for_task(classes: &[ClassItem], grades: &[GradeItem], task: &TaskItem, today: NaiveDate) -> Self {
+        let mut e = Self::new_grade(classes, grades, Some(&task.class_id), today);
+        e.draft.title = task.title.clone();
+        e.draft.kind = follow_up::grade_kind(task.kind);
+        e.task = Some(task.id.clone());
+        e
     }
 
     pub fn edit(g: &GradeItem) -> Self {
@@ -49,6 +61,7 @@ impl Editor {
             draft: GradeDraft::from_grade(g),
             editing: Some(g.id.clone()),
             added: 0,
+            task: g.task_id.clone(),
         }
     }
 
@@ -173,7 +186,9 @@ pub fn built(e: &Editor, classes: &[ClassItem], grades: &[GradeItem], new_id: &s
         .editing
         .as_ref()
         .and_then(|id| grades.iter().find(|g| &g.id == id));
-    e.draft.build(&offered(classes), new_id, existing)
+    let mut grade = e.draft.build(&offered(classes), new_id, existing)?;
+    grade.task_id = e.task.clone();
+    Some(grade)
 }
 
 /// After "Save & add another": the same class, kind and date, a fresh item.
@@ -181,6 +196,8 @@ pub fn built(e: &Editor, classes: &[ClassItem], grades: &[GradeItem], new_id: &s
 pub fn ready_for_another(e: &mut Editor, left_before: f64) {
     e.draft.next_after_save(left_before);
     e.added += 1;
+    // The task's result is in; the next one is its own.
+    e.task = None;
 }
 
 pub use form::left_in;

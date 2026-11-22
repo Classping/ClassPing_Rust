@@ -35,6 +35,7 @@ pub mod pings;
 pub mod planning;
 pub mod profile_form;
 pub mod profile_hub;
+pub mod quotes;
 pub mod recovery;
 pub mod recurrence;
 pub mod reminders;
