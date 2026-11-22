@@ -11,6 +11,7 @@ import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
 import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
+import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
@@ -19,7 +20,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
+export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -280,6 +281,8 @@ export component AppWindow inherits Window {
     callback week-dismiss-banner();
     // The study timer (crates/app/src/study.rs), opened from the task sheet.
     callback task-study();
+    // The same timer, opened from the task's detail sheet.
+    callback detail-study();
     callback study-mode(bool);
     callback study-minutes(int);
     callback study-type(string);
@@ -559,7 +562,7 @@ export component AppWindow inherits Window {
                     navigate(s) => { root.go(s); }
                     open-pings => { root.open-pings(); }
                     join(url) => { root.join-meeting(url); }
-                    open-task(id) => { root.edit-task(id); }
+                    open-task(id) => { TaskDetail.open(id); }
                     later(id) => { root.today-later(id); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
@@ -622,7 +625,7 @@ export component AppWindow inherits Window {
                     filter(f, id) => { root.tasks-filter(f, id); }
                     tick(id) => { root.tick(id); }
                     untick(id) => { root.untick(id); }
-                    edit(id) => { root.edit-task(id); }
+                    edit(id) => { TaskDetail.open(id); }
                     add => { root.menu-choose("task:assignment"); }
                     open-trash => { root.go(Screen.trash); }
                 }
@@ -762,6 +765,14 @@ export component AppWindow inherits Window {
             save => { root.task-save(); }
             delete => { root.task-delete(); }
             study => { root.task-study(); }
+        }
+        if root.sheet == Sheet.task-detail: TaskDetailSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+            complete(id) => { root.tick(id); }
+            edit(id) => { root.edit-task(id); }
+            study => { root.detail-study(); }
         }
         if root.sheet == Sheet.class-detail: ClassDetailSheet {
             width: root.width;

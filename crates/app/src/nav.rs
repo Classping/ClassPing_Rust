@@ -66,6 +66,8 @@ pub enum Sheet {
     ClassDetail,
     /// Recent pings, opened from the bell on Today.
     Pings,
+    /// One task in full, opened from any list.
+    TaskDetail,
 }
 
 /// Something the student asked for, by key or by menu.

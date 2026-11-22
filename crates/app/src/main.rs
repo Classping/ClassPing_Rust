@@ -13,6 +13,7 @@
 mod auth;
 mod avatar;
 mod classes;
+mod clock;
 mod grades;
 mod imports;
 mod nav;
@@ -23,6 +24,7 @@ mod settings;
 mod snapshot;
 mod study;
 mod sync_driver;
+mod task_detail;
 mod tasks;
 mod today;
 mod trash;
@@ -90,6 +92,8 @@ struct State {
     menu_more: bool,
     class_editor: classes::Editor,
     task_editor: tasks::Editor,
+    /// The task open in the detail sheet, if any.
+    task_detail: Option<task_detail::Open>,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
     /// The Tasks screen's tab and filters, kept while the app is open.
@@ -301,6 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu_more: false,
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
+        task_detail: None,
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
@@ -382,6 +387,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "pings" => s.sheet = nav::Sheet::Pings,
+            // "task-detail" opens the first open exam (its sheet shows every
+            // card), or else the first open task.
+            "task-detail" => {
+                let open: Vec<&TaskItem> = s.tasks.iter().filter(|t| t.is_live() && !t.done).collect();
+                let pick = open
+                    .iter()
+                    .find(|t| t.kind == classping_domain::TaskKind::Exam)
+                    .or(open.first())
+                    .map(|t| t.id.clone());
+                if let Some(id) = pick {
+                    task_detail::open(&window, &mut s, &id);
+                }
+            }
             // "class-detail" opens the week grid's first block.
             "class-detail" => {
                 let classes = active_classes(&s);
@@ -922,6 +940,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
     wire_task_editor(window, state);
+    task_detail::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1075,6 +1094,11 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
         close_study(w, s);
         return;
     }
+    if cmd == nav::Command::Close && back_to_detail(w, s) {
+        return;
+    }
+    // Anywhere else, the detail sheet is done with.
+    s.task_detail = None;
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
@@ -1107,6 +1131,18 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     s.screen = screen;
     s.sheet = sheet;
     show_place(w, s);
+}
+
+/// Closing the editor that the detail sheet opened goes back to that sheet
+/// (iOS pops to the task), rather than dropping the student on the list.
+fn back_to_detail(w: &AppWindow, s: &mut State) -> bool {
+    if s.sheet != nav::Sheet::TaskEditor {
+        return false;
+    }
+    let Some(id) = s.task_detail.as_ref().map(|o| o.id.clone()) else {
+        return false;
+    };
+    s.task_editor.editing.as_deref() == Some(id.as_str()) && task_detail::open(w, s, &id)
 }
 
 /// The class sheet. Typing only updates the draft (the field already shows
@@ -1376,6 +1412,7 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let at = now_ms();
                 report(s.db.delete_task(&id, at));
                 report(s.reload());
+                s.task_detail = None;
                 s.sheet = nav::Sheet::None;
                 show_place(&w, &s);
                 PendingUndo {
@@ -1402,18 +1439,26 @@ fn save_task(w: &AppWindow, s: &mut State) {
             s.task_editor.error = problem;
             show_task_editor(w, s);
         }
-        Ok(task) => match s.db.upsert_task(&task, now_ms()) {
-            Err(e) => {
-                s.task_editor.error = format!("Could not save this task: {e}");
-                show_task_editor(w, s);
+        Ok(mut task) => {
+            if existing.is_none() {
+                // Personal planning counts the days available from here.
+                classping_domain::device_fields::stamp_created(&mut task, now_ms());
             }
-            Ok(()) => {
-                report(s.reload());
-                s.sheet = nav::Sheet::None;
-                show_place(w, s);
-                refresh(w, s);
+            match s.db.upsert_task(&task, now_ms()) {
+                Err(e) => {
+                    s.task_editor.error = format!("Could not save this task: {e}");
+                    show_task_editor(w, s);
+                }
+                Ok(()) => {
+                    report(s.reload());
+                    if !back_to_detail(w, s) {
+                        s.sheet = nav::Sheet::None;
+                        show_place(w, s);
+                    }
+                    refresh(w, s);
+                }
             }
-        },
+        }
     }
 }
 
@@ -1953,6 +1998,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Study => Sheet::Study,
         nav::Sheet::ClassDetail => Sheet::ClassDetail,
         nav::Sheet::Pings => Sheet::Pings,
+        nav::Sheet::TaskDetail => Sheet::TaskDetail,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -2001,6 +2047,9 @@ fn from_slint_screen(s: Screen) -> nav::Screen {
 /// rule stops the next tick spawning a second one. Used by the tick and by
 /// the study timer's "Mark it done", so both follow the same rule.
 fn complete_task_now(s: &mut State, id: &str) {
+    if let Some(task) = s.tasks.iter().find(|t| t.id == id && !t.done).cloned() {
+        task_detail::record_completion(s, &task);
+    }
     let next = s
         .tasks
         .iter()
@@ -3422,15 +3471,12 @@ fn wire_pings(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_pings_open(move |task_id, class_id| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let task = s.tasks.iter().find(|t| t.id == task_id.as_str()).cloned();
-            s.task_editor = match task {
-                Some(t) => tasks::Editor::edit(&t),
-                None => {
-                    let mut e = tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date());
-                    e.pick("class", &class_id);
-                    e
-                }
-            };
+            if task_detail::open(&w, &mut s, &task_id) {
+                return;
+            }
+            let mut editor = tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date());
+            editor.pick("class", &class_id);
+            s.task_editor = editor;
             show_task_editor(&w, &s);
             s.sheet = nav::Sheet::TaskEditor;
             show_place(&w, &s);
@@ -3651,8 +3697,15 @@ fn close_study(w: &AppWindow, s: &mut State) {
         show_study(w, s);
         return;
     }
-    s.study = None;
+    let task = s.study.take().map(|run| run.task_id);
     sync_study_clock(s);
+    // Back to the sheet the timer was opened from.
+    let detail = s.task_detail.as_ref().map(|o| o.id.clone());
+    if let Some(id) = detail.filter(|id| task.as_ref() == Some(id))
+        && task_detail::open(w, s, &id)
+    {
+        return;
+    }
     s.sheet = nav::Sheet::TaskEditor;
     show_task_editor(w, s);
     show_place(w, s);
@@ -3726,6 +3779,21 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_place(&w, &s);
         });
     }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_detail_study(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let open = s.task_detail.as_ref().map(|o| o.id.clone());
+            let Some(task) = open.and_then(|id| s.tasks.iter().find(|t| t.id == id)) else {
+                return;
+            };
+            s.study = Some(study::Run::open(task));
+            s.sheet = nav::Sheet::Study;
+            show_study(&w, &s);
+            show_place(&w, &s);
+        });
+    }
     window.on_study_start(act(|t, now| t.start(now)));
     window.on_study_toggle(act(|t, now| t.toggle(now)));
     window.on_study_stop(act(|t, _| t.reset()));
@@ -3785,6 +3853,7 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let Some(run) = s.study.take() else { return };
                 sync_study_clock(&s);
                 complete_task_now(&mut s, &run.task_id);
+                s.task_detail = None;
                 s.sheet = nav::Sheet::None;
                 show_place(&w, &s);
                 PendingUndo {
@@ -4071,6 +4140,9 @@ fn refresh(w: &AppWindow, s: &State) {
     }
     w.set_trash_rows(model(trash_rows));
     show_task_list(w, s);
+    if s.sheet == nav::Sheet::TaskDetail {
+        task_detail::show(w, s);
+    }
     w.set_grades(grades::data(
         &s.classes,
         &s.grades,
