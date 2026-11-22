@@ -885,6 +885,7 @@ name = "classping-domain"
 version = "0.2.2"
 dependencies = [
  "chrono",
+ "regex",
  "serde",
  "serde_json",
  "url",

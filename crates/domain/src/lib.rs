@@ -12,6 +12,7 @@
 
 pub mod attention;
 pub mod backup;
+pub mod capture;
 pub mod class_form;
 pub mod contrast;
 pub mod deadline;
