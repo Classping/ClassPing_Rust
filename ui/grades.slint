@@ -345,12 +345,9 @@ export component GradesScreen inherits Rectangle {
                                 spacing: 8px;
                                 alignment: start;
                                 Text { text: "Add a class to your current term, then log grades for it."; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
-                                Pressable {
-                                    label: "Add a class";
-                                    height: 32px;
-                                    width: add-text.preferred-width;
-                                    clicked => { root.add-class(); }
-                                    add-text := Text { text: "+ Add a class"; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    PillButton { text: "Add a class"; icon: IconName.plus; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { root.add-class(); } }
                                 }
                             }
                             for line in root.data.lines: ClassLineView {

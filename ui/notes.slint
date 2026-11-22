@@ -1030,9 +1030,14 @@ export component NotesScreen inherits Rectangle {
                             padding-bottom: 4px;
                             Text { text: "DOCUMENTS"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
                         }
-                        if root.rows.length == 0: Text {
-                            text: root.query == "" ? "No notes here yet." : "No matching notes.";
-                            font-size: 13px; color: Theme.muted; wrap: word-wrap;
+                        if root.rows.length == 0: HorizontalLayout {
+                            padding-left: 10px;
+                            Text {
+                                text: root.query == "" ? "No notes here yet." : "No notes match \u{201C}" + root.query + "\u{201D}.";
+                                font-size: 13.5px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
                         }
                         for note in root.rows: Pressable {
                             label: "Open " + note.title;
