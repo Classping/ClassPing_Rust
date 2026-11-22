@@ -15,6 +15,7 @@ mod avatar;
 mod capture;
 mod classes;
 mod clock;
+mod dev;
 mod grades;
 mod handout;
 mod imports;
@@ -24,6 +25,7 @@ mod note_view;
 mod pdf;
 mod pings;
 mod profile_more;
+mod rows;
 mod sample;
 mod settings;
 mod setup;
@@ -63,7 +65,7 @@ use classping_integrations::{
 };
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
@@ -516,6 +518,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .cloned()
         };
         s.note_reading = mode != "edit";
+    }
+    if let (true, Ok(states)) = (scripted, std::env::var("CLASSPING_STATE")) {
+        dev::apply(&window, &mut state.borrow_mut(), &states);
     }
     show_place(&window, &state.borrow());
     show_settings(&window, &state.borrow());
@@ -3330,6 +3335,8 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let mut s = st.borrow_mut();
             if f == "group" {
                 s.task_choices.by_class = id == "class";
+            } else if f == "layout" {
+                s.task_choices.widgets = id == "widgets";
             } else {
                 tasks::set_filter(&mut s.task_choices.filters, &f, &id);
             }
@@ -3373,38 +3380,59 @@ fn load_task_choices(s: &mut State) {
 
 fn show_task_list(w: &AppWindow, s: &State) {
     let v = tasks::list_view(&s.tasks, &s.classes, &s.task_choices, now());
-    w.set_task_list(TaskListData {
-        groups: model(
-            v.groups
+    let old = w.get_task_list();
+    let dot = |c: Option<usize>| c.map_or(-1, |c| c as i32);
+    let groups = v
+        .groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let rows = g
+                .rows
                 .into_iter()
-                .map(|g| TaskGroupView {
-                    label: g.label.into(),
-                    rows: model(
-                        g.rows
-                            .into_iter()
-                            .map(|r| TaskListRow {
-                                id: r.id.into(),
-                                title: r.title.into(),
-                                kind: r.kind.into(),
-                                meta: r.meta.into(),
-                                due: r.due.into(),
-                                urgent: r.urgent,
-                                color: r.color as i32,
-                                done: r.done,
-                            })
-                            .collect(),
-                    ),
+                .map(|r| TaskListRow {
+                    id: r.id.into(),
+                    title: r.title.into(),
+                    kind: r.kind.into(),
+                    meta: r.meta.into(),
+                    due: r.due.into(),
+                    tone: r.tone.into(),
+                    color: dot(r.color),
+                    place: r.place.into(),
+                    done: r.done,
                 })
-                .collect(),
-        ),
+                .collect();
+            TaskGroupView {
+                label: g.label.into(),
+                overdue: g.overdue,
+                color: dot(g.color),
+                // The group's own rows, so a focused one keeps the keyboard.
+                rows: match old.groups.row_data(i) {
+                    Some(have) => rows::keep(&have.rows, rows),
+                    None => model(rows),
+                },
+            }
+        })
+        .collect();
+    let chips = |have: &ModelRc<Choice>, list: Vec<(String, String)>| {
+        let list = list.into_iter().map(|(id, label)| Choice {
+            id: id.into(),
+            label: label.into(),
+        });
+        rows::keep(have, list.collect())
+    };
+    w.set_task_list(TaskListData {
+        groups: rows::keep(&old.groups, groups),
         tab: v.tab.into(),
         subject: v.subject.into(),
-        subjects: choices(v.subjects),
+        subjects: chips(&old.subjects, v.subjects),
         kind: v.kind.into(),
-        kinds: choices(v.kinds),
+        kinds: chips(&old.kinds, v.kinds),
         include_archived: v.include_archived,
         by_class: v.by_class,
+        widgets: v.widgets,
         filter_count: v.filter_count as i32,
+        showing: v.showing.into(),
         empty: v.empty.into(),
     });
 }
@@ -4564,6 +4592,7 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
                     caption: d.caption.into(),
                     has_classes: d.has_classes,
                     has_due: d.has_due,
+                    dots: model(d.dots.into_iter().map(|c| c as i32).collect()),
                     selected: d.selected,
                     is_today: d.is_today,
                     offset: d.offset as i32,
@@ -4590,6 +4619,12 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
                     }
                     .into(),
                     bell: c.bell.into(),
+                    class_id: c.class_id.into(),
+                    days: c.days.into(),
+                    time: c.time.into(),
+                    room: c.room.into(),
+                    teacher: c.teacher.into(),
+                    note: c.note.into(),
                 })
                 .collect(),
         ),

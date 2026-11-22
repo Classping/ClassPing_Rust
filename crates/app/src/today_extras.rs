@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use chrono::NaiveDateTime;
 use classping_domain::deadline::format_minutes;
+use classping_domain::home::up_first;
 use classping_domain::meetings::{self, Meeting, meetings_on};
 use classping_domain::quotes::{normalize_quotes, quote_for, quotes_text, with_quotes};
 use classping_domain::term::is_within_term;
@@ -17,7 +18,7 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::{
     AppWindow, State, TodayExtras, TodayExtrasData, clock, grades, nav, now, now_ms, refresh, report,
-    show_grade_editor, show_place, show_task_editor, tasks,
+    show_grade_editor, show_place, show_task_editor, task_detail, tasks,
 };
 
 /// What the post-class prompt is showing.
@@ -38,6 +39,8 @@ pub struct Open {
     pub dismissed: Option<String>,
     /// The quote list as typed, while it's being edited.
     pub quote_draft: Option<String>,
+    /// The exam no study time could be found for, so Up first can say so.
+    pub no_study_time: Option<String>,
 }
 
 /// The class that ended in the last half hour, inside the term.
@@ -70,6 +73,13 @@ pub fn show(w: &AppWindow, s: &State) {
     let quotes = normalize_quotes(s.profile.extra.get("quotes"));
     let banner = ended(&s.classes, &s.profile, at).filter(|c| s.extras.dismissed.as_deref() != Some(&c.id));
     let ask = follow_up::next_to_ask(&s.tasks, &s.grades, at, &clock::to_local);
+    let first = up_first(&s.tasks, &s.later, at)
+        .filter(|f| f.exam_ahead)
+        .map(|f| f.task);
+    let caps = match &s.extras.prompt {
+        Some(Prompt::Ask { name, .. }) => format!("{} JUST ENDED", name.to_uppercase()),
+        _ => String::new(),
+    };
     let (kind, title, line) = match &s.extras.prompt {
         Some(Prompt::Ask { name, .. }) => ("ask", name.clone(), String::new()),
         Some(Prompt::SignedOff { next }) => ("off", "Nice, nothing to log".into(), next.clone()),
@@ -98,11 +108,24 @@ pub fn show(w: &AppWindow, s: &State) {
             .unwrap_or_default()
             .into(),
         quote: quote_for(&quotes, ms).into(),
+        quote_own: !quotes.is_empty(),
         quote_editing: s.extras.quote_draft.is_some(),
         quote_text: s.extras.quote_draft.clone().unwrap_or_default().into(),
         prompt: kind.into(),
+        prompt_caps: caps.into(),
         prompt_title: title.into(),
         prompt_line: line.into(),
+        study_planned: first.is_some_and(|t| task_detail::has_blocks(s, &t.id)),
+        study_note: first
+            .filter(|t| s.extras.no_study_time.as_deref() == Some(&t.id))
+            .map(|t| {
+                format!(
+                    "There's no gap between your classes before {}. Open it to pick study time yourself.",
+                    t.title
+                )
+            })
+            .unwrap_or_default()
+            .into(),
     });
 }
 
@@ -162,6 +185,18 @@ pub fn wire(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.screen = nav::Screen::Today;
         show_place(w, s);
     }));
+
+    // Up first's exam: the study blocks its own sheet would suggest.
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        api.on_plan_study(move |id: SharedString| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let planned = task_detail::accept_blocks(&mut s, &id);
+            s.extras.no_study_time = (!planned).then(|| id.to_string());
+            show(&w, &s);
+        });
+    }
 
     // The grade check-in: straight into the grade form, or never ask again.
     api.on_enter_grade(act(|w, s| {

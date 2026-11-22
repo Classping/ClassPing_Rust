@@ -6,7 +6,7 @@ import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
 import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow } from "today.slint";
-import { Screen, Sheet } from "nav.slint";
+import { Screen, Sheet, Dev } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
 import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
@@ -27,7 +27,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow }
+export { Dev, SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -178,6 +178,8 @@ export component AppWindow inherits Window {
     in property <NoteStatus> note-status;
     in property <TaskEditorData> task-editor;
     in property <bool> task-can-repeat;
+    // The Tasks screen's view options panel.
+    in-out property <bool> task-options;
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
@@ -579,6 +581,12 @@ export component AppWindow inherits Window {
                     open-pings => { root.open-pings(); }
                     join(url) => { root.join-meeting(url); }
                     open-task(id) => { TaskDetail.open(id); }
+                    // The timer belongs to an open task, so open it first.
+                    study(id) => {
+                        TaskDetail.open(id);
+                        root.detail-study();
+                    }
+                    class-notes(id) => { TaskDetail.open-class(id); }
                     later(id) => { root.today-later(id); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
@@ -635,6 +643,7 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.tasks: TasksScreen {
                     data: root.task-list;
+                    options-open <=> root.task-options;
                     celebrating-id: root.celebrating-id;
                     set-tab(t) => { root.tasks-tab(t); }
                     filter(f, id) => { root.tasks-filter(f, id); }

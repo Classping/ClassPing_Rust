@@ -419,6 +419,8 @@ export component PillButton inherits Pressable {
         : root.kind == PillKind.danger ? Theme.danger-ink
         : Theme.brand-ink;
     height: 44px;
+    // As wide as its words unless a row asks it to stretch.
+    horizontal-stretch: 0;
     border-radius: self.height / 2;
     focus-radius: self.height / 2;
     min-width: label-text.preferred-width + (root.icon == IconName.none ? 40px : 62px);

@@ -185,6 +185,11 @@ export global Theme {
         dark ? subject-text-dark[i] : subject-text-light[i]
     }
 
+    // A class's dot or box; -1 is Inbox work, which has no class colour.
+    public pure function subject-dot(i: int) -> color {
+        i < 0 ? control-edge : subject-bar[i]
+    }
+
     // ── type, shape, motion ─────────────────────────────────────────────
     out property <length> radius-card: 24px;
     out property <length> radius-hero: 26px;

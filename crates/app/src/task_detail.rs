@@ -405,13 +405,33 @@ fn save_blocks(s: &State, all: &[StudyBlockPlan]) {
     report(s.db.save_kept(BLOCKS, &value, now_ms()));
 }
 
+/// Whether the task already has study blocks to come.
+pub fn has_blocks(s: &State, id: &str) -> bool {
+    !pending_for(&blocks(s), id).is_empty()
+}
+
+/// Suggest study blocks for a task and keep them (Up first's Plan study).
+/// `false` when nothing fits before its deadline, or some are planned already.
+pub fn accept_blocks(s: &mut State, id: &str) -> bool {
+    if has_blocks(s, id) {
+        return false;
+    }
+    let Some(p) = plan_for_task(s, id).filter(|p| !p.blocks.is_empty()) else {
+        return false;
+    };
+    let mut all = blocks(s);
+    all.extend(p.blocks);
+    save_blocks(s, &all);
+    true
+}
+
 /// The plan for the open task, worked out fresh.
 fn plan(s: &State) -> Option<Schedule> {
-    let open = s.task_detail.as_ref()?;
-    let t = s
-        .tasks
-        .iter()
-        .find(|t| t.id == open.id && t.is_live() && !t.done)?;
+    plan_for_task(s, &s.task_detail.as_ref()?.id)
+}
+
+fn plan_for_task(s: &State, id: &str) -> Option<Schedule> {
+    let t = s.tasks.iter().find(|t| t.id == id && t.is_live() && !t.done)?;
     let remaining = duration_estimate(
         t,
         &s.tasks,

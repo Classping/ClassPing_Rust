@@ -9,10 +9,10 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Screen } from "nav.slint";
+import { Dev, Screen } from "nav.slint";
 import {
-    ClassBadge, GlassCard, HeroCard, Icon, IconName, PillButton, PillKind, Pressable,
-    RoundButton, SectionHeader, TickBox,
+    GlassCard, HeroCard, Icon, IconName, PillButton, PillKind, Pressable,
+    RoundButton, SectionHeader, SubjectBook, TickBox,
 } from "components.slint";
 import { TodayExtras, JustEndedBanner, FollowUpCard, QuoteCard } from "today_extras.slint";
 
@@ -22,6 +22,8 @@ export struct DayCell {
     caption: string,
     has-classes: bool,
     has-due: bool,
+    // Up to three class colours.
+    dots: [int],
     selected: bool,
     is-today: bool,
     offset: int,
@@ -38,6 +40,13 @@ export struct ClassRow {
     // "upcoming", "now" or "done".
     state: string,
     bell: string,
+    class-id: string,
+    // Shown once the card is opened.
+    days: string,
+    time: string,
+    room: string,
+    teacher: string,
+    note: string,
 }
 
 export struct TaskRow {
@@ -199,12 +208,17 @@ component WeekStrip inherits GlassCard {
                 }
             }
         }
-        HorizontalLayout {
-            spacing: 6px;
-            for day in root.days: Pressable {
-                label: day.weekday + " " + day.date + ", " + day.caption;
-                min-height: 84px;
-                horizontal-stretch: 1;
+        // Placed by hand so all seven columns are the same width whatever
+        // their captions measure.
+        cells := Rectangle {
+            height: 98px;
+            property <length> cell: (self.width - 36px) / 7;
+            for day[i] in root.days: Pressable {
+                x: i * (cells.cell + 6px);
+                width: cells.cell;
+                height: cells.height;
+                label: day.weekday + " " + day.date + ", " + day.caption + (day.has-due ? ", work due" : "");
+                accessible-item-selected: day.selected;
                 border-radius: 18px;
                 focus-radius: 18px;
                 background: day.selected ? Theme.hero-grad : (self.hovered ? Theme.surface-2 : transparent);
@@ -231,6 +245,21 @@ component WeekStrip inherits GlassCard {
                         horizontal-alignment: center;
                         color: day.selected ? Theme.on-brand : (day.is-today ? Theme.brand-ink : Theme.ink);
                     }
+                    // A dot per class, in its colour (iOS WeekStrip). The row
+                    // keeps its height on a free day, so the dates line up.
+                    HorizontalLayout {
+                        height: 8px;
+                        alignment: center;
+                        spacing: 4px;
+                        for c in day.dots: Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: Theme.subject-bar[c];
+                            border-width: day.selected ? 1px : 0px;
+                            border-color: Theme.on-brand;
+                        }
+                    }
                     HorizontalLayout {
                         alignment: center;
                         spacing: 4px;
@@ -238,13 +267,14 @@ component WeekStrip inherits GlassCard {
                             text: day.caption;
                             font-size: 12px;
                             color: day.selected ? Theme.on-brand : Theme.muted;
+                            overflow: elide;
                         }
                         if day.has-due: Rectangle {
                             width: 5px;
                             height: 5px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 2.5px;
-                            background: day.selected ? Theme.on-brand.with-alpha(0.7) : Theme.warn-ink;
+                            background: day.selected ? Theme.on-brand : Theme.warn-ink;
                         }
                     }
                 }
@@ -253,86 +283,139 @@ component WeekStrip inherits GlassCard {
     }
 }
 
-component ClassCard inherits Pressable {
+component DetailLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 14px;
+    Text { text: root.label; width: 76px; font-size: 13px; font-weight: 600; color: Theme.muted-2; }
+    Text { text: root.value; font-size: 14.5px; color: Theme.ink; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+// One class. Clicking it opens its details in place (iOS ClassCard), with the
+// two things to do about it inside.
+component ClassCard inherits GlassCard {
     in property <ClassRow> item;
-    label: item.name + ", " + item.start + " to " + item.end;
+    in property <bool> open;
+    callback toggle();
+    callback notes(string);
+    callback edit(string);
     border-radius: 22px;
-    focus-radius: 22px;
-    opacity: item.state == "done" ? 0.72 : 1;
-    GlassCard {
-        border-radius: 22px;
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
-            padding-top: 16px;
-            padding-bottom: 16px;
-            spacing: 20px;
-            VerticalLayout {
-                width: 62px;
-                alignment: center;
-                Text {
-                    text: root.item.start;
-                    font-size: 18px;
-                    font-weight: 600;
-                    color: Theme.ink;
-                    horizontal-alignment: right;
+    min-height: body.preferred-height;
+    clip: true;
+    body := VerticalLayout {
+        Pressable {
+            label: root.item.name + ", " + root.item.start + " to " + root.item.end + ", " + root.item.state;
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            min-height: head.preferred-height;
+            border-radius: 22px;
+            focus-radius: 22px;
+            background: self.hovered ? Theme.surface-2.with-alpha(0.45) : transparent;
+            opacity: root.item.state == "done" && !root.open ? 0.72 : 1;
+            clicked => { root.toggle(); }
+            head := HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 20px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 18px;
+                VerticalLayout {
+                    width: 66px;
+                    alignment: center;
+                    Text {
+                        text: root.item.start;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.item.end;
+                        font-size: 13px;
+                        color: Theme.muted;
+                        horizontal-alignment: right;
+                    }
                 }
-                Text {
-                    text: root.item.end;
-                    font-size: 13px;
-                    color: Theme.muted;
-                    horizontal-alignment: right;
+                Rectangle {
+                    width: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.subject-bar[root.item.color];
+                }
+                VerticalLayout {
+                    alignment: center;
+                    SubjectBook { initials: root.item.initials; color-index: root.item.color; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.item.name;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    if root.item.detail != "": Text {
+                        text: root.item.detail;
+                        font-size: 15px;
+                        color: Theme.muted;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if root.item.state == "now": Rectangle {
+                        width: now-text.preferred-width + 24px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.good-fill;
+                        now-text := Text { text: "Now"; font-size: 12.5px; font-weight: 700; color: Theme.on-good; }
+                    }
+                    if root.item.state == "done": Rectangle {
+                        width: done-text.preferred-width + 24px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.surface-2;
+                        done-text := Text { text: "Done"; font-size: 13px; font-weight: 600; color: Theme.muted; }
+                    }
+                    if root.item.state == "upcoming": HorizontalLayout {
+                        alignment: end;
+                        spacing: 5px;
+                        Icon { name: IconName.bell; size: 15px; tint: Theme.muted; y: (parent.height - self.height) / 2; }
+                        Text { text: root.item.bell; font-size: 13.5px; color: Theme.muted; vertical-alignment: center; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    // Points down at rest, up once open.
+                    Icon {
+                        name: IconName.down;
+                        size: 15px;
+                        tint: Theme.muted;
+                        transform-rotation: root.open ? 180deg : 0deg;
+                        animate transform-rotation { duration: Theme.reduce-motion ? 0ms : 220ms; easing: ease-out; }
+                    }
                 }
             }
-            Rectangle {
-                width: 3px;
-                border-radius: 1.5px;
-                background: Theme.subject-bar[root.item.color];
-            }
+        }
+        if root.open: VerticalLayout {
+            Rectangle { height: 1px; background: Theme.line; }
             VerticalLayout {
-                alignment: center;
-                ClassBadge {
-                    initials: root.item.initials;
-                    color-index: root.item.color;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                Text {
-                    text: root.item.name;
-                    font-size: 18px;
-                    font-weight: 600;
-                    color: Theme.ink;
-                    overflow: elide;
-                }
-                if root.item.detail != "": Text {
-                    text: root.item.detail;
-                    font-size: 15px;
-                    color: Theme.muted;
-                    overflow: elide;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                if root.item.state == "now": Rectangle {
-                    width: now-text.preferred-width + 24px;
-                    height: 26px;
-                    border-radius: 13px;
-                    background: Theme.good-fill;
-                    now-text := Text { text: "Now"; font-size: 12.5px; font-weight: 700; color: Theme.on-good; }
-                }
-                if root.item.state == "done": Rectangle {
-                    width: done-text.preferred-width + 24px;
-                    height: 26px;
-                    border-radius: 13px;
-                    background: Theme.surface-2;
-                    done-text := Text { text: "Done"; font-size: 13px; font-weight: 600; color: Theme.muted; }
-                }
-                if root.item.state == "upcoming": HorizontalLayout {
-                    spacing: 4px;
-                    Icon { name: IconName.bell; size: 15px; tint: Theme.muted; }
-                    Text { text: root.item.bell; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+                padding: 22px;
+                padding-top: 16px;
+                spacing: 8px;
+                DetailLine { label: "Days"; value: root.item.days; }
+                DetailLine { label: "Time"; value: root.item.time; }
+                if root.item.room != "": DetailLine { label: "Room"; value: root.item.room; }
+                if root.item.teacher != "": DetailLine { label: "Teacher"; value: root.item.teacher; }
+                if root.item.note != "": DetailLine { label: "Notes"; value: root.item.note; }
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+                    PillButton { text: "Open notes"; label: "Open notes for " + root.item.name; icon: IconName.book; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { root.notes(root.item.class-id); } }
+                    PillButton { text: "Edit class"; label: "Edit " + root.item.name; icon: IconName.pencil; kind: PillKind.neutral; height: 40px; font-size: 14px; clicked => { root.edit(root.item.class-id); } }
                 }
             }
         }
@@ -343,6 +426,8 @@ component TonightList inherits GlassCard {
     in property <[TaskRow]> picks;
     callback tick(string);
     callback add-task();
+    callback open(string);
+    callback study(string);
     // The two states sit behind `if`s, which don't pass their height up to
     // this card, so measure the layout that holds them.
     min-height: inner.preferred-height;
@@ -385,30 +470,35 @@ component TonightList inherits GlassCard {
                         label: "Mark " + t.title + " done";
                         clicked => { root.tick(t.id); }
                     }
-                    VerticalLayout {
-                        alignment: center;
+                    // The words open the task, as everywhere else.
+                    Pressable {
+                        label: "Open " + t.title + ", " + t.due-text;
                         horizontal-stretch: 1;
-                        Text { text: t.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; }
-                        HorizontalLayout {
-                            Text {
-                                text: t.due-text;
-                                font-size: 14px;
-                                font-weight: t.urgent ? 600 : 400;
-                                color: t.urgent ? Theme.brand-ink : Theme.muted;
-                                horizontal-stretch: 0;
+                        min-height: 48px;
+                        border-radius: 12px;
+                        background: self.hovered ? Theme.surface-2.with-alpha(0.6) : transparent;
+                        clicked => { root.open(t.id); }
+                        VerticalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            alignment: center;
+                            Text { text: t.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; }
+                            HorizontalLayout {
+                                Text {
+                                    text: t.due-text;
+                                    font-size: 14px;
+                                    font-weight: t.urgent ? 600 : 400;
+                                    color: t.urgent ? Theme.brand-ink : Theme.muted;
+                                    horizontal-stretch: 0;
+                                }
+                                Text { text: " · " + t.meta; font-size: 14px; color: Theme.muted; overflow: elide; horizontal-stretch: 1; }
                             }
-                            Text { text: " · " + t.meta; font-size: 14px; color: Theme.muted; overflow: elide; horizontal-stretch: 1; }
                         }
                     }
+                    // It looked like a button and wasn't one: it opens the timer.
                     if t.show-start: VerticalLayout {
                         alignment: center;
-                        Rectangle {
-                            width: start-text.preferred-width + 28px;
-                            height: 32px;
-                            border-radius: 16px;
-                            background: Theme.glass-tint;
-                            start-text := Text { text: "Start"; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
-                        }
+                        PillButton { text: "Start"; label: "Start studying " + t.title; icon: IconName.timer; kind: PillKind.soft; height: 36px; font-size: 14px; clicked => { root.study(t.id); } }
                     }
                 }
             }
@@ -419,6 +509,7 @@ component TonightList inherits GlassCard {
 component ComingUpCard inherits GlassCard {
     in property <[TaskRow]> rows;
     callback see-tasks();
+    callback open(string);
     VerticalLayout {
         padding-bottom: 6px;
         HorizontalLayout {
@@ -444,32 +535,38 @@ component ComingUpCard inherits GlassCard {
         }
         for t in root.rows: VerticalLayout {
             Rectangle { height: 1px; background: Theme.line; }
-            HorizontalLayout {
-                min-height: 56px;
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 10px;
-                padding-bottom: 10px;
-                spacing: 14px;
-                Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 4px;
-                    background: Theme.subject-bar[t.color];
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text { text: t.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; }
-                    Text { text: t.meta; font-size: 14px; color: Theme.muted; overflow: elide; }
-                }
-                Text {
-                    text: t.due-text;
-                    font-size: 14px;
-                    font-weight: t.urgent ? 600 : 400;
-                    color: t.urgent ? Theme.danger-ink : Theme.muted;
-                    vertical-alignment: center;
+            Pressable {
+                label: "Open " + t.title + ", " + t.due-text;
+                min-height: 58px;
+                focus-radius: 8px;
+                background: self.hovered ? Theme.surface-2.with-alpha(0.45) : transparent;
+                clicked => { root.open(t.id); }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 14px;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: Theme.subject-dot(t.color);
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: t.title; font-size: 16px; font-weight: 600; color: Theme.ink; overflow: elide; }
+                        Text { text: t.meta; font-size: 14px; color: Theme.muted; overflow: elide; }
+                    }
+                    Text {
+                        text: t.due-text;
+                        font-size: 14px;
+                        font-weight: t.urgent ? 600 : 400;
+                        color: t.urgent ? Theme.danger-ink : Theme.muted;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
@@ -550,7 +647,7 @@ export component UpFirstCard inherits Rectangle {
     callback done(string);
     callback later(string);
     callback open(string);
-    border-radius: Theme.radius-hero;
+    border-radius: root.compact ? 22px : Theme.radius-hero;
     background: root.data.has-up-first ? Theme.subject-bg(root.data.up-first-color) : Theme.tile-sage;
     border-width: Theme.dark ? 1px : 0px;
     border-color: Theme.glass-border;
@@ -565,7 +662,7 @@ export component UpFirstCard inherits Rectangle {
             spacing: 6px;
             DotCaps { text: "UP FIRST"; dot: Theme.good-ink; ink: Theme.good-ink; }
             Text { text: "You’re all caught up"; font-size: 22px; font-weight: 700; letter-spacing: -0.44px; color: Theme.ink; }
-            Text { text: "Nothing open. Press \u{2318}N to add work."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+            Text { text: "Nothing open. Add work with New."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
         }
         if root.data.has-up-first: Pressable {
             label: "Open " + root.data.up-first-title;
@@ -606,28 +703,58 @@ export component UpFirstCard inherits Rectangle {
         if root.data.has-up-first: HorizontalLayout {
             spacing: 10px;
             alignment: start;
-            PillButton {
-                text: root.data.up-first-exam-ahead ? "Open" : (root.celebrating ? "Done!" : "\u{2713} Done");
-                label: root.data.up-first-exam-ahead ? "Open " + root.data.up-first-title : "Mark " + root.data.up-first-title + " done";
+            if !root.data.up-first-exam-ahead: PillButton {
+                text: root.celebrating ? "Done!" : "Done";
+                icon: IconName.check;
+                label: "Mark " + root.data.up-first-title + " done";
                 kind: PillKind.ink;
-                height: root.compact ? 40px : 50px;
+                height: root.compact ? 44px : 50px;
                 font-size: root.compact ? 15px : 16px;
-                clicked => {
-                    if root.data.up-first-exam-ahead {
-                        root.open(root.data.up-first-id);
-                    } else {
-                        root.done(root.data.up-first-id);
-                    }
-                }
+                clicked => { root.done(root.data.up-first-id); }
+            }
+            // An exam before its day: there's nothing to tick yet, so it
+            // offers study time instead (iOS `examActions`).
+            if root.data.up-first-exam-ahead && !TodayExtras.data.study-planned: PillButton {
+                text: "Plan study";
+                icon: IconName.calendar;
+                label: "Plan study blocks for " + root.data.up-first-title;
+                kind: PillKind.ink;
+                height: root.compact ? 44px : 50px;
+                font-size: root.compact ? 15px : 16px;
+                clicked => { TodayExtras.plan-study(root.data.up-first-id); }
+            }
+            if root.data.up-first-exam-ahead && TodayExtras.data.study-planned: PillButton {
+                text: "Study planned";
+                icon: IconName.check;
+                label: "Study is planned. Open " + root.data.up-first-title;
+                kind: PillKind.neutral;
+                height: root.compact ? 44px : 50px;
+                font-size: root.compact ? 15px : 16px;
+                clicked => { root.open(root.data.up-first-id); }
+            }
+            if root.data.up-first-exam-ahead && !root.data.up-first-can-later: PillButton {
+                text: "Review";
+                icon: IconName.book;
+                label: "Open " + root.data.up-first-title;
+                kind: PillKind.neutral;
+                height: root.compact ? 44px : 50px;
+                font-size: root.compact ? 15px : 16px;
+                clicked => { root.open(root.data.up-first-id); }
             }
             if root.data.up-first-can-later: PillButton {
                 text: "Later";
                 label: "Show the next task";
                 kind: PillKind.neutral;
-                height: root.compact ? 40px : 50px;
+                height: root.compact ? 44px : 50px;
                 font-size: root.compact ? 15px : 16px;
                 clicked => { root.later(root.data.up-first-id); }
             }
+        }
+        if root.data.has-up-first && TodayExtras.data.study-note != "": Text {
+            text: TodayExtras.data.study-note;
+            font-size: 14px;
+            color: Theme.ink;
+            wrap: word-wrap;
         }
     }
 }
@@ -637,9 +764,6 @@ export component UpFirstCard inherits Rectangle {
 component ExamTile inherits Pressable {
     in property <ExamRow> item;
     label: root.item.title + ", " + (root.item.unit == "" ? root.item.count : "in " + root.item.count + " " + root.item.unit) + ", " + root.item.detail;
-    min-height: 140px;
-    preferred-width: 100px;
-    horizontal-stretch: 1;
     border-radius: 22px;
     focus-radius: 22px;
     background: root.item.finals ? Theme.brand-wash : Theme.subject-bg(root.item.color);
@@ -690,25 +814,21 @@ component ExamTile inherits Pressable {
     }
 }
 
-// Exams ahead, `cols` to a row. Slint has no grid that grows from a list, so
-// rows are counted here and the last row is padded with empty space.
-component ExamGrid inherits VerticalLayout {
+// Exams ahead, `cols` to a row. Placed by hand: cells in a stretched layout
+// come out as wide as their own text, and a layout can't read its own width.
+component ExamGrid inherits Rectangle {
     in property <[ExamRow]> items;
     in property <int> cols: 2;
     callback open(ExamRow);
-    spacing: 14px;
-    for r in ceil(root.items.length / root.cols): HorizontalLayout {
-        spacing: 14px;
-        for c in root.cols: HorizontalLayout {
-            horizontal-stretch: 1;
-            preferred-width: 100px;
-            if r * root.cols + c < root.items.length: ExamTile {
-                item: root.items[r * root.cols + c];
-                clicked => { root.open(root.items[r * root.cols + c]); }
-            }
-            // An empty layout has no width: a blank cell keeps tiles even.
-            if r * root.cols + c >= root.items.length: Rectangle { }
-        }
+    property <length> cell: (root.width - (root.cols - 1) * 14px) / root.cols;
+    height: ceil(root.items.length / root.cols) * 170px - 14px;
+    for e[i] in root.items: ExamTile {
+        x: mod(i, root.cols) * (root.cell + 14px);
+        y: floor(i / root.cols) * 170px;
+        width: root.cell;
+        height: 156px;
+        item: e;
+        clicked => { root.open(e); }
     }
 }
 
@@ -719,9 +839,6 @@ component ClassChip inherits Pressable {
     height: 46px;
     border-radius: 23px;
     focus-radius: 23px;
-    // Shrinks (the name elides) rather than pushing the column wider.
-    horizontal-stretch: 1;
-    preferred-width: 100px;
     background: Theme.subject-bg(root.item.color);
     border-width: Theme.dark || root.hovered ? 1px : 0px;
     border-color: root.hovered ? Theme.line-strong : Theme.glass-border;
@@ -746,8 +863,6 @@ component AddChip inherits Pressable {
     height: 46px;
     border-radius: 23px;
     focus-radius: 23px;
-    horizontal-stretch: 1;
-    preferred-width: 100px;
     background: self.hovered ? Theme.surface-2 : transparent;
     border-width: 1.5px;
     border-color: Theme.line-strong;
@@ -760,28 +875,27 @@ component AddChip inherits Pressable {
     }
 }
 
-// My classes, `cols` to a row with "Add class" in the last cell. Slint has
-// no flow layout, so a grid keeps every name whole instead of eliding a row.
-component ChipGrid inherits VerticalLayout {
+// My classes, `cols` to a row with "Add class" in the last cell.
+component ChipGrid inherits Rectangle {
     in property <[ClassChipRow]> items;
     in property <int> cols: 2;
     callback edit(string);
     callback add();
+    property <length> cell: (root.width - (root.cols - 1) * 10px) / root.cols;
     // One more cell than there are classes, for Add class.
-    property <int> cells: root.items.length + 1;
-    spacing: 10px;
-    for r in ceil(root.cells / root.cols): HorizontalLayout {
-        spacing: 10px;
-        for c in root.cols: HorizontalLayout {
-            horizontal-stretch: 1;
-            preferred-width: 100px;
-            if r * root.cols + c < root.items.length: ClassChip {
-                item: root.items[r * root.cols + c];
-                clicked => { root.edit(root.items[r * root.cols + c].id); }
-            }
-            if r * root.cols + c == root.items.length: AddChip { clicked => { root.add(); } }
-            if r * root.cols + c > root.items.length: Rectangle { }
-        }
+    height: ceil((root.items.length + 1) / root.cols) * 56px - 10px;
+    for c[i] in root.items: ClassChip {
+        x: mod(i, root.cols) * (root.cell + 10px);
+        y: floor(i / root.cols) * 56px;
+        width: root.cell;
+        item: c;
+        clicked => { root.edit(c.id); }
+    }
+    AddChip {
+        x: mod(root.items.length, root.cols) * (root.cell + 10px);
+        y: floor(root.items.length / root.cols) * 56px;
+        width: root.cell;
+        clicked => { root.add(); }
     }
 }
 
@@ -845,6 +959,10 @@ export component TodayScreen inherits Rectangle {
     callback add-class();
     // The finals tile: Profile's Term & finals section.
     callback open-finals();
+    callback study(string);
+    callback class-notes(string);
+    // The class card that's open, by its meeting.
+    property <string> open-class: "";
 
     ScrollView {
         VerticalLayout {
@@ -858,12 +976,16 @@ export component TodayScreen inherits Rectangle {
             // Header: greeting and date, quiet round buttons on the right.
             HorizontalLayout {
                 spacing: 16px;
-                Rectangle {
+                // Your photo is the way to Profile, as on the phone.
+                Pressable {
+                    label: "Profile";
                     width: 58px;
                     height: 58px;
                     border-radius: 29px;
+                    focus-radius: 29px;
                     background: Theme.hero-grad;
                     clip: true;
+                    clicked => { root.navigate(Screen.settings); }
                     if root.has-avatar: Image { source: root.avatar-image; image-fit: cover; width: parent.width; height: parent.height; }
                     if !root.has-avatar: Text {
                         text: root.data.avatar;
@@ -996,9 +1118,12 @@ export component TodayScreen inherits Rectangle {
                     if root.data.classes.length > 0: VerticalLayout {
                         spacing: 12px;
                         SectionHeader { title: root.data.schedule-title; aside: root.data.schedule-aside; }
-                        for c in root.data.classes: ClassCard {
+                        for c[i] in root.data.classes: ClassCard {
                             item: c;
-                            clicked => { root.navigate(Screen.notes); }
+                            open: root.open-class == c.key || (Dev.open && i == 0);
+                            toggle => { root.open-class = root.open-class == c.key ? "" : c.key; }
+                            notes(id) => { root.class-notes(id); }
+                            edit(id) => { root.edit-class(id); }
                         }
                     }
                     if TodayExtras.data.ask-id != "": FollowUpCard { }
@@ -1008,6 +1133,8 @@ export component TodayScreen inherits Rectangle {
                         TonightList {
                             picks: root.data.tonight;
                             tick(id) => { root.tick(id); }
+                            open(id) => { root.open-task(id); }
+                            study(id) => { root.study(id); }
                             add-task => { root.navigate(Screen.tasks); }
                         }
                     }
@@ -1024,7 +1151,7 @@ export component TodayScreen inherits Rectangle {
                         spacing: 12px;
                         SectionHeader {
                             title: "My classes";
-                            action: "Week \u{203A}";
+                            action: "Timetable \u{203A}";
                             action-clicked => { root.navigate(Screen.week); }
                         }
                         ChipGrid {
@@ -1036,6 +1163,7 @@ export component TodayScreen inherits Rectangle {
                     }
                     if !root.wide && root.data.coming-up.length > 0: ComingUpCard {
                         rows: root.data.coming-up;
+                        open(id) => { root.open-task(id); }
                         see-tasks => { root.navigate(Screen.tasks); }
                     }
                     if !root.wide: QuoteCard { }
@@ -1065,6 +1193,7 @@ export component TodayScreen inherits Rectangle {
                     }
                     if root.data.coming-up.length > 0: ComingUpCard {
                         rows: root.data.coming-up;
+                        open(id) => { root.open-task(id); }
                         see-tasks => { root.navigate(Screen.tasks); }
                     }
                     QuoteCard { }

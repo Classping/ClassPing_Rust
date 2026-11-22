@@ -20,6 +20,39 @@ pub enum Tab {
     All,
 }
 
+/// How loud a task's date is (iOS `AssignmentsView.row`): red once it's
+/// missed, the accent today and tomorrow, quiet otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DueTone {
+    Danger,
+    Accent,
+    Quiet,
+}
+
+impl DueTone {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Danger => "danger",
+            Self::Accent => "accent",
+            Self::Quiet => "quiet",
+        }
+    }
+}
+
+/// Finished work is always quiet: its date no longer asks for anything.
+pub fn due_tone(t: &TaskItem, now: NaiveDateTime) -> DueTone {
+    if t.done {
+        return DueTone::Quiet;
+    }
+    let d = Deadline::of(t);
+    match due_bucket(d, now) {
+        DueBucket::Overdue => DueTone::Danger,
+        DueBucket::Today => DueTone::Accent,
+        _ if days_until(d, now) == Some(1) => DueTone::Accent,
+        _ => DueTone::Quiet,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskGroup<'a> {
     /// "overdue", "today", "soon", "later", "none".
@@ -138,18 +171,21 @@ pub fn task_list<'a>(
 
 /// Tasks under their class, classes by name, then the Inbox for work with no
 /// class or one that's gone (iOS `groupByCourse`; the web has no such view).
-pub fn group_by_class<'a>(tasks: &[&'a TaskItem], classes: &[ClassItem]) -> Vec<(String, Vec<&'a TaskItem>)> {
+pub fn group_by_class<'a>(
+    tasks: &[&'a TaskItem],
+    classes: &'a [ClassItem],
+) -> Vec<(Option<&'a ClassItem>, Vec<&'a TaskItem>)> {
     let mut known: Vec<&ClassItem> = classes.iter().filter(|c| c.deleted_at.is_none()).collect();
     known.sort_by_key(|c| c.name.to_lowercase());
     let sorted = |mut list: Vec<&'a TaskItem>| {
         list.sort_by(|a, b| compare_tasks(a, b));
         list
     };
-    let mut out: Vec<(String, Vec<&TaskItem>)> = known
+    let mut out: Vec<(Option<&ClassItem>, Vec<&TaskItem>)> = known
         .iter()
         .map(|c| {
             let of = tasks.iter().copied().filter(|t| t.class_id == c.id).collect();
-            (c.name.clone(), sorted(of))
+            (Some(*c), sorted(of))
         })
         .collect();
     let inbox = tasks
@@ -157,7 +193,7 @@ pub fn group_by_class<'a>(tasks: &[&'a TaskItem], classes: &[ClassItem]) -> Vec<
         .copied()
         .filter(|t| !known.iter().any(|c| c.id == t.class_id))
         .collect();
-    out.push(("Inbox".into(), sorted(inbox)));
+    out.push((None, sorted(inbox)));
     out.retain(|(_, list)| !list.is_empty());
     out
 }
@@ -186,6 +222,9 @@ pub struct ListChoices {
     pub tab: Tab,
     pub filters: TaskFilters,
     pub by_class: bool,
+    /// Cards instead of rows (iOS "Widgets"). The desktop starts as a list,
+    /// as the web is.
+    pub widgets: bool,
 }
 
 impl ListChoices {
@@ -196,6 +235,7 @@ impl ListChoices {
             "kind": self.filters.kind.map(|k| k.as_str()),
             "includeArchived": self.filters.include_archived,
             "byClass": self.by_class,
+            "widgets": self.widgets,
         })
         .to_string()
     }
@@ -221,6 +261,7 @@ impl ListChoices {
                 include_archived: v.get("includeArchived").and_then(Value::as_bool).unwrap_or(true),
             },
             by_class: v.get("byClass").and_then(Value::as_bool).unwrap_or(false),
+            widgets: v.get("widgets").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 }
@@ -273,7 +314,10 @@ mod tests {
         let refs: Vec<&TaskItem> = all.iter().collect();
         let got: Vec<(String, Vec<&str>)> = group_by_class(&refs, &classes)
             .into_iter()
-            .map(|(l, t)| (l, t.iter().map(|t| t.id.as_str()).collect()))
+            .map(|(c, t)| {
+                let label = c.map_or_else(|| "Inbox".to_owned(), |c| c.name.clone());
+                (label, t.iter().map(|t| t.id.as_str()).collect())
+            })
             .collect();
         assert_eq!(
             got,
@@ -296,11 +340,31 @@ mod tests {
                 include_archived: false,
             },
             by_class: true,
+            widgets: true,
         };
         assert_eq!(ListChoices::from_json(&c.to_json(), &classes), c);
+        // Saved before there was a layout to remember: the list.
+        assert!(!ListChoices::from_json(r#"{"tab":"open","byClass":true}"#, &classes).widgets);
         assert_eq!(ListChoices::from_json(&c.to_json(), &[]).filters.subject, None);
         assert_eq!(ListChoices::from_json("junk", &classes), ListChoices::default());
         assert_eq!(ListChoices::from_json("{}", &classes), ListChoices::default());
+    }
+
+    #[test]
+    fn a_date_is_red_once_missed_and_accented_today_and_tomorrow() {
+        let tone = |due, time| due_tone(&task("t", due, time), now());
+        assert_eq!(tone(Some("2026-03-10"), None), DueTone::Danger);
+        // Earlier today counts as missed; later today doesn't.
+        assert_eq!(tone(Some("2026-03-11"), Some("09:00")), DueTone::Danger);
+        assert_eq!(tone(Some("2026-03-11"), Some("23:00")), DueTone::Accent);
+        assert_eq!(tone(Some("2026-03-12"), None), DueTone::Accent);
+        assert_eq!(tone(Some("2026-03-13"), None), DueTone::Quiet);
+        assert_eq!(tone(None, None), DueTone::Quiet);
+        let done = TaskItem {
+            done: true,
+            ..task("t", Some("2026-03-10"), None)
+        };
+        assert_eq!(due_tone(&done, now()), DueTone::Quiet);
     }
 
     fn ids(g: &TaskGroup<'_>) -> Vec<String> {

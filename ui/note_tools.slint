@@ -5,6 +5,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
+import { Dev } from "nav.slint";
 import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
@@ -41,7 +42,7 @@ component Side inherits VerticalLayout {
 
 export component TidySheet inherits Rectangle {
     property <NoteToolsData> d: NoteTools.data;
-    property <bool> showing-diff;
+    property <bool> showing-diff: Dev.open;
     property <length> half: max(140px, min(260px, (root.height - 380px) / (root.showing-diff ? 2 : 1)));
     callback dismiss();
     SheetFrame {
@@ -120,7 +121,7 @@ export component TidySheet inherits Rectangle {
 component StudyCard inherits Rectangle {
     in property <StudyRow> item;
     callback copy(string);
-    property <bool> revealed: false;
+    property <bool> revealed: Dev.open;
     property <bool> copied: false;
     border-radius: 18px;
     background: Theme.surface-2.with-alpha(0.55);
