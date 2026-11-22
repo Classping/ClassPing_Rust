@@ -41,7 +41,7 @@ pub struct Open {
 }
 
 /// The class that ended in the last half hour, inside the term.
-fn ended<'a>(classes: &'a [ClassItem], p: &Profile, now: NaiveDateTime) -> Option<&'a ClassItem> {
+pub fn ended<'a>(classes: &'a [ClassItem], p: &Profile, now: NaiveDateTime) -> Option<&'a ClassItem> {
     if !is_within_term(p.term_start, p.term_end, now.date()) {
         return None;
     }

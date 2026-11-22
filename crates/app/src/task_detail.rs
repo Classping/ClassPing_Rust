@@ -733,7 +733,7 @@ fn link(w: &AppWindow, s: &mut State, note_id: &str, task: Option<String>) {
 }
 
 /// Leave the sheet for the note, ready for typing.
-fn open_note(w: &AppWindow, s: &mut State, note: Option<Note>) {
+pub fn open_note(w: &AppWindow, s: &mut State, note: Option<Note>) {
     let Some(note) = note else { return };
     s.note_filter = "*".into();
     s.note_query.clear();

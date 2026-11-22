@@ -10,6 +10,7 @@
 //! TypeScript file it mirrors. When the two disagree, the web is right and this
 //! crate has a bug.
 
+pub mod ambient;
 pub mod attention;
 pub mod backup;
 pub mod capture;

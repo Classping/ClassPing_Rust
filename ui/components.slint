@@ -258,6 +258,9 @@ export component PillButton inherits Pressable {
     focus-radius: self.height / 2;
     min-width: label-text.preferred-width + 40px;
     label: text;
+    // A button that can't be pressed yet looks it.
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-enabled: root.enabled;
     background: kind == PillKind.brand ? Theme.hero-grad
         : kind == PillKind.white ? Theme.on-brand
         : kind == PillKind.ink ? Theme.ink

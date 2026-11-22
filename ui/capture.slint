@@ -1,0 +1,234 @@
+// Quick add (iOS QuickCaptureSheet and CapturePrompts): a sentence, the chips
+// it was read into, and one small question at a time when it's unclear.
+//
+// Layout only. Rust (crates/app/src/capture.rs) reads the sentence.
+
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, FormError } from "forms.slint";
+import { Choice, ChoiceRow } from "tasks.slint";
+
+export struct AskRow {
+    field: int,
+    question: string,
+    options: [string],
+    name: string,
+}
+
+export struct ConfirmRow {
+    field: int,
+    label: string,
+    name: string,
+}
+
+export struct CaptureData {
+    text: string,
+    kinds: [Choice],
+    kind: string,
+    classes: [Choice],
+    class-id: string,
+    date: string,
+    time: string,
+    // What the task will be called.
+    title: string,
+    asks: [AskRow],
+    confirms: [ConfirmRow],
+    reminder: string,
+    add-label: string,
+    can-add: bool,
+    is-note: bool,
+    error: string,
+}
+
+export global Capture {
+    in property <CaptureData> data;
+    callback typed(string);
+    callback submit();
+    callback add();
+    callback pick-kind(string);
+    callback pick-class(string);
+    callback date-field(string);
+    callback time-field(string);
+    callback pick(int, int);
+    callback accept(int);
+    callback dismiss-guess(int);
+}
+
+// A suggestion to confirm: outlined, with a check to keep it and a cross to
+// drop it. Two buttons, so both are reachable by keyboard.
+component Suggestion inherits Rectangle {
+    in property <ConfirmRow> item;
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1.5px;
+    border-color: Theme.brand-ink;
+    width: row.preferred-width;
+    row := HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Pressable {
+            label: "Keep the suggested " + root.item.name + ": " + root.item.label;
+            border-radius: 18px;
+            focus-radius: 18px;
+            background: self.hovered ? Theme.brand-soft : transparent;
+            clicked => { Capture.accept(root.item.field); }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 8px;
+                Icon { name: IconName.check; size: 14px; tint: Theme.brand-ink; y: (parent.height - self.height) / 2; }
+                Text { text: root.item.label; font-size: 14px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+            }
+        }
+        Pressable {
+            label: "Drop the suggested " + root.item.name;
+            width: 34px;
+            border-radius: 17px;
+            focus-radius: 17px;
+            background: self.hovered ? Theme.brand-soft : transparent;
+            clicked => { Capture.dismiss-guess(root.item.field); }
+            Path { width: 11px; height: 11px; viewbox-width: 24; viewbox-height: 24; commands: "M5 5l14 14M19 5L5 19"; stroke: Theme.muted; stroke-width: 2.4px; stroke-line-cap: round; }
+        }
+    }
+}
+
+export component CaptureSheet inherits Rectangle {
+    property <CaptureData> d: Capture.data;
+    callback dismiss();
+    // The other things the + offers on the phone.
+    callback other(string);
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Quick add";
+        sheet-width: 640px;
+        dismiss => { root.dismiss(); }
+
+        VerticalLayout {
+            spacing: 6px;
+            LineEdit {
+                text: root.d.text;
+                placeholder-text: "Type it the way you'd say it";
+                accessible-label: "What do you need to do?";
+                font-size: 18px;
+                min-height: 48px;
+                init => { self.focus(); }
+                edited(t) => { Capture.typed(t); }
+                accepted => { Capture.submit(); }
+            }
+            Text {
+                text: root.d.title == "" ? "Try: physics lab due Friday 5pm, remind me Thursday at 6pm"
+                    : root.d.is-note ? "A note with these words"
+                    : "\u{201C}" + root.d.title + "\u{201D}";
+                font-size: 13.5px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        // The sentence and the buttons stay put; what it was read into scrolls.
+        ScrollView {
+            preferred-height: min(body.preferred-height, root.height - 310px);
+            min-height: 120px;
+            body := VerticalLayout {
+                padding-right: 14px;
+                spacing: 16px;
+                alignment: start;
+                for a in root.d.asks: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: a.question; font-size: 14px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
+                    if a.options.length > 0: Flickable {
+                        height: 36px;
+                        content-width: opts.preferred-width;
+                        opts := HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for o[i] in a.options: Chip {
+                                text: o;
+                                accessible-label: a.name + ": " + o;
+                                clicked => { Capture.pick(a.field, i); }
+                            }
+                        }
+                    }
+                }
+                if root.d.confirms.length > 0: Flickable {
+                    height: 40px;
+                    content-width: sug.preferred-width;
+                    sug := HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for c in root.d.confirms: Suggestion { item: c; }
+                    }
+                }
+                if root.d.reminder != "": HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Icon { name: IconName.bell; size: 16px; tint: Theme.brand-ink; y: (parent.height - self.height) / 2; }
+                    Text { text: root.d.reminder; font-size: 13.5px; color: Theme.muted; vertical-alignment: center; }
+                }
+                ChoiceRow {
+                    items: root.d.kinds;
+                    selected: root.d.kind;
+                    choose(id) => { Capture.pick-kind(id); }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "Class"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                    ChoiceRow {
+                        items: root.d.classes;
+                        selected: root.d.class-id;
+                        choose(id) => { Capture.pick-class(id); }
+                    }
+                }
+                if !root.d.is-note: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                        LineEdit {
+                            text: root.d.date;
+                            placeholder-text: "No deadline";
+                            accessible-label: "Due date";
+                            font-size: 15px;
+                            edited(t) => { Capture.date-field(t); }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text { text: "Time"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                        LineEdit {
+                            text: root.d.time;
+                            placeholder-text: "All day";
+                            accessible-label: "Due time";
+                            font-size: 15px;
+                            edited(t) => { Capture.time-field(t); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 8px;
+            for m in [
+                { id: "class", label: "Class" },
+                { id: "grade", label: "Grade" },
+                { id: "import", label: "Import" },
+            ]: Pressable {
+                label: "Add instead: " + m.label;
+                height: 44px;
+                min-width: mt.preferred-width + 26px;
+                border-radius: 22px;
+                focus-radius: 22px;
+                background: self.hovered ? Theme.brand-soft : transparent;
+                clicked => { root.other(m.id); }
+                mt := Text { text: m.label; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            PillButton { text: root.d.add-label; enabled: root.d.can-add; clicked => { Capture.add(); } }
+        }
+    }
+}

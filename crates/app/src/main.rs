@@ -12,6 +12,7 @@
 
 mod auth;
 mod avatar;
+mod capture;
 mod classes;
 mod clock;
 mod grades;
@@ -22,6 +23,7 @@ mod pings;
 mod sample;
 mod settings;
 mod snapshot;
+mod sound;
 mod study;
 mod sync_driver;
 mod task_detail;
@@ -97,6 +99,8 @@ struct State {
     task_detail: Option<task_detail::Open>,
     /// Today's banner, grade check-in, quote editor and post-class prompt.
     extras: today_extras::Open,
+    /// The quick-add sheet, while it's open.
+    capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
     /// The Tasks screen's tab and filters, kept while the app is open.
@@ -111,6 +115,8 @@ struct State {
     study_sessions: Vec<classping_domain::study::StudySession>,
     /// The study timer, while its sheet is open.
     study: Option<study::Run>,
+    /// The sound playing under the timer.
+    sound: sound::Sound,
     /// Ticks twice a second, only while a study block is running.
     study_clock: Timer,
     /// The week planner: weeks from this one, and whether "starts soon" was
@@ -310,6 +316,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
         task_detail: None,
         extras: today_extras::Open::default(),
+        capture: None,
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
@@ -319,6 +326,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         grade_editor: grades::Editor::new_grade(&[], &[], None, now().date()),
         study_sessions: Vec::new(),
         study: None,
+        sound: sound::Sound::new(
+            if scripted || std::env::var_os("CLASSPING_NO_NOTICES").is_some() {
+                Box::new(classping_integrations::sound::SilentPlayer)
+            } else {
+                classping_integrations::sound::system_player()
+            },
+        ),
         study_clock: Timer::default(),
         week_offset: 0,
         week_banner_dismissed: false,
@@ -391,6 +405,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "pings" => s.sheet = nav::Sheet::Pings,
+            // "capture" reads CLASSPING_TEXT, or a sentence with a question.
+            "capture" => {
+                capture::open(&window, &mut s, None);
+                let text = std::env::var("CLASSPING_TEXT")
+                    .unwrap_or_else(|_| "biology lab report next Friday at 5, remind me Thursday".into());
+                capture::type_text(&window, &mut s, &text);
+            }
             // "post-class" asks about the first class.
             "post-class" => {
                 let id = s.classes.first().map(|c| c.id.clone());
@@ -951,6 +972,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_task_editor(window, state);
     task_detail::wire(window, state);
     today_extras::wire(window, state);
+    capture::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1110,6 +1132,11 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     // Anywhere else, the detail sheet and the prompt are done with.
     s.task_detail = None;
     s.extras.prompt = None;
+    s.capture = None;
+    if cmd == nav::Command::Capture {
+        capture::open(w, s, None);
+        return;
+    }
     if cmd == nav::Command::NewClass {
         s.class_editor = classes::Editor::new_class();
         show_class_editor(w, s);
@@ -1992,6 +2019,7 @@ fn menu_id(cmd: nav::Command) -> &'static str {
         nav::Command::NewTask(TaskKind::Reminder) => "task:reminder",
         nav::Command::NewClass => "class",
         nav::Command::NewGrade => "grade",
+        nav::Command::Capture => "capture",
         _ => "",
     }
 }
@@ -2011,6 +2039,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Pings => Sheet::Pings,
         nav::Sheet::TaskDetail => Sheet::TaskDetail,
         nav::Sheet::PostClass => Sheet::PostClass,
+        nav::Sheet::Capture => Sheet::Capture,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -3683,12 +3712,32 @@ fn show_study(w: &AppWindow, s: &State) {
         toggle_label: v.toggle_label.into(),
         zen: v.zen,
         zen_heading: v.zen_heading.into(),
+        sounds: model(
+            std::iter::once(SoundRow {
+                id: SharedString::new(),
+                label: "Silent".into(),
+                hint: SharedString::new(),
+            })
+            .chain(
+                classping_domain::ambient::Ambience::ALL
+                    .into_iter()
+                    .map(|a| SoundRow {
+                        id: a.id().into(),
+                        label: a.label().into(),
+                        hint: a.hint().into(),
+                    }),
+            )
+            .collect(),
+        ),
+        sound: s.sound.picked.map_or("", |a| a.id()).into(),
+        sound_error: s.sound.error.clone().into(),
     });
 }
 
 /// Run the half-second clock only while a block is running, so an idle
-/// sheet (or no sheet) never wakes the CPU.
-fn sync_study_clock(s: &State) {
+/// sheet (or no sheet) never wakes the CPU; and keep the sound in step.
+fn sync_study_clock(s: &mut State) {
+    s.sound.sync(s.study.as_ref().map(|r| r.timer.phase));
     let running = s
         .study
         .as_ref()
@@ -3743,14 +3792,24 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 r.timer.tick(at, &title)
             });
             if let Some(advance) = advance {
-                // `advance.title`/`body` are the web's notification; they reach
-                // the OS once the notifier exists (phase 4a).
+                // The web's notification: a block ended, with the window
+                // anywhere. Off the UI thread, as showing one can block.
+                let notifier = Arc::clone(&s.notifier);
+                let notice = classping_integrations::Notice {
+                    title: advance.title.clone(),
+                    body: advance.body.clone(),
+                };
+                std::thread::spawn(move || {
+                    if let Err(error) = notifier.notify(notice) {
+                        eprintln!("could not show the block's end: {error}");
+                    }
+                });
                 let record = s.study.as_ref().and_then(|r| r.record(&advance, new_id(), at));
                 if let Some(session) = record {
                     report(s.db.add_study_session(&session));
                     report(s.reload());
                 }
-                sync_study_clock(&s);
+                sync_study_clock(&mut s);
             }
             show_study(&w, &s);
         };
@@ -3768,7 +3827,7 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             if let Some(run) = s.study.as_mut() {
                 f(&mut run.timer, now_ms());
             }
-            sync_study_clock(&s);
+            sync_study_clock(&mut s);
             show_study(&w, &s);
         }
     };
@@ -3810,6 +3869,16 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
     window.on_study_toggle(act(|t, now| t.toggle(now)));
     window.on_study_stop(act(|t, _| t.reset()));
     window.on_study_again(act(|t, _| t.reset()));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_study_sound(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.sound.picked = classping_domain::ambient::Ambience::parse(&id);
+            s.sound.error.clear();
+            show_study(&w, &s);
+        });
+    }
     // A pick in setup: change the choice and redraw (no clock involved).
     let pick = |f: fn(&mut classping_domain::study::Timer, i32)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -3863,7 +3932,7 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let undo = {
                 let mut s = st.borrow_mut();
                 let Some(run) = s.study.take() else { return };
-                sync_study_clock(&s);
+                sync_study_clock(&mut s);
                 complete_task_now(&mut s, &run.task_id);
                 s.task_detail = None;
                 s.sheet = nav::Sheet::None;

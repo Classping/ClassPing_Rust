@@ -13,15 +13,16 @@ import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
 import { TodayExtras, TodayExtrasData, PostClassSheet } from "today_extras.slint";
+import { Capture, CaptureData, CaptureSheet, AskRow, ConfirmRow } from "capture.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
-import { StudySheet, StudyData } from "study.slint";
+import { StudySheet, StudyData, SoundRow } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
 import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
 import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData }
+export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -295,6 +296,7 @@ export component AppWindow inherits Window {
     callback study-zen(bool);
     callback study-finish();
     callback study-again();
+    callback study-sound(string);
 
     // Recently Deleted and Undo (crates/app/src/trash.rs).
     callback tasks-tab(string);
@@ -774,6 +776,19 @@ export component AppWindow inherits Window {
             edit(id) => { root.edit-task(id); }
             study => { root.detail-study(); }
         }
+        if root.sheet == Sheet.capture: CaptureSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+            other(id) => {
+                if id == "import" {
+                    root.go(Screen.settings);
+                    root.profile-section = "import";
+                } else {
+                    root.menu-choose(id);
+                }
+            }
+        }
         if root.sheet == Sheet.post-class: PostClassSheet {
             width: root.width;
             height: root.height;
@@ -812,6 +827,7 @@ export component AppWindow inherits Window {
             zen(on) => { root.study-zen(on); }
             finish => { root.study-finish(); }
             again => { root.study-again(); }
+            sound(id) => { root.study-sound(id); }
         }
     }
 }

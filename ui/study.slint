@@ -9,6 +9,13 @@ import { LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
+import { Chip } from "forms.slint";
+
+export struct SoundRow {
+    id: string,
+    label: string,
+    hint: string,
+}
 
 export struct StudyData {
     // "setup", "running", "paused" or "done".
@@ -35,6 +42,10 @@ export struct StudyData {
     toggle-label: string,
     zen: bool,
     zen-heading: string,
+    // Sounds to study to; "" is Silent.
+    sounds: [SoundRow],
+    sound: string,
+    sound-error: string,
 }
 
 component Eyebrow inherits Text {
@@ -175,6 +186,7 @@ export component StudySheet inherits Rectangle {
     callback zen(bool);
     callback finish();
     callback again();
+    callback sound(string);
 
     property <bool> setup: data.phase == "setup";
     property <bool> done: data.phase == "done";
@@ -272,6 +284,22 @@ export component StudySheet inherits Rectangle {
                     horizontal-alignment: center;
                 }
             }
+            // A sound to study to, made on this device.
+            VerticalLayout {
+                spacing: 8px;
+                Eyebrow { text: "SOUND"; horizontal-alignment: left; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    for s in root.data.sounds: Chip {
+                        text: s.label;
+                        on: s.id == root.data.sound;
+                        accessible-label: s.hint == "" ? s.label : s.label + ", " + s.hint;
+                        horizontal-stretch: 1;
+                        clicked => { root.sound(s.id); }
+                    }
+                }
+            }
+            if root.data.sound-error != "": Text { text: root.data.sound-error; font-size: 13px; color: Theme.danger-ink; wrap: word-wrap; }
             PillButton { text: root.data.start-label; height: 50px; clicked => { root.begin(); } }
             PillButton { text: "Not now"; kind: PillKind.soft; clicked => { root.dismiss(); } }
         }

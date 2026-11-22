@@ -60,7 +60,7 @@ component Section inherits VerticalLayout {
 }
 
 // Chips that wrap onto more lines when there are many (classes).
-component ChoiceRow inherits Flickable {
+export component ChoiceRow inherits Flickable {
     in property <[Choice]> items;
     in property <string> selected;
     callback choose(string);
