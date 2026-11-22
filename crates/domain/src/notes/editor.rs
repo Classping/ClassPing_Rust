@@ -558,16 +558,15 @@ pub fn budget_label(b: Budget) -> String {
     }
 }
 
-/// The editor's footer line, in the web's order of importance. The desktop
-/// saves on Save or Ctrl/Cmd+S rather than as you type, so "Saving…" reads
-/// "Unsaved changes" here.
+/// The editor's footer line, in the web's order of importance. It saves
+/// half a second after the typing stops.
 pub fn status_label(b: Budget, in_table: bool, dirty: bool) -> &'static str {
     if b.full {
         "This note is full, nothing more will be saved"
     } else if in_table {
         "Tab moves between cells, Tab at the last cell adds a row"
     } else if dirty {
-        "Unsaved changes"
+        "Saving…"
     } else {
         "Saved"
     }
@@ -766,7 +765,7 @@ mod tests {
             status_label(ok, true, true),
             "Tab moves between cells, Tab at the last cell adds a row"
         );
-        assert_eq!(status_label(ok, false, true), "Unsaved changes");
+        assert_eq!(status_label(ok, false, true), "Saving…");
         assert_eq!(status_label(ok, false, false), "Saved");
     }
 }

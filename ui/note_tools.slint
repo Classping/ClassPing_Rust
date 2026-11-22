@@ -1,0 +1,151 @@
+// The note's sheets: tidying it up (NoteTidySheet) and filing a reminder or
+// an assignment for its class (QuickTaskSheet). Layout only: Rust
+// (crates/app/src/note_tools.rs) fills the NoteTools global (notes.slint).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, Field, FormError } from "forms.slint";
+import { NoteTools, NoteToolsData, NoteBlock, NoteReaderView } from "notes.slint";
+
+// The original or the suggestion, as the reader draws it.
+component Side inherits VerticalLayout {
+    in property <string> label;
+    in property <[NoteBlock]> blocks;
+    in property <length> tall;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    Text { text: root.label; font-size: 14px; font-weight: 700; color: Theme.ink; }
+    Rectangle {
+        height: root.tall;
+        border-radius: 16px;
+        background: Theme.surface-2.with-alpha(0.55);
+        clip: true;
+        ScrollView {
+            VerticalLayout {
+                padding: 14px;
+                alignment: start;
+                NoteReaderView { blocks: root.blocks; live: false; }
+            }
+        }
+    }
+}
+
+export component TidySheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    property <bool> showing-diff;
+    property <length> half: max(140px, min(260px, (root.height - 380px) / (root.showing-diff ? 2 : 1)));
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Tidy this note";
+        sheet-width: 820px;
+        dismiss => { root.dismiss(); }
+        if !root.d.tidy-changed: Text { text: "This note already looks tidy. Nothing to change."; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
+        if root.d.tidy-changed: VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: root.d.tidy-summary + " Your original stays until you apply; check that nothing you wrote is missing.";
+                font-size: 14.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                Side { label: "Original"; blocks: root.d.tidy-before; tall: root.half; }
+                Side { label: "Suggested"; blocks: root.d.tidy-after; tall: root.half; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: root.showing-diff ? "Hide what changed" : "See exactly what changed";
+                    kind: PillKind.soft;
+                    height: 36px;
+                    font-size: 14px;
+                    clicked => { root.showing-diff = !root.showing-diff; }
+                }
+            }
+            if root.showing-diff: Rectangle {
+                height: root.half;
+                border-radius: 16px;
+                background: Theme.surface-2.with-alpha(0.55);
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 12px;
+                        alignment: start;
+                        // − on red for a line that goes, + on green for one
+                        // the tidy adds, quiet for one that stays.
+                        for l in root.d.diff: Rectangle {
+                            min-height: row.preferred-height;
+                            border-radius: 6px;
+                            background: l.kind == "del" ? Theme.danger.with-alpha(0.12)
+                                : l.kind == "add" ? Theme.good-ink.with-alpha(0.14) : transparent;
+                            accessible-role: text;
+                            accessible-label: (l.kind == "del" ? "Removed: " : l.kind == "add" ? "Added: " : "") + l.text;
+                            row := HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 3px;
+                                padding-bottom: 3px;
+                                spacing: 8px;
+                                Text { text: l.kind == "del" ? "\u{2212}" : l.kind == "add" ? "+" : " "; width: 12px; font-size: 13.5px; font-weight: 700; color: l.kind == "del" ? Theme.danger-ink : Theme.good-ink; }
+                                Text { text: l.text == "" ? " " : l.text; font-size: 13.5px; color: l.kind == "del" ? Theme.danger-ink : l.kind == "add" ? Theme.good-ink : Theme.muted; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: root.d.tidy-changed ? "Discard" : "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            if root.d.tidy-changed: PillButton { text: "Apply"; clicked => { NoteTools.apply-tidy(); } }
+        }
+    }
+}
+
+export component QuickTaskSheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.d.reminder ? "Quick reminder" : "Quick assignment";
+        sheet-width: 520px;
+        dismiss => { root.dismiss(); }
+        Text { text: root.d.quick-class; font-size: 15px; font-weight: 600; color: Theme.muted; overflow: elide; }
+        Field {
+            label: "Title";
+            placeholder: root.d.reminder ? "Reminder, e.g. Bring goggles" : "Title (optional)";
+            text: root.d.quick-title;
+            edited(t) => { NoteTools.quick-field("title", t); }
+        }
+        if !root.d.reminder: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for k in [{ id: "assignment", label: "Assignment" }, { id: "quiz", label: "Quiz" }, { id: "exam", label: "Exam" }]: Chip {
+                text: k.label;
+                on: root.d.quick-kind == k.id;
+                clicked => { NoteTools.quick-field("kind", k.id); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Due date"; placeholder: "YYYY-MM-DD"; text: root.d.quick-day; edited(t) => { NoteTools.quick-field("day", t); } }
+            Field { label: "Time (optional)"; placeholder: "e.g. 5:00 PM"; text: root.d.quick-time; edited(t) => { NoteTools.quick-field("time", t); } }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            PillButton { text: "Add"; enabled: root.d.quick-ready; clicked => { NoteTools.quick-add(); } }
+        }
+    }
+}

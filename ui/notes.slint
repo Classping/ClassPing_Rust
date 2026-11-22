@@ -95,6 +95,52 @@ export struct NoteStatus {
     tone: string,
 }
 
+// One line of a tidy's comparison: "same", "add" or "del".
+export struct DiffRow { kind: string, text: string }
+
+export struct NoteToolsData {
+    tidy-changed: bool,
+    tidy-summary: string,
+    tidy-before: [NoteBlock],
+    tidy-after: [NoteBlock],
+    diff: [DiffRow],
+    can-undo-tidy: bool,
+    // Close to the character limit: offer a new page.
+    near: bool,
+    reminder: bool,
+    quick-class: string,
+    quick-title: string,
+    quick-kind: string,
+    quick-day: string,
+    quick-time: string,
+    quick-ready: bool,
+    error: string,
+}
+
+// The open note's tools (crates/app/src/note_tools.rs).
+export global NoteTools {
+    in property <NoteToolsData> data;
+    callback tidy();
+    callback apply-tidy();
+    callback undo-tidy();
+    callback new-page();
+    // true for a reminder, false for an assignment.
+    callback quick(bool);
+    callback quick-field(string, string);
+    callback quick-add();
+}
+
+// A round icon button in the note's header.
+component RoundTool inherits Pressable {
+    in property <IconName> icon;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    focus-radius: 22px;
+    background: self.hovered ? Theme.brand-soft : Theme.surface-2.with-alpha(0.6);
+    Icon { name: root.icon; size: 18px; tint: Theme.brand-ink; }
+}
+
 // A toolbar button. A bare TouchArea, not a Pressable: taking focus would
 // collapse the text selection the command is about to act on.
 component ToolButton inherits Rectangle {
@@ -177,6 +223,15 @@ component NoteSourceEditor inherits VerticalLayout {
     property <int> sel-cursor;
     spacing: 8px;
 
+    // Rust changed the words (Tidy, its Undo). Typing breaks the input's own
+    // binding, and setting the text it already shows does nothing.
+    changed body => {
+        if input.text != root.body {
+            input.text = root.body;
+            root.sel-anchor = 0;
+            root.sel-cursor = 0;
+        }
+    }
     // Another note was opened while this editor stayed on screen.
     changed note-id => {
         input.text = root.body;
@@ -314,16 +369,22 @@ component NoteSourceEditor inherits VerticalLayout {
     }
 
     HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
         spacing: 10px;
         Text {
             text: root.status.text;
             font-size: 12px;
             color: Theme.muted-2;
+            vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
         }
+        if NoteTools.data.can-undo-tidy: PillButton { text: "Undo tidy"; kind: PillKind.soft; height: 30px; font-size: 13px; clicked => { NoteTools.undo-tidy(); } }
+        if NoteTools.data.near: PillButton { text: "New page"; kind: PillKind.soft; height: 30px; font-size: 13px; clicked => { NoteTools.new-page(); } }
         if root.status.count != "": Text {
             text: root.status.count;
+            vertical-alignment: center;
             font-size: 12px;
             font-weight: 650;
             color: root.status.tone == "danger" ? Theme.danger-ink : Theme.warn-ink;
@@ -369,6 +430,7 @@ component NoteText inherits StyledText {
 // One leaf of a note (everything but a column block).
 component NoteLeafView inherits VerticalLayout {
     in property <NoteLeaf> leaf;
+    in property <bool> live: true;
     callback toggle(int);
     callback link(string);
     if root.leaf.kind == "h1": NoteText {
@@ -421,6 +483,7 @@ component NoteLeafView inherits VerticalLayout {
         NoteCheckBox {
             label: root.leaf.checked ? "Untick item" : "Tick item";
             checked: root.leaf.checked;
+            enabled: root.live;
             clicked => { root.toggle(root.leaf.line); }
         }
         NoteText {
@@ -483,6 +546,8 @@ component NoteLeafView inherits VerticalLayout {
 // The read view of a note: what the web's NoteReader shows, drawn natively.
 export component NoteReaderView inherits VerticalLayout {
     in property <[NoteBlock]> blocks;
+    // A preview's boxes aren't the note's: they can't be ticked.
+    in property <bool> live: true;
     callback toggle(int);
     callback link(string);
     alignment: start;
@@ -495,6 +560,7 @@ export component NoteReaderView inherits VerticalLayout {
     }
     for block in root.blocks: VerticalLayout {
         if block.leaf.kind != "cols": NoteLeafView {
+            live: root.live;
             leaf: block.leaf;
             toggle(line) => { root.toggle(line); }
             link(u) => { root.link(u); }
@@ -513,6 +579,7 @@ export component NoteReaderView inherits VerticalLayout {
                     spacing: 6px;
                     horizontal-stretch: 1;
                     for leaf in column.leaves: NoteLeafView {
+                        live: root.live;
                         leaf: leaf;
                         toggle(line) => { root.toggle(line); }
                         link(u) => { root.link(u); }
@@ -883,6 +950,9 @@ export component NotesScreen inherits Rectangle {
                                     color: Theme.muted;
                                     vertical-alignment: center;
                                 }
+                                // Another note opened while this stayed up.
+                                property <string> note-id: root.editor.id;
+                                changed note-id => { title-input.text = root.editor.title; }
                                 title-input := TextInput {
                                     text: root.editor.title;
                                     accessible-label: "Note title";
@@ -899,8 +969,10 @@ export component NotesScreen inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: root.editor.class-name + " · " + root.editor.day; font-size: 14px; color: Theme.muted; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.editor.class-name + " · " + root.editor.day; font-size: 14px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            RoundTool { icon: IconName.bell; label: "Quick reminder for " + root.editor.class-name; clicked => { NoteTools.quick(true); } }
+                            RoundTool { icon: IconName.plus; label: "Quick assignment for " + root.editor.class-name; clicked => { NoteTools.quick(false); } }
+                            PillButton { text: "Tidy"; label: "Tidy this note"; kind: PillKind.soft; clicked => { NoteTools.tidy(); } }
                             PillButton { text: root.editor.reading ? "Edit" : "Preview"; kind: PillKind.soft; clicked => { root.mode(!root.editor.reading); } }
                             PillButton { text: "Save"; clicked => { root.save(); } }
                         }
@@ -940,7 +1012,13 @@ export component NotesScreen inherits Rectangle {
                         padding: 12px;
                         spacing: 10px;
                         Text { text: "Date"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
-                        LineEdit { text: root.editor.date; accessible-label: "Note date"; edited(t) => { root.field("date", t); } }
+                        date-box := LineEdit {
+                            property <string> note-id: root.editor.id;
+                            changed note-id => { date-box.text = root.editor.date; }
+                            text: root.editor.date;
+                            accessible-label: "Note date";
+                            edited(t) => { root.field("date", t); }
+                        }
                         Text { text: "Class"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
                         ScrollView {
                             max-height: 42px;

@@ -18,6 +18,7 @@ mod clock;
 mod grades;
 mod imports;
 mod nav;
+mod note_tools;
 mod note_view;
 mod pings;
 mod profile_more;
@@ -82,6 +83,8 @@ struct State {
     note_query: String,
     note_filter: String,
     note_draft: Option<Note>,
+    /// Tidy, New page and the bell and plus on the open note.
+    note_tools: note_tools::Tools,
     note_error: String,
     /// Whether the open note shows the reader (true) or visual editor.
     note_reading: bool,
@@ -311,6 +314,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         note_query: String::new(),
         note_filter: "*".into(),
         note_draft: None,
+        note_tools: note_tools::Tools::default(),
         note_error: String::new(),
         note_reading: false,
         profile: Profile::default(),
@@ -422,6 +426,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 profile_more::demo(&mut s);
                 show_settings(&window, &s);
             }
+            // The open note's sheets (with CLASSPING_NOTE).
+            "tidy" => note_tools::open_tidy(&window, &mut s),
+            "quick-reminder" => note_tools::open_quick(&window, &mut s, true),
+            "quick-assignment" => note_tools::open_quick(&window, &mut s, false),
             // "capture" reads CLASSPING_TEXT, or a sentence with a question.
             "capture" => {
                 capture::open(&window, &mut s, None);
@@ -992,6 +1000,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     capture::wire(window, state);
     setup::wire(window, state);
     profile_more::wire(window, state);
+    note_tools::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1674,6 +1683,7 @@ fn show_notes(w: &AppWindow, s: &State) {
     w.set_note_rows(model(rows));
     w.set_notes_home(notes_home(s));
     w.set_note_status(note_status(s, false));
+    note_tools::show(w, s);
     w.set_note_query(s.note_query.clone().into());
     w.set_note_filter(s.note_filter.clone().into());
     if let Some(n) = &s.note_draft {
@@ -1724,8 +1734,15 @@ fn note_status(s: &State, cursor_in_table: bool) -> NoteStatus {
     };
     let budget = note_editor::budget(&draft.body);
     let dirty = s.notes.iter().find(|n| n.id == draft.id) != Some(draft);
+    // It saves itself, except with a date it can't keep.
+    let bad_date = classping_domain::deadline::parse_date(&draft.date).is_none();
     NoteStatus {
-        text: note_editor::status_label(budget, cursor_in_table, dirty).into(),
+        text: if bad_date {
+            "Not saved yet: the date needs to be YYYY-MM-DD"
+        } else {
+            note_editor::status_label(budget, cursor_in_table, dirty)
+        }
+        .into(),
         count: note_editor::budget_label(budget).into(),
         tone: if budget.full { "danger" } else { "warn" }.into(),
     }
@@ -1812,6 +1829,7 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_create(move || {
         let mut s = st.borrow_mut();
+        note_tools::flush(&mut s);
         s.note_error.clear();
         // A new note opens ready for typing.
         s.note_reading = false;
@@ -1854,6 +1872,8 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_select(move |id| {
         let mut s = st.borrow_mut();
+        // The last words typed go with the note they were typed in.
+        note_tools::flush(&mut s);
         s.note_draft = s
             .notes
             .iter()
@@ -1866,7 +1886,7 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
-    let st = Rc::clone(state);
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_field(move |field, value| {
         if let Some(note) = st.borrow_mut().note_draft.as_mut() {
             match field.as_str() {
@@ -1875,6 +1895,10 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 "body" => note.body = value.to_string(),
                 _ => {}
             }
+        }
+        if let Some(w) = weak.upgrade() {
+            w.set_note_status(note_status(&st.borrow(), false));
+            note_tools::typed(&w, &st);
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -2100,6 +2124,8 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Capture => Sheet::Capture,
         nav::Sheet::TermSetup => Sheet::TermSetup,
         nav::Sheet::Paste => Sheet::Paste,
+        nav::Sheet::Tidy => Sheet::Tidy,
+        nav::Sheet::QuickTask => Sheet::QuickTask,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()

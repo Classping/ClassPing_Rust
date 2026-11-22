@@ -76,6 +76,10 @@ pub enum Sheet {
     TermSetup,
     /// Pasting a timetable.
     Paste,
+    /// Tidying the open note.
+    Tidy,
+    /// A reminder or an assignment for the open note's class.
+    QuickTask,
 }
 
 /// Something the student asked for, by key or by menu.
