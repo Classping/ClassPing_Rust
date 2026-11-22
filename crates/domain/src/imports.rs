@@ -552,7 +552,7 @@ fn parse_csv_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value, "%m/%d/%Y").ok()
 }
 
-fn aliases(field: &str) -> &'static [&'static str] {
+pub(crate) fn aliases(field: &str) -> &'static [&'static str] {
     match field {
         "name" => &[
             "course",
