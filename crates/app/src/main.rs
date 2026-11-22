@@ -121,6 +121,8 @@ struct State {
     undo: Option<PendingUndo>,
     /// The Tasks screen's tab, filters and grouping, remembered on this device.
     task_choices: classping_domain::task_view::ListChoices,
+    /// Notes' covers or cards, remembered on this device.
+    notes_layout: classping_domain::layout::NotesLayout,
     settings: settings::Form,
     /// Profile's extra cards: clearing, email, the review, the account.
     more: profile_more::More,
@@ -346,6 +348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handout_turn: 0,
         undo: None,
         task_choices: Default::default(),
+        notes_layout: Default::default(),
         settings: settings::Form::default(),
         more: profile_more::More::default(),
         restore: None,
@@ -1660,10 +1663,28 @@ fn class_card(c: classes::Card) -> ClassCard {
 
 fn show_notes(w: &AppWindow, s: &State) {
     let (active_classes, _) = classes::cards(&s.classes);
-    w.set_note_classes(model(
+    let live = |id: &str| {
+        s.classes
+            .iter()
+            .find(|c| c.id == id)
+            .is_some_and(|c| classping_domain::home::is_live(c, &s.profile, now()))
+    };
+    w.set_notes_page(notes_page(s));
+    w.set_notes_widgets(s.notes_layout == classping_domain::layout::NotesLayout::Widgets);
+    w.set_note_inbox_count(
+        s.notes
+            .iter()
+            .filter(|n| n.deleted_at.is_none() && n.class_id.is_empty())
+            .count() as i32,
+    );
+    w.set_notes_today(today::long_today_text(now().date()).into());
+    w.set_note_classes(rows::keep(
+        &w.get_note_classes(),
         active_classes
             .into_iter()
             .map(|c| NoteClassRow {
+                live: live(&c.id),
+                summary: c.summary.clone().into(),
                 count: i32::try_from(
                     s.notes
                         .iter()
@@ -1678,7 +1699,7 @@ fn show_notes(w: &AppWindow, s: &State) {
             })
             .collect(),
     ));
-    let rows = s
+    let list = s
         .notes
         .iter()
         .filter(|n| {
@@ -1698,10 +1719,11 @@ fn show_notes(w: &AppWindow, s: &State) {
                 title: note_title(n).into(),
                 detail: format!("{} · {}", class, day_label(&n.date, now().date())).into(),
                 preview: note_preview(&n.body, PREVIEW_CHARS).into(),
+                day: day_label(&n.date, now().date()).into(),
             }
         })
         .collect();
-    w.set_note_rows(model(rows));
+    w.set_note_rows(rows::keep(&w.get_note_rows(), list));
     w.set_notes_home(notes_home(s));
     w.set_note_status(note_status(s, false));
     note_tools::show(w, s);
@@ -1847,6 +1869,22 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_notes_layout(move |widgets| {
+            use classping_domain::layout::NotesLayout;
+            let mut s = st.borrow_mut();
+            s.notes_layout = if widgets {
+                NotesLayout::Widgets
+            } else {
+                NotesLayout::Covers
+            };
+            report(s.db.save_device_setting(NOTES_LAYOUT, s.notes_layout.as_str()));
+            if let Some(w) = weak.upgrade() {
+                show_notes(&w, &s);
+            }
+        });
+    }
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_create(move || {
         let mut s = st.borrow_mut();
@@ -3367,7 +3405,16 @@ fn save_task_choices(s: &State) {
     report(s.db.save_device_setting(TASK_CHOICES, &s.task_choices.to_json()));
 }
 
+const NOTES_LAYOUT: &str = "notes.layout";
+
 fn load_task_choices(s: &mut State) {
+    s.notes_layout = match s.db.device_setting(NOTES_LAYOUT) {
+        Ok(saved) => classping_domain::layout::NotesLayout::parse(&saved.unwrap_or_default()),
+        Err(e) => {
+            report::<()>(Err(e));
+            Default::default()
+        }
+    };
     s.task_choices = match s.db.device_setting(TASK_CHOICES) {
         Ok(Some(raw)) => classping_domain::task_view::ListChoices::from_json(&raw, &s.classes),
         Ok(None) => Default::default(),
@@ -4476,6 +4523,40 @@ fn task_row(t: today::TaskRow) -> TaskRow {
     }
 }
 
+/// The notebook on show when one class, or the Inbox, is picked in Notes.
+fn notes_page(s: &State) -> NotesPageData {
+    let class = s.classes.iter().find(|c| c.id == s.note_filter);
+    let count = s
+        .notes
+        .iter()
+        .filter(|n| n.deleted_at.is_none() && n.class_id == s.note_filter)
+        .count();
+    let notes = match count {
+        0 => "No notes yet".to_owned(),
+        1 => "1 note".to_owned(),
+        n => format!("{n} notes"),
+    };
+    match class {
+        Some(c) => NotesPageData {
+            class_id: c.id.clone().into(),
+            name: c.name.clone().into(),
+            initials: classping_domain::initials::class_initials(&c.name).into(),
+            color: c.color.index() as i32,
+            detail: format!("{} · {notes}", classping_domain::meetings::meeting_summary(c)).into(),
+            live: classping_domain::home::is_live(c, &s.profile, now()),
+        },
+        None => NotesPageData {
+            class_id: "".into(),
+            name: "Inbox".into(),
+            initials: "IN".into(),
+            // Slate, as iOS draws Quick notes.
+            color: classping_domain::SubjectColor::Slate.index() as i32,
+            detail: format!("Notes without a class · {notes}").into(),
+            live: false,
+        },
+    }
+}
+
 /// The Notes home: the class on now or next, and the latest edited notes.
 fn notes_home(s: &State) -> NotesHomeData {
     use classping_domain::home::{class_up_next, recently_edited};
@@ -4516,6 +4597,20 @@ fn notes_home(s: &State) -> NotesHomeData {
             .into(),
         up_next_color: up.as_ref().map_or(0, |u| u.class.color.index() as i32),
         up_next_detail: detail.unwrap_or_default().into(),
+        quick: model(
+            s.notes
+                .iter()
+                .filter(|n| n.deleted_at.is_none() && n.class_id.is_empty())
+                .take(6)
+                .map(|n| NoteRow {
+                    id: n.id.clone().into(),
+                    title: note_title(n).into(),
+                    detail: "Quick note".into(),
+                    preview: note_preview(&n.body, PREVIEW_CHARS).into(),
+                    day: day_label(&n.date, today).into(),
+                })
+                .collect(),
+        ),
         recent: model(
             recently_edited(&s.notes, 4)
                 .into_iter()

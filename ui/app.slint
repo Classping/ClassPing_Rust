@@ -9,7 +9,7 @@ import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipR
 import { Screen, Sheet, Dev } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
-import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
+import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, NotesPageData, RecentNoteRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
 import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
 import { TodayExtras, TodayExtrasData, PostClassSheet } from "today_extras.slint";
@@ -27,7 +27,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Dev, SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow }
+export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -173,6 +173,11 @@ export component AppWindow inherits Window {
     in property <NoteEditorData> note-editor;
     // What the Notes pane shows while no note is open.
     in property <NotesHomeData> notes-home;
+    in property <NotesPageData> notes-page;
+    in property <bool> notes-widgets;
+    in property <int> note-inbox-count;
+    // "Sunday, November 22"
+    in property <string> notes-today;
     in property <string> note-query;
     in property <string> note-filter;
     in property <NoteStatus> note-status;
@@ -233,6 +238,7 @@ export component AppWindow inherits Window {
     callback note-search(string);
     callback note-filter-change(string);
     callback note-create();
+    callback notes-layout(bool);
     callback note-close();
     callback note-select(string);
     // Up next's "Start note" / "Today's note" (class id, class is on now).
@@ -611,6 +617,11 @@ export component AppWindow inherits Window {
                     archived: root.classes-archived;
                     editor: root.note-editor;
                     home: root.notes-home;
+                    page: root.notes-page;
+                    widgets: root.notes-widgets;
+                    inbox-count: root.note-inbox-count;
+                    today: root.notes-today;
+                    set-layout(w) => { root.notes-layout(w); }
                     start-note(id, live) => { root.note-start(id, live); }
                     query: root.note-query;
                     selected-class: root.note-filter;

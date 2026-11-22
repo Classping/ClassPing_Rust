@@ -31,6 +31,7 @@ pub mod handout_study;
 pub mod home;
 pub mod imports;
 pub mod initials;
+pub mod layout;
 pub mod local_time;
 pub mod meetings;
 pub mod model;

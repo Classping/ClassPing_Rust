@@ -156,6 +156,11 @@ pub struct TodayView {
     pub open_tasks: usize,
 }
 
+/// "Sunday, November 22", for Notes' header too.
+pub fn long_today_text(day: NaiveDate) -> String {
+    long_today(day)
+}
+
 fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "es" })
 }

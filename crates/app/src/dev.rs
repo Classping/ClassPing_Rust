@@ -18,6 +18,7 @@ pub fn apply(w: &AppWindow, s: &mut State, states: &str) {
             "options" => w.set_task_options(true),
             "widgets" => {
                 s.task_choices.widgets = true;
+                s.notes_layout = classping_domain::layout::NotesLayout::Widgets;
             }
             "by-class" => s.task_choices.by_class = true,
             "done" => s.task_choices.tab = Tab::Done,
@@ -27,6 +28,12 @@ pub fn apply(w: &AppWindow, s: &mut State, states: &str) {
             "quiet" => {
                 s.profile = with_quiet_hours(&s.profile, Some(DEFAULT_QUIET_HOURS));
             }
+            // Notes on one class's page, or the Inbox's.
+            "notebook" => {
+                let first = s.classes.iter().find(|c| c.is_active());
+                s.note_filter = first.map(|c| c.id.clone()).unwrap_or_default();
+            }
+            "inbox" => s.note_filter.clear(),
             "menu" => {
                 s.sheet = nav::Sheet::NewMenu;
                 s.menu_more = true;

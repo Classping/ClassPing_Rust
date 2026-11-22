@@ -297,6 +297,8 @@ export component IconButton inherits Pressable {
     opacity: root.enabled ? 1 : 0.5;
     accessible-enabled: root.enabled;
     Icon { name: root.icon; size: root.icon-size; tint: root.tint; }
+    // An icon alone can be a guess; a hover says it in words.
+    Tooltip { text: @markdown("\{root.label}"); }
 }
 
 // A two-way layout switch with an icon in each half (iOS's Widgets / List).
@@ -304,6 +306,9 @@ export component LayoutSwitch inherits Rectangle {
     // What it arranges, read out before each half: "Task layout: Widgets".
     in property <string> label;
     in property <bool> widgets;
+    // What the plainer half is called.
+    in property <string> other: "List";
+    in property <IconName> other-icon: IconName.list;
     callback choose(bool);
     width: 232px;
     height: 44px;
@@ -312,7 +317,7 @@ export component LayoutSwitch inherits Rectangle {
     HorizontalLayout {
         padding: 4px;
         spacing: 4px;
-        for half in [{ title: "Widgets", icon: IconName.grid, on: root.widgets }, { title: "List", icon: IconName.list, on: !root.widgets }]: Pressable {
+        for half in [{ title: "Widgets", icon: IconName.grid, on: root.widgets }, { title: root.other, icon: root.other-icon, on: !root.widgets }]: Pressable {
             label: root.label + ": " + half.title;
             accessible-checkable: true;
             accessible-checked: half.on;

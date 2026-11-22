@@ -3,8 +3,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { ClassBadge, GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
-import { Field } from "forms.slint";
+import { GlassCard, Icon, IconButton, IconName, IconTile, LayoutSwitch, Pressable, PillButton, PillKind, SubjectBook } from "components.slint";
+import { Chip } from "forms.slint";
 import { ClassCard } from "classes.slint";
 import { Handout } from "handout.slint";
 
@@ -13,6 +13,19 @@ export struct NoteRow {
     title: string,
     detail: string,
     preview: string,
+    // "Today", "Fri, Nov 20".
+    day: string,
+}
+
+// One class's notebook, or the Inbox's (iOS CourseNotesView).
+export struct NotesPageData {
+    class-id: string,
+    name: string,
+    initials: string,
+    color: int,
+    // "Mon Wed · 9:00–10:15 · 3 notes"
+    detail: string,
+    live: bool,
 }
 
 // The Notes home (iOS NotesView), shown while no note is open.
@@ -30,6 +43,8 @@ export struct NotesHomeData {
     // "Science Hall 104 · 3 notes".
     up-next-detail: string,
     recent: [RecentNoteRow],
+    // The Inbox's latest, as cards.
+    quick: [NoteRow],
 }
 
 export struct NoteClassRow {
@@ -38,6 +53,9 @@ export struct NoteClassRow {
     initials: string,
     color: int,
     count: int,
+    // "Mon Wed · 9:00–10:15"
+    summary: string,
+    live: bool,
 }
 
 // One reader row, built in Rust (classping_domain::notes::reader). `text`
@@ -150,17 +168,6 @@ export global NoteTools {
     callback open-link(string);
     callback study();
     callback study-search(string);
-}
-
-// A round icon button in the note's header.
-component RoundTool inherits Pressable {
-    in property <IconName> icon;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    focus-radius: 22px;
-    background: self.hovered ? Theme.brand-soft : Theme.surface-2.with-alpha(0.6);
-    Icon { name: root.icon; size: 18px; tint: Theme.brand-ink; }
 }
 
 // A toolbar button. A bare TouchArea, not a Pressable: taking focus would
@@ -287,9 +294,14 @@ component NoteSourceEditor inherits VerticalLayout {
 
     // The document bar stays one row, like the web editor. Overflow can scroll
     // when the window is narrow instead of shrinking the writing area.
-    ScrollView {
-        max-height: 42px;
-        HorizontalLayout {
+    Flickable {
+        height: 42px;
+        content-width: bar.preferred-width;
+        bar := HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 5px;
+            padding-bottom: 5px;
             alignment: start;
             spacing: 2px;
             ToolButton { text: "H1"; label: "Heading 1"; strong: true; clicked => { root.run("h1"); } }
@@ -393,6 +405,7 @@ component NoteSourceEditor inherits VerticalLayout {
     HorizontalLayout {
         padding-left: 28px;
         padding-right: 28px;
+        padding-bottom: 10px;
         spacing: 10px;
         Text {
             text: root.status.text;
@@ -627,25 +640,9 @@ component UpNextNotebook inherits Pressable {
     row := HorizontalLayout {
         padding: 22px;
         spacing: 18px;
-        // A small notebook in the class's colour (iOS SubjectBook): a badge
-        // on its own pastel would vanish into the card.
-        Rectangle {
-            width: 52px;
-            height: 66px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 8px;
-            background: Theme.subject-bar[root.home.up-next-color];
-            clip: true;
-            Rectangle { x: 0; width: 8px; background: Theme.book-spine; }
-            Rectangle {
-                x: 14px;
-                y: 10px;
-                height: 22px;
-                width: book-label.preferred-width + 12px;
-                border-radius: 6px;
-                background: Theme.cover-label-bg;
-                book-label := Text { text: root.home.up-next-initials; font-size: 11px; font-weight: 800; color: Theme.on-subject-bar; }
-            }
+        VerticalLayout {
+            alignment: center;
+            SubjectBook { initials: root.home.up-next-initials; color-index: root.home.up-next-color; size: 84px; }
         }
         VerticalLayout {
             alignment: center;
@@ -658,7 +655,9 @@ component UpNextNotebook inherits Pressable {
         VerticalLayout {
             alignment: center;
             PillButton {
-                text: root.home.up-next-live ? "Today's note" : "Start note";
+                text: root.home.up-next-live ? "Today's note" : "Start class note";
+                icon: root.home.up-next-live ? IconName.pencil : IconName.plus;
+                height: 48px;
                 label: (root.home.up-next-live ? "Open today's note for " : "Start a note for ") + root.home.up-next-name;
                 kind: PillKind.ink;
                 clicked => { root.start(root.home.up-next-id, root.home.up-next-live); }
@@ -702,9 +701,6 @@ component RecentRow inherits Pressable {
 component NotebookCover inherits Pressable {
     in property <NoteClassRow> item;
     label: "Show notes for " + root.item.name + ", " + (root.item.count == 1 ? "1 note" : root.item.count + " notes");
-    height: 168px;
-    preferred-width: 100px;
-    horizontal-stretch: 1;
     border-radius: 22px;
     focus-radius: 22px;
     background: Theme.subject-bar[root.item.color];
@@ -734,6 +730,200 @@ component NotebookCover inherits Pressable {
     }
 }
 
+// "NOW", on the class in session.
+component NowPill inherits Rectangle {
+    width: now.preferred-width + 18px;
+    height: 22px;
+    border-radius: 11px;
+    background: Theme.good-fill;
+    now := Text { text: "NOW"; font-size: 11px; font-weight: 700; color: Theme.on-good; }
+}
+
+// A card on the Notes home's Widgets layout.
+component HomeCard inherits Pressable {
+    border-radius: 20px;
+    focus-radius: 20px;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    drop-shadow-blur: Theme.dark ? 0px : (self.hovered ? 24px : 14px);
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.glass-shadow;
+}
+
+// A class as a card (iOS `courseWidget`): its book, when it meets, its notes.
+component ClassWidget inherits HomeCard {
+    in property <NoteClassRow> item;
+    property <string> notes: root.item.count == 1 ? "1 note" : root.item.count + " notes";
+    label: "Show notes for " + root.item.name + ", " + root.notes + (root.item.live ? ", on now" : "");
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        HorizontalLayout {
+            SubjectBook { initials: root.item.initials; color-index: root.item.color; size: 56px; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.item.live: NowPill { }
+        }
+        Rectangle { height: 2px; }
+        Text { text: root.item.name; font-size: 16px; font-weight: 650; color: Theme.ink; wrap: word-wrap; overflow: elide; max-height: 40px; }
+        Text { text: root.item.summary; font-size: 13px; color: Theme.muted; wrap: word-wrap; overflow: elide; max-height: 34px; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Text { text: root.notes; font-size: 13px; font-weight: 600; color: Theme.muted-2; vertical-alignment: center; horizontal-stretch: 1; }
+            Icon { name: IconName.chevron; size: 14px; tint: Theme.muted-2; y: (parent.height - self.height) / 2; }
+        }
+    }
+}
+
+// A quick note as a card (iOS `quickNoteWidget`).
+component QuickWidget inherits HomeCard {
+    in property <NoteRow> item;
+    label: "Open " + root.item.title + ", quick note";
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: start;
+            Icon { name: IconName.doc; size: 22px; tint: Theme.brand-ink; }
+        }
+        Text { text: root.item.title; font-size: 16px; font-weight: 650; color: Theme.ink; wrap: word-wrap; overflow: elide; max-height: 40px; }
+        Text { text: root.item.preview == "" ? "Quick note" : root.item.preview; font-size: 13px; color: Theme.muted; wrap: word-wrap; overflow: elide; max-height: 50px; }
+        Rectangle { vertical-stretch: 1; }
+        Text { text: "Quick note \u{00B7} " + root.item.day; font-size: 13px; font-weight: 600; color: Theme.muted-2; overflow: elide; }
+    }
+}
+
+// One note on a notebook's page: title and day, then its first words.
+component NoteCard inherits Pressable {
+    in property <NoteRow> item;
+    label: "Open " + root.item.title + ", " + root.item.day;
+    min-height: 78px;
+    border-radius: 18px;
+    focus-radius: 18px;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.card;
+    border-width: Theme.dark ? 1px : 0px;
+    border-color: Theme.glass-border;
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: root.item.title; font-size: 17px; font-weight: 700; color: Theme.ink; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.item.day; font-size: 14px; color: Theme.muted; vertical-alignment: center; }
+        }
+        if root.item.preview != "": Text { text: root.item.preview; font-size: 15px; color: Theme.muted; overflow: elide; }
+    }
+}
+
+// The open notebook: a panel in the class's pastel with its notes on it.
+component NotebookPage inherits Rectangle {
+    in property <NotesPageData> page;
+    in property <[NoteRow]> rows;
+    in property <string> query;
+    callback edit(string);
+    callback new-note();
+    callback select(string);
+    border-radius: 24px;
+    background: Theme.subject-bg(root.page.color);
+    border-width: Theme.dark ? 1px : 0px;
+    border-color: Theme.glass-border;
+    min-height: max(420px, col.preferred-height);
+    col := VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 18px;
+            padding-bottom: 6px;
+            VerticalLayout {
+                alignment: center;
+                SubjectBook { initials: root.page.initials; color-index: root.page.color; size: 72px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: root.page.name; font-size: 26px; font-weight: 700; letter-spacing: -0.5px; color: Theme.ink; overflow: elide; horizontal-stretch: root.page.live ? 0 : 1; }
+                    if root.page.live: NowPill { y: (parent.height - self.height) / 2; }
+                    if root.page.live: Rectangle { horizontal-stretch: 1; }
+                }
+                Text { text: root.page.detail; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
+            }
+            if root.page.class-id != "": VerticalLayout {
+                alignment: center;
+                IconButton { label: "Edit " + root.page.name; icon: IconName.pencil; fill: Theme.card; tint: Theme.ink; clicked => { root.edit(root.page.class-id); } }
+            }
+        }
+        for n in root.rows: NoteCard { item: n; clicked => { root.select(n.id); } }
+        // Slint can't dash a border, so iOS's dashed button gets a solid edge.
+        Pressable {
+            label: root.page.live ? "Take today's note, class is on" : "New note in " + root.page.name;
+            height: 58px;
+            border-radius: 18px;
+            focus-radius: 18px;
+            background: self.hovered ? Theme.card.with-alpha(0.6) : transparent;
+            border-width: 1.5px;
+            border-color: Theme.control-edge;
+            clicked => { root.new-note(); }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Icon { name: root.page.live ? IconName.pencil : IconName.plus; size: 18px; tint: Theme.ink; y: (parent.height - self.height) / 2; }
+                Text { text: root.page.live ? "Take today's note, class is on" : "New note"; font-size: 16px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+            }
+        }
+        if root.rows.length == 0: Text {
+            text: root.query != "" ? "No notes here match \u{201C}" + root.query + "\u{201D}." : "No notes yet. Start one for today's lecture or a new topic, the date fills itself in.";
+            font-size: 14.5px;
+            color: Theme.muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// One row of the rail: an icon or a class's book, a name and a count.
+component RailRow inherits Pressable {
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> on;
+    accessible-item-selected: on;
+    min-height: 58px;
+    border-radius: 16px;
+    focus-radius: 16px;
+    background: root.on ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
+    in property <IconName> icon: IconName.none;
+    in property <string> initials;
+    in property <int> book-color;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            width: 48px;
+            if root.icon != IconName.none: HorizontalLayout {
+                alignment: center;
+                IconTile { icon: root.icon; size: 36px; }
+            }
+            if root.icon == IconName.none: SubjectBook { initials: root.initials; color-index: root.book-color; size: 48px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.name; font-size: 14.5px; font-weight: 650; color: root.on ? Theme.brand-ink : Theme.ink; overflow: elide; }
+            if root.detail != "": Text { text: root.detail; font-size: 12.5px; color: Theme.muted; overflow: elide; }
+        }
+    }
+}
+
 // The quiet caps over a group on the Notes home.
 component HomeCaps inherits Text {
     font-size: 13px;
@@ -752,6 +942,11 @@ export component NotesScreen inherits Rectangle {
     in property <string> selected-class;
     in property <NoteStatus> status;
     in property <NotesHomeData> home;
+    in property <NotesPageData> page;
+    in property <bool> widgets;
+    in property <int> inbox-count;
+    in property <string> today;
+    callback set-layout(bool);
     callback search(string);
     callback filter(string);
     callback create();
@@ -777,6 +972,9 @@ export component NotesScreen inherits Rectangle {
     // pane beside the 258px rail (minus the 32px padding each side), at least
     // two. From this screen's width, which the window sets, so no loop.
     property <int> home-cols: max(2, floor((root.width - 258px - 48px) / 216px));
+    property <length> home-cell: (root.width - 258px - 64px - (root.home-cols - 1) * 16px) / root.home-cols;
+    // A chosen class or the Inbox shows its own page; "*" is the home.
+    property <bool> one-notebook: root.selected-class != "*";
     background: Theme.canvas;
     HorizontalLayout {
         spacing: 0px;
@@ -788,82 +986,67 @@ export component NotesScreen inherits Rectangle {
             border-color: Theme.glass-border;
             VerticalLayout {
                 padding: 16px;
-                spacing: 16px;
-                Text { text: "Notes"; font-size: 30px; font-weight: 750; color: Theme.ink; }
-                TextBox {
-                    text: root.query;
-                    placeholder-text: "Search notes";
-                    accessible-label: "Search notes";
-                    edited(t) => { root.search(t); }
+                padding-top: 34px;
+                spacing: 12px;
+                // The date over the title (iOS NotesView `header`).
+                VerticalLayout {
+                    padding-left: 4px;
+                    Text { text: root.today; font-size: 14px; font-weight: 500; color: Theme.muted; overflow: elide; }
+                    Text { text: "Notes"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
                 }
-                Pressable {
-                    label: "Show all notes";
-                    height: 44px;
-                    border-radius: 14px;
-                    background: root.selected-class == "*" ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
-                    clicked => { root.filter("*"); }
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        spacing: 8px;
-                        Text { text: "←"; font-size: 18px; color: Theme.brand-ink; vertical-alignment: center; }
-                        Text { text: "All notes"; font-size: 15px; font-weight: 650; color: Theme.brand-ink; vertical-alignment: center; }
+                Rectangle {
+                    height: 42px;
+                    TextBox {
+                        width: parent.width;
+                        height: parent.height;
+                        lead: 38px;
+                        text: root.query;
+                        placeholder-text: "Search every note";
+                        accessible-label: "Search every note";
+                        edited(t) => { root.search(t); }
                     }
+                    Icon { x: 13px; name: IconName.search; size: 16px; tint: Theme.muted; }
                 }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
                         alignment: start;
-                        spacing: 6px;
-                        Pressable {
-                            label: "Show Inbox notes";
-                            min-height: 62px;
-                            border-radius: 16px;
-                            background: root.selected-class == "" ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
-                            clicked => { root.filter(""); }
-                            HorizontalLayout {
-                                padding: 8px;
-                                spacing: 10px;
-                                Rectangle { width: 40px; height: 40px; border-radius: 12px; background: Theme.surface-2;
-                                    Text { text: "IN"; font-size: 13px; font-weight: 700; color: Theme.muted; }
-                                }
-                                Text { text: "Inbox"; font-size: 15px; font-weight: 650; color: Theme.ink; vertical-alignment: center; }
-                            }
-                        }
-                        for c in root.note-classes: Pressable {
+                        spacing: 2px;
+                        padding-right: 10px;
+                        RailRow { label: "Show all notes"; icon: IconName.book; name: "All notes"; on: root.selected-class == "*"; clicked => { root.filter("*"); } }
+                        RailRow { label: "Show Inbox notes"; icon: IconName.tray; name: "Inbox"; detail: root.inbox-count == 1 ? "1 note" : root.inbox-count + " notes"; on: root.selected-class == ""; clicked => { root.filter(""); } }
+                        for c in root.note-classes: RailRow {
                             label: "Show notes for " + c.name;
-                            min-height: 62px;
-                            border-radius: 16px;
-                            background: root.selected-class == c.id ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
+                            initials: c.initials;
+                            book-color: c.color;
+                            name: c.name;
+                            detail: (c.count == 1 ? "1 note" : c.count + " notes") + (c.live ? " \u{00B7} on now" : "");
+                            on: root.selected-class == c.id;
                             clicked => { root.filter(c.id); }
-                            HorizontalLayout {
-                                padding: 8px;
-                                spacing: 10px;
-                                ClassBadge { initials: c.initials; color-index: c.color; size: 40px; }
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 2px;
-                                    Text { text: c.name; font-size: 14px; font-weight: 650; color: Theme.ink; overflow: elide; }
-                                    Text { text: c.count == 1 ? "1 note" : c.count + " notes"; font-size: 12px; color: Theme.muted; }
-                                }
-                            }
                         }
                         Rectangle { height: 14px; }
-                        Text { text: "DOCUMENTS"; font-size: 11px; font-weight: 700; color: Theme.muted-2; }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-bottom: 4px;
+                            Text { text: "DOCUMENTS"; font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
+                        }
                         if root.rows.length == 0: Text {
                             text: root.query == "" ? "No notes here yet." : "No matching notes.";
                             font-size: 13px; color: Theme.muted; wrap: word-wrap;
                         }
                         for note in root.rows: Pressable {
                             label: "Open " + note.title;
-                            min-height: 70px;
+                            min-height: 58px;
                             border-radius: 14px;
-                            background: root.editor.id == note.id ? Theme.glass-bg-strong : (self.hovered ? Theme.surface-2 : transparent);
+                            accessible-item-selected: root.editor.id == note.id;
+                            background: root.editor.id == note.id ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
                             clicked => { root.select(note.id); }
                             VerticalLayout {
                                 padding: 10px;
-                                spacing: 3px;
-                                Text { text: note.title; font-size: 14px; font-weight: 650; color: Theme.ink; overflow: elide; }
-                                Text { text: note.detail; font-size: 12px; color: Theme.muted; overflow: elide; }
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: note.title; font-size: 14.5px; font-weight: 650; color: Theme.ink; overflow: elide; }
+                                Text { text: note.detail; font-size: 12.5px; color: Theme.muted; overflow: elide; }
                             }
                         }
                         if root.archived.length > 0: Text { text: "Archived classes"; font-size: 12px; font-weight: 700; color: Theme.muted; }
@@ -875,8 +1058,8 @@ export component NotesScreen inherits Rectangle {
                         }
                     }
                 }
-                PillButton { text: "New note"; clicked => { root.create(); } }
-                PillButton { text: "Import a handout"; kind: PillKind.soft; height: 38px; font-size: 14px; clicked => { Handout.open(); } }
+                PillButton { text: "New note"; icon: IconName.pencil; clicked => { root.create(); } }
+                PillButton { text: "Import a handout"; icon: IconName.import; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { Handout.open(); } }
             }
         }
         // The writing surface fills the rest of the window.
@@ -885,12 +1068,16 @@ export component NotesScreen inherits Rectangle {
             spacing: 0px;
             // No note open: the iOS Notes home. Up next, what you touched
             // last, and every class as a notebook.
-            if root.editor.id == "" && root.note-classes.length == 0: VerticalLayout {
+            if root.editor.id == "" && root.note-classes.length == 0 && !root.one-notebook: VerticalLayout {
                 alignment: center;
                 padding: 32px;
                 spacing: 12px;
-                Text { text: "Notes live in a notebook per class"; font-size: 24px; font-weight: 700; color: Theme.ink; horizontal-alignment: center; }
-                Text { text: "Add a class and its notebook appears here, or write in the Inbox."; font-size: 15px; color: Theme.muted; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    IconTile { icon: IconName.book; size: 64px; }
+                }
+                Text { text: "Notes live in a notebook per class"; font-size: 24px; font-weight: 700; color: Theme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: "Add a class and its notebook appears here, or write in the Inbox."; font-size: 15px; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
                 HorizontalLayout {
                     alignment: center;
                     spacing: 10px;
@@ -898,7 +1085,24 @@ export component NotesScreen inherits Rectangle {
                     PillButton { text: "New note"; kind: PillKind.soft; clicked => { root.create(); } }
                 }
             }
-            if root.editor.id == "" && root.note-classes.length > 0: ScrollView {
+            if root.editor.id == "" && root.one-notebook: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 32px;
+                    alignment: start;
+                    NotebookPage {
+                        page: root.page;
+                        rows: root.rows;
+                        query: root.query;
+                        edit(id) => { root.edit-class(id); }
+                        select(id) => { root.select(id); }
+                        new-note => {
+                            if root.page.class-id == "" { root.create(); } else { root.start-note(root.page.class-id, root.page.live); }
+                        }
+                    }
+                }
+            }
+            if root.editor.id == "" && root.note-classes.length > 0 && !root.one-notebook: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     padding: 32px;
@@ -924,19 +1128,52 @@ export component NotesScreen inherits Rectangle {
                             }
                         }
                     }
-                    HomeCaps { text: "ALL NOTEBOOKS"; }
-                    for r in ceil(root.note-classes.length / root.home-cols): HorizontalLayout {
-                        spacing: 16px;
-                        for c in root.home-cols: HorizontalLayout {
+                    HorizontalLayout {
+                        padding-top: 8px;
+                        VerticalLayout {
+                            alignment: center;
                             horizontal-stretch: 1;
-                            preferred-width: 100px;
-                            if r * root.home-cols + c < root.note-classes.length: NotebookCover {
-                                item: root.note-classes[r * root.home-cols + c];
-                                clicked => { root.filter(root.note-classes[r * root.home-cols + c].id); }
-                            }
-                            // An empty layout has no width, so a blank cell
-                            // keeps the last row's covers the same size.
-                            if r * root.home-cols + c >= root.note-classes.length: Rectangle { }
+                            HomeCaps { text: "ALL NOTEBOOKS"; }
+                        }
+                        LayoutSwitch {
+                            label: "Notes layout";
+                            other: "Covers";
+                            other-icon: IconName.book;
+                            widgets: root.widgets;
+                            choose(w) => { root.set-layout(w); }
+                        }
+                    }
+                    // Placed by hand, so every card is the same size.
+                    if !root.widgets: Rectangle {
+                        height: ceil(root.note-classes.length / root.home-cols) * 184px - 16px;
+                        for c[i] in root.note-classes: NotebookCover {
+                            x: mod(i, root.home-cols) * (root.home-cell + 16px);
+                            y: floor(i / root.home-cols) * 184px;
+                            width: root.home-cell;
+                            height: 168px;
+                            item: c;
+                            clicked => { root.filter(c.id); }
+                        }
+                    }
+                    if root.widgets: Rectangle {
+                        property <int> classes: root.note-classes.length;
+                        height: ceil((self.classes + root.home.quick.length) / root.home-cols) * 190px - 16px;
+                        for c[i] in root.note-classes: ClassWidget {
+                            x: mod(i, root.home-cols) * (root.home-cell + 16px);
+                            y: floor(i / root.home-cols) * 190px;
+                            width: root.home-cell;
+                            height: 174px;
+                            item: c;
+                            clicked => { root.filter(c.id); }
+                        }
+                        for n[i] in root.home.quick: QuickWidget {
+                            property <int> at: parent.classes + i;
+                            x: mod(self.at, root.home-cols) * (root.home-cell + 16px);
+                            y: floor(self.at / root.home-cols) * 190px;
+                            width: root.home-cell;
+                            height: 174px;
+                            item: n;
+                            clicked => { root.select(n.id); }
                         }
                     }
                 }
@@ -945,34 +1182,31 @@ export component NotesScreen inherits Rectangle {
                 spacing: 0px;
                 vertical-stretch: 1;
                 Rectangle {
-                    height: 116px;
+                    height: 124px;
                     background: Theme.glass-bg;
                     VerticalLayout {
-                        padding-left: 24px;
+                        padding-left: 20px;
                         padding-right: 24px;
-                        padding-top: 12px;
-                        spacing: 8px;
+                        padding-top: 18px;
+                        padding-bottom: 10px;
+                        spacing: 6px;
                         HorizontalLayout {
-                            spacing: 12px;
-                            Pressable {
-                                label: "Back to all notes";
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 20px;
-                                background: self.hovered ? Theme.surface-2 : transparent;
-                                clicked => { root.close(); }
-                                Text { text: "‹"; font-size: 26px; color: Theme.muted; }
-                            }
+                            spacing: 8px;
+                            IconButton { label: "Back to the notebook"; icon: IconName.back; clicked => { root.close(); } }
                             Rectangle {
                                 horizontal-stretch: 1;
-                                min-height: 40px;
+                                min-height: 44px;
                                 background: transparent;
+                                clip: true;
                                 if title-input.text == "": Text {
+                                    x: 0;
                                     text: "Untitled note";
-                                    font-size: 28px;
-                                    font-weight: 650;
+                                    font-size: 26px;
+                                    font-weight: 700;
+                                    letter-spacing: -0.5px;
                                     color: Theme.muted;
                                     vertical-alignment: center;
+                                    height: parent.height;
                                 }
                                 // Another note opened while this stayed up.
                                 property <string> note-id: root.editor.id;
@@ -981,24 +1215,36 @@ export component NotesScreen inherits Rectangle {
                                     text: root.editor.title;
                                     accessible-label: "Note title";
                                     single-line: true;
-                                    font-size: 28px;
-                                    font-weight: 650;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    font-size: 26px;
+                                    font-weight: 700;
+                                    letter-spacing: -0.5px;
                                     color: Theme.ink;
+                                    selection-background-color: Theme.brand.with-alpha(0.35);
+                                    selection-foreground-color: Theme.ink;
                                     edited => { root.field("title", self.text); }
                                 }
                             }
-                            PillButton { text: "Print"; kind: PillKind.soft; clicked => { root.print-note(); } }
-                            PillButton { text: "Word"; kind: PillKind.soft; clicked => { root.export-word(); } }
-                            PillButton { text: "Delete"; kind: PillKind.soft; clicked => { root.remove(); } }
+                            PillButton { text: root.editor.reading ? "Edit" : "Preview"; icon: root.editor.reading ? IconName.pencil : IconName.eye; kind: PillKind.soft; clicked => { root.mode(!root.editor.reading); } }
+                            PillButton { text: "Save"; icon: IconName.check; clicked => { root.save(); } }
                         }
                         HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: root.editor.class-name + " · " + root.editor.day; font-size: 14px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            RoundTool { icon: IconName.bell; label: "Quick reminder for " + root.editor.class-name; clicked => { NoteTools.quick(true); } }
-                            RoundTool { icon: IconName.plus; label: "Quick assignment for " + root.editor.class-name; clicked => { NoteTools.quick(false); } }
-                            PillButton { text: "Tidy"; label: "Tidy this note"; kind: PillKind.soft; clicked => { NoteTools.tidy(); } }
-                            PillButton { text: root.editor.reading ? "Edit" : "Preview"; kind: PillKind.soft; clicked => { root.mode(!root.editor.reading); } }
-                            PillButton { text: "Save"; clicked => { root.save(); } }
+                            padding-left: 52px;
+                            spacing: 4px;
+                            Text { text: root.editor.class-name + " \u{00B7} " + root.editor.day; font-size: 14.5px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            IconButton { label: "Quick reminder for " + root.editor.class-name; icon: IconName.bell; tint: Theme.brand-ink; clicked => { NoteTools.quick(true); } }
+                            IconButton { label: "Quick assignment for " + root.editor.class-name; icon: IconName.plus; tint: Theme.brand-ink; clicked => { NoteTools.quick(false); } }
+                            IconButton { label: "Tidy this note"; icon: IconName.sparkles; tint: Theme.brand-ink; clicked => { NoteTools.tidy(); } }
+                            VerticalLayout {
+                                alignment: center;
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                Rectangle { width: 1px; height: 22px; background: Theme.line; }
+                            }
+                            IconButton { label: "Print"; icon: IconName.print; clicked => { root.print-note(); } }
+                            IconButton { label: "Save as a Word document"; icon: IconName.doc; clicked => { root.export-word(); } }
+                            IconButton { label: "Delete note"; icon: IconName.trash; tint: Theme.danger-ink; clicked => { root.remove(); } }
                         }
                     }
                 }
@@ -1032,24 +1278,40 @@ export component NotesScreen inherits Rectangle {
                         save => { root.save(); }
                     }
                     if root.editor.error != "": Text { text: root.editor.error; color: Theme.danger-ink; font-size: 14px; }
+                    Rectangle { height: 1px; background: Theme.line; }
                     HorizontalLayout {
-                        padding: 12px;
-                        spacing: 10px;
-                        Text { text: "Date"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+                        padding-left: 28px;
+                        padding-right: 28px;
+                        padding-top: 12px;
+                        padding-bottom: 14px;
+                        spacing: 12px;
+                        Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
                         date-box := TextBox {
                             property <string> note-id: root.editor.id;
                             changed note-id => { date-box.text = root.editor.date; }
+                            horizontal-stretch: 0;
+                            width: 128px;
+                            height: 38px;
+                            font-size: 14px;
                             text: root.editor.date;
+                            placeholder-text: "YYYY-MM-DD";
                             accessible-label: "Note date";
                             edited(t) => { root.field("date", t); }
                         }
-                        Text { text: "Class"; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
-                        ScrollView {
-                            max-height: 42px;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                PillButton { text: "Inbox"; kind: PillKind.soft; clicked => { root.class-pick(""); } }
-                                for c in root.classes: PillButton { text: c.name; kind: PillKind.soft; clicked => { root.class-pick(c.id); } }
+                        Text { text: "Class"; font-size: 13.5px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
+                        // Scrolls sideways under a drag or wheel, without a bar
+                        // across the choices; the chosen one is filled.
+                        Flickable {
+                            horizontal-stretch: 1;
+                            height: 38px;
+                            content-width: picks.preferred-width;
+                            picks := HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                padding-top: 1px;
+                                padding-bottom: 1px;
+                                Chip { text: "Inbox"; on: root.editor.class-id == ""; clicked => { root.class-pick(""); } }
+                                for c in root.classes: Chip { text: c.name; on: root.editor.class-id == c.id; clicked => { root.class-pick(c.id); } }
                             }
                         }
                     }
