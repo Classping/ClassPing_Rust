@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use classping_domain::TaskKind;
 use classping_domain::deadline::parse_date;
+use classping_domain::handout_study::{Kind, blocks, citation, has_pages, outline, search};
+use classping_domain::notes::note_title;
 use classping_domain::notes::tidy::{LineKind, line_diff, tidy_note};
 use classping_domain::notes::{MAX_NOTE_CHARS, Note, editor, js_len};
 use classping_domain::quick_task::{self, Mode};
@@ -18,8 +20,8 @@ use classping_domain::typed::parse_clock;
 use slint::{ComponentHandle, Timer};
 
 use crate::{
-    AppWindow, DiffRow, NoteTools, NoteToolsData, State, model, nav, new_id, note_view, now, now_ms, refresh,
-    report, save_note_draft, show_notes, show_place, when_free,
+    AppWindow, DiffRow, NoteTools, NoteToolsData, State, StudyRow, model, nav, new_id, note_view, now,
+    now_ms, refresh, report, save_note_draft, show_notes, show_place, when_free,
 };
 
 /// The web and iOS both save half a second after the last keystroke.
@@ -41,6 +43,8 @@ pub struct Tools {
     tidy: Option<(String, String)>,
     quick: Option<Quick>,
     error: String,
+    /// What's typed in the study sheet's search.
+    query: String,
     /// The note's id, its text before the last Apply, and after it. Offered
     /// only until the note is changed again.
     undo: Option<(String, String, String)>,
@@ -92,6 +96,7 @@ pub fn show(w: &AppWindow, s: &State) {
     let changed = t.tidy.is_some() && tidied.changed;
     let budget = s.note_draft.as_ref().map(|n| editor::budget(&n.body));
     let q = t.quick.as_ref();
+    let studying = s.sheet == nav::Sheet::StudyNote;
     w.global::<NoteTools>().set_data(NoteToolsData {
         tidy_changed: changed,
         tidy_summary: tidied.summary.into(),
@@ -135,7 +140,80 @@ pub fn show(w: &AppWindow, s: &State) {
         quick_time: q.map(|q| q.time.clone()).unwrap_or_default().into(),
         quick_ready: q.is_some_and(|q| quick_task::can_save(q.mode, &q.title)),
         error: t.error.clone().into(),
+        can_study: s.note_draft.as_ref().is_some_and(|n| !n.body.trim().is_empty()),
+        query: t.query.clone().into(),
+        sections: model(if studying { sections(s) } else { Vec::new() }),
+        hits: model(if studying { hits(s, &t.query) } else { Vec::new() }),
     });
+}
+
+// ── study ────────────────────────────────────────────────────────────────
+
+fn row(
+    heading: &str,
+    body: String,
+    answer: Option<String>,
+    verified: bool,
+    at: (&str, Option<usize>),
+) -> StudyRow {
+    let (title, page) = at;
+    StudyRow {
+        heading: heading.into(),
+        citation: citation(&body, title, page).into(),
+        body: body.into(),
+        answer: answer.unwrap_or_default().into(),
+        page: page.map(|p| format!("Page {p}")).unwrap_or_default().into(),
+        verified,
+    }
+}
+
+fn sections(s: &State) -> Vec<StudyRow> {
+    let Some(n) = &s.note_draft else { return Vec::new() };
+    let found = blocks(&n.body);
+    let (title, paged) = (note_title(n), has_pages(&found));
+    let mut shown = None;
+    outline(&found)
+        .into_iter()
+        .map(|x| {
+            // A caption over the first of each kind.
+            let heading = if shown.replace(x.kind) == Some(x.kind) {
+                ""
+            } else {
+                match x.kind {
+                    Kind::Definition => "DEFINITIONS",
+                    Kind::Example => "EXAMPLES",
+                    Kind::Question => "QUESTIONS",
+                }
+            };
+            // A question's citation is the sentence itself, not the blank.
+            let mut r = row(
+                heading,
+                x.body,
+                x.answer,
+                x.verified,
+                (&title, paged.then_some(x.page)),
+            );
+            r.citation = citation(&x.evidence, &title, paged.then_some(x.page)).into();
+            r
+        })
+        .collect()
+}
+
+fn hits(s: &State, query: &str) -> Vec<StudyRow> {
+    let Some(n) = &s.note_draft else { return Vec::new() };
+    let found = blocks(&n.body);
+    let (title, paged) = (note_title(n), has_pages(&found));
+    search(&found, query)
+        .into_iter()
+        .map(|h| row("", h.excerpt, None, true, (&title, paged.then_some(h.page))))
+        .collect()
+}
+
+pub fn open_study(w: &AppWindow, s: &mut State) {
+    s.note_tools.query.clear();
+    s.sheet = nav::Sheet::StudyNote;
+    show(w, s);
+    show_place(w, s);
 }
 
 // ── tidy ─────────────────────────────────────────────────────────────────
@@ -319,4 +397,23 @@ pub fn wire(window: &AppWindow, state: &Rc<RefCell<State>>) {
         });
     }
     g.on_quick_add(act(quick_add));
+    {
+        // The tidy preview's links open as the note's own do.
+        let weak = window.as_weak();
+        g.on_open_link(move |url| {
+            if let Some(w) = weak.upgrade() {
+                w.invoke_note_open_link(url);
+            }
+        });
+    }
+    g.on_study(act(open_study));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        g.on_study_search(move |text| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.note_tools.query = text.trim().into();
+            show(&w, &s);
+        });
+    }
 }

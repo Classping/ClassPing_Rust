@@ -16,8 +16,8 @@ use std::time::Duration;
 use chrono::Timelike;
 use classping_domain::reminders::{move_quiet_hours, profile_quiet_hours, quiet_line, with_quiet_hours};
 use classping_domain::web_account::{
-    DeleteOutcome, EMAIL_STREAMS, EmailPrefs, MAX_REVIEW, Reply, cleared_profile, delete_outcome,
-    describe_clear, name_to_fill, review_body, review_problem, review_word, uploaded_photo,
+    DeleteOutcome, EMAIL_STREAMS, EmailPrefs, MAX_REVIEW, Reply, cleared_profile, cleared_progress,
+    delete_outcome, describe_clear, name_to_fill, review_body, review_problem, review_word, uploaded_photo,
 };
 use classping_domain::{Profile, calendar_export};
 use classping_storage::{Database, Snapshot};
@@ -26,8 +26,8 @@ use slint::{ComponentHandle, Timer};
 
 use crate::{
     AppWindow, EmailRow, ProfileMore, ProfileMoreData, State, SyncStatus, account_database_path,
-    active_classes, apply_theme, avatar, classes, model, now, now_ms, refresh, report, settings,
-    show_settings, sign_out, sync_driver, web_base, when_free,
+    active_classes, apply_theme, avatar, classes, load_task_choices, model, now, now_ms, refresh, report,
+    settings, show_settings, sign_out, sync_driver, web_base, when_free,
 };
 
 /// What a background request was for.
@@ -121,8 +121,11 @@ pub fn show(w: &AppWindow, s: &State) {
         clear_warning: format!(
             "This permanently deletes {}{}, and empties Recently Deleted. Your preferences stay. It can't be undone.",
             counts(s).unwrap_or_default(),
-            if s.scope == "anonymous" || s.planner_on_device {
+            if s.scope == "anonymous" {
                 " on this device"
+            } else if s.planner_on_device {
+                // The lists stay here, but the profile and progress sync.
+                " on this device, and your term dates and progress on every device this account syncs with"
             } else {
                 ", here and on every device this account syncs with"
             }
@@ -195,6 +198,12 @@ fn arrived(w: &AppWindow, s: &mut State) {
     let replies = std::mem::take(&mut *s.more.inbox.lock().unwrap_or_else(|e| e.into_inner()));
     let current = account_id(s);
     for (account, job, reply) in replies {
+        if matches!(job, Job::Delete) {
+            // Even after signing out: the account is gone, so its planner
+            // file must go too. `deleted` touches no other account's.
+            deleted(w, s, &account, &reply);
+            continue;
+        }
         if current.as_deref() != Some(&account) {
             // Signed out, or someone else signed in, while it was away.
             continue;
@@ -223,7 +232,7 @@ fn arrived(w: &AppWindow, s: &mut State) {
                     s.more.review_error = review_problem(&reply);
                 }
             }
-            Job::Delete => deleted(w, s, &account, &reply),
+            Job::Delete => {}
             Job::Photo(picked) => {
                 if let Some(url) = uploaded_photo(&reply, now_ms())
                     && avatar::source(&s.profile) == picked
@@ -305,9 +314,10 @@ fn deleted(w: &AppWindow, s: &mut State, account: &str, reply: &Reply) {
                     .and_then(|()| s.db.forget_sync(account));
                 report(wiped);
             }
-            sign_out(w, s);
+            if account_id(s).as_deref() == Some(account) {
+                sign_out(w, s);
+            }
             remove_database(&path);
-            s.more = More::default();
         }
         DeleteOutcome::NeedsFreshSignIn => {
             s.more.delete_error =
@@ -373,7 +383,10 @@ fn clear_now(w: &AppWindow, s: &mut State) {
         s.more.confirm_clear = false;
         return;
     }
-    match s.db.clear_planner(&cleared_profile(&s.profile), now_ms()) {
+    match s
+        .db
+        .clear_planner(&cleared_profile(&s.profile), &cleared_progress(), now_ms())
+    {
         Err(e) => s.more.clear_error = format!("Couldn't save on this device. Nothing was cleared. ({e})"),
         Ok(()) => {
             s.more.confirm_clear = false;
@@ -643,6 +656,7 @@ pub fn reopen_anonymous(s: &mut State) {
             s.db_path = s.base_db_path.clone();
             s.scope = "anonymous".into();
             report(s.reload());
+            load_task_choices(s);
         }
         Err(error) => eprintln!("could not reopen the anonymous planner: {error}"),
     }

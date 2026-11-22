@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn a_pull_keeps_the_details_the_server_has_no_column_for() {
-        use classping_domain::device_fields::{COMPLETED_AT, PLANNING_OVERRIDE, set_done};
+        use classping_domain::device_fields::{COMPLETED_AT, PLANNING_OVERRIDE, TASK_DEVICE_KEYS, set_done};
         let server = Fake::default();
         let (mut phone, mut desktop) = (Device::new(), Device::new());
         let mut t = task("t1", "Essay");
@@ -654,6 +654,16 @@ mod tests {
         g.task_id = Some("t1".into());
         desktop.planner.grades.push(g);
         desktop.sync(&server);
+        // None of it is on the server: the web's schema has no such columns.
+        for (table, id, keys) in [
+            ("tasks", "t1", &TASK_DEVICE_KEYS[..]),
+            ("grades", "g1", &["taskId", "task_id"][..]),
+        ] {
+            let row = server.tables.borrow()[table][id].clone();
+            for key in keys {
+                assert!(!row.contains_key(*key), "{table}.{key} was pushed");
+            }
+        }
         // Another device renames both, so this one takes the server's rows.
         phone.sync(&server);
         assert!(!phone.planner.tasks[0].extra.contains_key(COMPLETED_AT));
@@ -756,6 +766,35 @@ mod tests {
             ["t2"]
         );
         assert!(!server.tables.borrow()["tasks"].contains_key("t1"));
+    }
+
+    #[test]
+    fn clearing_one_account_reaches_the_server_and_its_other_devices() {
+        use classping_domain::web_account::{cleared_profile, cleared_progress};
+        let server = Fake::default();
+        let (mut a, mut b) = (Device::new(), Device::new());
+        a.planner.tasks = vec![task("t1", "Old quiz")];
+        a.planner.notes.push(note("n1", "lecture"));
+        a.planner.progress.insert("xp".into(), json!({"xp": 900}));
+        a.planner.progress.insert("pet".into(), json!({"bestTier": 3}));
+        a.sync(&server);
+        b.sync(&server);
+        // What Clear all data leaves, pushed before the next pull.
+        a.planner.tasks.clear();
+        a.planner.notes.clear();
+        a.planner.profile = cleared_profile(&a.planner.profile);
+        for (key, empty) in cleared_progress() {
+            a.planner.progress.insert(key.into(), empty);
+        }
+        a.push(&server);
+        assert!(server.tables.borrow()["tasks"].is_empty() && server.tables.borrow()["notes"].is_empty());
+        b.sync(&server);
+        assert!(b.planner.tasks.is_empty() && b.planner.notes.is_empty());
+        assert_eq!(b.planner.progress["xp"]["xp"], json!(0));
+        assert_eq!(b.planner.progress["pet"], json!({"bestTier": 3}));
+        // And the device that cleared it doesn't get it back.
+        a.sync(&server);
+        assert!(a.planner.tasks.is_empty() && a.planner.notes.is_empty());
     }
 
     #[test]

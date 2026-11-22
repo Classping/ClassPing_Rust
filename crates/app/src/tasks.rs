@@ -245,7 +245,7 @@ mod tests {
 
 use chrono::NaiveDateTime;
 use classping_domain::deadline::{Deadline, due_label, short_due};
-use classping_domain::task_view::{Tab, TaskFilters, task_list};
+use classping_domain::task_view::{ListChoices, Tab, TaskFilters, group_by_class, task_list, visible_tasks};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListRow {
@@ -278,6 +278,8 @@ pub struct ListView {
     pub kind: String,
     pub kinds: Vec<Choice>,
     pub include_archived: bool,
+    /// Grouped by class instead of by due date.
+    pub by_class: bool,
     pub filter_count: usize,
     /// What an empty list says, by tab.
     pub empty: String,
@@ -311,18 +313,25 @@ pub fn parse_tab(s: &str) -> Tab {
 pub fn list_view(
     tasks: &[TaskItem],
     classes: &[ClassItem],
-    tab: Tab,
-    filters: &TaskFilters,
+    choices: &ListChoices,
     now: NaiveDateTime,
 ) -> ListView {
+    let (tab, filters) = (choices.tab, &choices.filters);
     let class_of = |id: &str| classes.iter().find(|c| c.id == id);
     let archived = |id: &str| class_of(id).is_some_and(|c| c.archived);
-    let groups = task_list(tasks, tab, filters, archived, now)
+    let grouped: Vec<(String, Vec<&TaskItem>)> = if choices.by_class {
+        group_by_class(&visible_tasks(tasks, tab, filters, archived), classes)
+    } else {
+        task_list(tasks, tab, filters, archived, now)
+            .into_iter()
+            .map(|g| (g.label.to_owned(), g.tasks))
+            .collect()
+    };
+    let groups = grouped
         .into_iter()
-        .map(|g| ListGroup {
-            label: g.label.into(),
-            rows: g
-                .tasks
+        .map(|(label, list)| ListGroup {
+            label,
+            rows: list
                 .into_iter()
                 .map(|t| {
                     let d = Deadline::of(t);
@@ -373,6 +382,7 @@ pub fn list_view(
         kind: filters.kind.map(|k| k.as_str().to_string()).unwrap_or_default(),
         kinds,
         include_archived: filters.include_archived,
+        by_class: choices.by_class,
         filter_count: filters.active_count(),
         empty: match (tab, filters.active_count()) {
             (_, n) if n > 0 => "Nothing matches these filters.".into(),
@@ -410,7 +420,7 @@ mod list_tests {
         exam.due = NaiveDate::from_ymd_opt(2026, 11, 20);
         exam.estimate_minutes = Some(90);
         let inbox = TaskItem::new("t2", "Buy pens");
-        let v = list_view(&[exam, inbox], &[bio], Tab::Open, &TaskFilters::default(), now());
+        let v = list_view(&[exam, inbox], &[bio], &ListChoices::default(), now());
         assert_eq!(v.groups[0].label, "Next 7 days");
         assert_eq!(v.groups[0].rows[0].meta, "Exam · Biology · Fri, Nov 20 · ~1 h 30");
         assert_eq!(v.groups[0].rows[0].due, "Due tomorrow");
@@ -429,7 +439,11 @@ mod list_tests {
         set_filter(&mut f, "subject", "");
         set_filter(&mut f, "kind", "");
         assert_eq!(f.active_count(), 1);
-        let v = list_view(&[], &[], Tab::Open, &f, now());
+        let filtered = ListChoices {
+            filters: f,
+            ..ListChoices::default()
+        };
+        let v = list_view(&[], &[], &filtered, now());
         assert_eq!(v.empty, "Nothing matches these filters.");
     }
 }

@@ -214,6 +214,27 @@ pub fn cleared_profile(profile: &crate::Profile) -> crate::Profile {
     next
 }
 
+/// The progress documents after "Clear all data": the web's empty ones
+/// (`emptyTrophyState`, `emptyXpState`, `emptyBossState`), written out rather
+/// than removed so another device reads "none", not "unknown", and can't put
+/// its own back. The pet isn't here: it stays.
+pub fn cleared_progress() -> [(&'static str, Value); 3] {
+    [
+        (
+            "trophies",
+            json!({"streak": 0, "trophies": [], "awarded": [], "counted": [], "missed": []}),
+        ),
+        (
+            "xp",
+            json!({"xp": 0, "seenLevel": 1, "credited": [], "creditDay": "", "creditSpent": 0}),
+        ),
+        (
+            "boss",
+            json!({"current": null, "won": 0, "lost": 0, "lastResult": null}),
+        ),
+    ]
+}
+
 /// What "Clear all data" would erase, in words, or `None` for nothing
 /// (iOS `describeClear`).
 pub fn describe_clear(classes: usize, tasks: usize, grades: usize, notes: usize) -> Option<String> {

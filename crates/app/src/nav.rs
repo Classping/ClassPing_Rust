@@ -82,6 +82,8 @@ pub enum Sheet {
     QuickTask,
     /// Importing a handout.
     Handout,
+    /// The open note's review outline and search.
+    StudyNote,
 }
 
 /// Something the student asked for, by key or by menu.

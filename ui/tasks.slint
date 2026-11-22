@@ -3,6 +3,8 @@
 // Layout only. Rust holds the draft (crates/domain/src/task_form.rs decides
 // what's valid); this file shows it and reports every change.
 
+
+import { TodayData, UpFirstCard } from "today.slint";
 import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, Pressable, PillButton, PillKind, PillPicker, TickBox, Icon, IconName } from "components.slint";
@@ -306,6 +308,7 @@ export struct TaskListData {
     kind: string,
     kinds: [Choice],
     include-archived: bool,
+    by-class: bool,
     filter-count: int,
     empty: string,
 }
@@ -397,6 +400,9 @@ export component TasksScreen inherits Rectangle {
     callback edit(string);
     callback add();
     callback open-trash();
+    callback later(string);
+    // For Up first, above the open list (iOS's compact card).
+    in property <TodayData> today;
     property <bool> options-open: false;
     ScrollView {
         VerticalLayout {
@@ -452,6 +458,20 @@ export component TasksScreen inherits Rectangle {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 12px;
+                    Text { text: "GROUP BY"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+                    HorizontalLayout {
+                        alignment: start;
+                        PillPicker {
+                            width: 340px;
+                            label: "Group by";
+                            options: [
+                                { title: "Due date", fill: Theme.input, ink: Theme.ink },
+                                { title: "Class", fill: Theme.input, ink: Theme.ink },
+                            ];
+                            selected: root.data.by-class ? 1 : 0;
+                            choose(i) => { root.filter("group", i == 1 ? "class" : "due"); }
+                        }
+                    }
                     Text { text: "CLASS"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
                     ChoiceRow {
                         items: root.data.subjects;
@@ -484,6 +504,14 @@ export component TasksScreen inherits Rectangle {
                         }
                     }
                 }
+            }
+            if root.data.tab != "done" && root.today.has-up-first: UpFirstCard {
+                compact: true;
+                data: root.today;
+                celebrating: root.celebrating-id != "" && root.celebrating-id == root.today.up-first-id;
+                done(id) => { root.tick(id); }
+                later(id) => { root.later(id); }
+                open(id) => { root.edit(id); }
             }
             if root.data.groups.length == 0: GlassCard {
                 min-height: 190px;

@@ -542,8 +542,10 @@ component DotCaps inherits HorizontalLayout {
 // Up first (iOS HomeSections `UpFirstCard`): the soonest open task on its
 // class's pastel, with Done and, when more is open, Later. The words open the
 // task; the buttons sit apart from them.
-component UpFirstCard inherits Rectangle {
+export component UpFirstCard inherits Rectangle {
     in property <TodayData> data;
+    // Smaller, for above the Tasks list.
+    in property <bool> compact: false;
     in property <bool> celebrating;
     callback done(string);
     callback later(string);
@@ -557,8 +559,8 @@ component UpFirstCard inherits Rectangle {
     opacity: root.celebrating ? 0.0 : 1.0;
     animate opacity { duration: Theme.reduce-motion ? 120ms : 350ms; delay: Theme.reduce-motion ? 0ms : 250ms; }
     body := VerticalLayout {
-        padding: 22px;
-        spacing: 14px;
+        padding: root.compact ? 18px : 22px;
+        spacing: root.compact ? 10px : 14px;
         if !root.data.has-up-first: VerticalLayout {
             spacing: 6px;
             DotCaps { text: "UP FIRST"; dot: Theme.good-ink; ink: Theme.good-ink; }
@@ -580,7 +582,7 @@ component UpFirstCard inherits Rectangle {
                 }
                 Text {
                     text: root.data.up-first-title;
-                    font-size: 22px;
+                    font-size: root.compact ? 18px : 22px;
                     font-weight: 700;
                     letter-spacing: -0.44px;
                     color: Theme.ink;
@@ -608,8 +610,8 @@ component UpFirstCard inherits Rectangle {
                 text: root.data.up-first-exam-ahead ? "Open" : (root.celebrating ? "Done!" : "\u{2713} Done");
                 label: root.data.up-first-exam-ahead ? "Open " + root.data.up-first-title : "Mark " + root.data.up-first-title + " done";
                 kind: PillKind.ink;
-                height: 50px;
-                font-size: 16px;
+                height: root.compact ? 40px : 50px;
+                font-size: root.compact ? 15px : 16px;
                 clicked => {
                     if root.data.up-first-exam-ahead {
                         root.open(root.data.up-first-id);
@@ -622,8 +624,8 @@ component UpFirstCard inherits Rectangle {
                 text: "Later";
                 label: "Show the next task";
                 kind: PillKind.neutral;
-                height: 50px;
-                font-size: 16px;
+                height: root.compact ? 40px : 50px;
+                font-size: root.compact ? 15px : 16px;
                 clicked => { root.later(root.data.up-first-id); }
             }
         }

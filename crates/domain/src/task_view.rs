@@ -7,9 +7,10 @@
 //! into Upcoming: unscheduled isn't far away.
 
 use chrono::NaiveDateTime;
+use serde_json::{Value, json};
 
 use crate::deadline::{Deadline, DueBucket, compare_tasks, days_until, due_bucket};
-use crate::model::{TaskItem, TaskKind};
+use crate::model::{ClassItem, TaskItem, TaskKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -132,15 +133,96 @@ pub fn task_list<'a>(
     is_archived: impl Fn(&str) -> bool,
     now: NaiveDateTime,
 ) -> Vec<TaskGroup<'a>> {
-    let visible: Vec<&TaskItem> = filter_tasks(tasks, f, is_archived)
+    display_groups(&visible_tasks(tasks, tab, f, is_archived), now)
+}
+
+/// Tasks under their class, classes by name, then the Inbox for work with no
+/// class or one that's gone (iOS `groupByCourse`; the web has no such view).
+pub fn group_by_class<'a>(tasks: &[&'a TaskItem], classes: &[ClassItem]) -> Vec<(String, Vec<&'a TaskItem>)> {
+    let mut known: Vec<&ClassItem> = classes.iter().filter(|c| c.deleted_at.is_none()).collect();
+    known.sort_by_key(|c| c.name.to_lowercase());
+    let sorted = |mut list: Vec<&'a TaskItem>| {
+        list.sort_by(|a, b| compare_tasks(a, b));
+        list
+    };
+    let mut out: Vec<(String, Vec<&TaskItem>)> = known
+        .iter()
+        .map(|c| {
+            let of = tasks.iter().copied().filter(|t| t.class_id == c.id).collect();
+            (c.name.clone(), sorted(of))
+        })
+        .collect();
+    let inbox = tasks
+        .iter()
+        .copied()
+        .filter(|t| !known.iter().any(|c| c.id == t.class_id))
+        .collect();
+    out.push(("Inbox".into(), sorted(inbox)));
+    out.retain(|(_, list)| !list.is_empty());
+    out
+}
+
+/// Filter and pick the tab, not grouped yet.
+pub fn visible_tasks<'a>(
+    tasks: &'a [TaskItem],
+    tab: Tab,
+    f: &TaskFilters,
+    is_archived: impl Fn(&str) -> bool,
+) -> Vec<&'a TaskItem> {
+    filter_tasks(tasks, f, is_archived)
         .into_iter()
         .filter(|t| match tab {
             Tab::Open => !t.done,
             Tab::Done => t.done,
             Tab::All => true,
         })
-        .collect();
-    display_groups(&visible, now)
+        .collect()
+}
+
+/// How the list looks, remembered on this device (iOS `@AppStorage` in
+/// `AssignmentsView`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ListChoices {
+    pub tab: Tab,
+    pub filters: TaskFilters,
+    pub by_class: bool,
+}
+
+impl ListChoices {
+    pub fn to_json(&self) -> String {
+        json!({
+            "tab": if self.tab == Tab::Done { "done" } else { "open" },
+            "subject": self.filters.subject,
+            "kind": self.filters.kind.map(|k| k.as_str()),
+            "includeArchived": self.filters.include_archived,
+            "byClass": self.by_class,
+        })
+        .to_string()
+    }
+
+    /// Anything unreadable is the ordinary open list. A class that's gone is
+    /// forgotten, or the list would be empty with no way to see why.
+    pub fn from_json(raw: &str, classes: &[ClassItem]) -> Self {
+        let Ok(v) = serde_json::from_str::<Value>(raw) else {
+            return Self::default();
+        };
+        let text = |k: &str| v.get(k).and_then(Value::as_str);
+        Self {
+            tab: if text("tab") == Some("done") {
+                Tab::Done
+            } else {
+                Tab::Open
+            },
+            filters: TaskFilters {
+                subject: text("subject")
+                    .filter(|id| classes.iter().any(|c| c.id == *id && c.deleted_at.is_none()))
+                    .map(str::to_owned),
+                kind: text("kind").map(TaskKind::parse),
+                include_archived: v.get("includeArchived").and_then(Value::as_bool).unwrap_or(true),
+            },
+            by_class: v.get("byClass").and_then(Value::as_bool).unwrap_or(false),
+        }
+    }
 }
 
 /// Open graded work: the sidebar badge. Reminders don't count as work.
@@ -167,6 +249,58 @@ mod tests {
             due_time: time.and_then(parse_time),
             ..TaskItem::new(id, id)
         }
+    }
+
+    #[test]
+    fn by_class_lists_classes_by_name_then_the_inbox() {
+        let classes = [
+            ClassItem::new("z", "Zoology"),
+            ClassItem::new("a", "art"),
+            ClassItem::new("e", "Empty"),
+        ];
+        let of = |id: &str, class: &str, due| TaskItem {
+            class_id: class.into(),
+            ..task(id, due, None)
+        };
+        let all = [
+            of("late", "z", Some("2026-03-20")),
+            of("none", "z", None),
+            of("soon", "z", Some("2026-03-12")),
+            of("paint", "a", None),
+            of("pens", "", None),
+            of("orphan", "gone", Some("2026-03-12")),
+        ];
+        let refs: Vec<&TaskItem> = all.iter().collect();
+        let got: Vec<(String, Vec<&str>)> = group_by_class(&refs, &classes)
+            .into_iter()
+            .map(|(l, t)| (l, t.iter().map(|t| t.id.as_str()).collect()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("art".to_owned(), vec!["paint"]),
+                ("Zoology".to_owned(), vec!["soon", "late", "none"]),
+                ("Inbox".to_owned(), vec!["orphan", "pens"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn choices_are_remembered_and_a_lost_class_is_forgotten() {
+        let classes = [ClassItem::new("bio", "Biology")];
+        let c = ListChoices {
+            tab: Tab::Done,
+            filters: TaskFilters {
+                subject: Some("bio".into()),
+                kind: Some(TaskKind::Exam),
+                include_archived: false,
+            },
+            by_class: true,
+        };
+        assert_eq!(ListChoices::from_json(&c.to_json(), &classes), c);
+        assert_eq!(ListChoices::from_json(&c.to_json(), &[]).filters.subject, None);
+        assert_eq!(ListChoices::from_json("junk", &classes), ListChoices::default());
+        assert_eq!(ListChoices::from_json("{}", &classes), ListChoices::default());
     }
 
     fn ids(g: &TaskGroup<'_>) -> Vec<String> {

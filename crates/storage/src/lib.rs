@@ -533,14 +533,22 @@ impl Database {
     /// every class, task, grade and note, Recently Deleted too, work days,
     /// study sessions and blocks, trophies, XP and the boss. The pet stays:
     /// its best tier was earned for good. `profile` is the one without its
-    /// term. One transaction, so it's all gone or all still here.
-    pub fn clear_planner(&mut self, profile: &Profile, now_ms: i64) -> Result<()> {
+    /// term; `progress` is what's left of trophies, XP and the boss. One transaction, so it's all gone or all still here.
+    pub fn clear_planner(
+        &mut self,
+        profile: &Profile,
+        progress: &[(&str, serde_json::Value)],
+        now_ms: i64,
+    ) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM notes; DELETE FROM grades; DELETE FROM study_sessions;
              DELETE FROM tasks; DELETE FROM classes;
              DELETE FROM kept WHERE key <> 'pet';",
         )?;
+        for (key, empty) in progress {
+            write_kept(&tx, key, empty, now_ms)?;
+        }
         write_profile(&tx, profile, now_ms)?;
         tx.commit()?;
         Ok(())
@@ -1900,10 +1908,12 @@ mod tests {
             username: "Sam".into(),
             ..Profile::default()
         };
-        db.clear_planner(&p, 2).unwrap();
+        db.clear_planner(&p, &[("xp", serde_json::json!({"xp": 0}))], 2)
+            .unwrap();
         assert!(db.classes().unwrap().is_empty() && db.tasks().unwrap().is_empty());
         let kept = db.kept().unwrap();
-        assert!(kept.contains_key("pet") && !kept.contains_key("xp"));
+        assert!(kept.contains_key("pet"));
+        assert_eq!(kept["xp"], serde_json::json!({"xp": 0}));
         assert_eq!(db.profile().unwrap().username, "Sam");
         assert_ne!(
             db.planner_version().unwrap(),

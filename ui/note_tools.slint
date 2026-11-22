@@ -2,12 +2,13 @@
 // an assignment for its class (QuickTaskSheet). Layout only: Rust
 // (crates/app/src/note_tools.rs) fills the NoteTools global (notes.slint).
 
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
-import { NoteTools, NoteToolsData, NoteBlock, NoteReaderView } from "notes.slint";
+import { GlassCard } from "components.slint";
+import { NoteTools, NoteToolsData, NoteBlock, NoteReaderView, StudyRow } from "notes.slint";
 
 // The original or the suggestion, as the reader draws it.
 component Side inherits VerticalLayout {
@@ -27,7 +28,11 @@ component Side inherits VerticalLayout {
             VerticalLayout {
                 padding: 14px;
                 alignment: start;
-                NoteReaderView { blocks: root.blocks; live: false; }
+                NoteReaderView {
+                    blocks: root.blocks;
+                    live: false;
+                    link(u) => { NoteTools.open-link(u); }
+                }
             }
         }
     }
@@ -106,6 +111,96 @@ export component TidySheet inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             PillButton { text: root.d.tidy-changed ? "Discard" : "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
             if root.d.tidy-changed: PillButton { text: "Apply"; clicked => { NoteTools.apply-tidy(); } }
+        }
+    }
+}
+
+// One thing to learn, with its answer hidden until asked for.
+component StudyCard inherits Rectangle {
+    in property <StudyRow> item;
+    callback copy(string);
+    property <bool> revealed: false;
+    property <bool> copied: false;
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    min-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Text { text: root.item.body; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
+        if root.item.answer != "" && root.revealed: Text { text: root.item.answer; font-size: 15px; font-weight: 700; color: Theme.good-ink; wrap: word-wrap; }
+        if !root.item.verified: Text { text: "Check this against the original."; font-size: 13px; font-weight: 600; color: Theme.warn-ink; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.item.page; font-size: 13px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
+            if root.item.answer != "": PillButton { text: root.revealed ? "Hide answer" : "Show answer"; kind: PillKind.soft; height: 34px; font-size: 13px; clicked => { root.revealed = !root.revealed; } }
+            PillButton {
+                text: root.copied ? "Copied" : "Copy";
+                label: "Copy with its source";
+                kind: PillKind.neutral;
+                height: 34px;
+                font-size: 13px;
+                clicked => {
+                    root.copy(root.item.citation);
+                    root.copied = true;
+                }
+            }
+        }
+    }
+}
+
+export component StudyNoteSheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    callback dismiss();
+    // Slint copies from a text input, so a hidden one holds the words.
+    clipboard := TextInput { x: -2000px; width: 10px; height: 10px; visible: false; read-only: true; }
+    function put(t: string) {
+        clipboard.text = t;
+        clipboard.select-all();
+        clipboard.copy();
+    }
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Study this note";
+        sheet-width: 720px;
+        dismiss => { root.dismiss(); }
+        LineEdit {
+            text: root.d.query;
+            placeholder-text: "Search this note";
+            accessible-label: "Search this note";
+            font-size: 15px;
+            edited(t) => { NoteTools.study-search(t); }
+        }
+        if root.d.query == "": Text {
+            text: "Copied from your note, nothing is made up. Test yourself with the questions.";
+            font-size: 14px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            preferred-height: max(160px, min(list.preferred-height, root.height - 320px));
+            list := VerticalLayout {
+                padding-right: 14px;
+                spacing: 10px;
+                alignment: start;
+                if root.d.query != "" && root.d.hits.length == 0: Text { text: "No matching text found."; font-size: 15px; color: Theme.ink; }
+                if root.d.query == "" && root.d.sections.length == 0: Text {
+                    text: "No definitions or examples were found in this note. Lines like \"Osmosis is the movement of water…\" become review questions.";
+                    font-size: 15px;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+                for s in (root.d.query == "" ? root.d.sections : root.d.hits): VerticalLayout {
+                    spacing: 8px;
+                    if s.heading != "": Text { text: s.heading; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
+                    StudyCard { item: s; copy(t) => { root.put(t); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Done"; kind: PillKind.soft; clicked => { root.dismiss(); } }
         }
     }
 }

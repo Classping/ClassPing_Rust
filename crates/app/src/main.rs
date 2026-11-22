@@ -117,9 +117,8 @@ struct State {
     capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
-    /// The Tasks screen's tab and filters, kept while the app is open.
-    task_tab: classping_domain::task_view::Tab,
-    task_filters: classping_domain::task_view::TaskFilters,
+    /// The Tasks screen's tab, filters and grouping, remembered on this device.
+    task_choices: classping_domain::task_view::ListChoices,
     settings: settings::Form,
     /// Profile's extra cards: clearing, email, the review, the account.
     more: profile_more::More,
@@ -344,8 +343,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handout_inbox: handout::Inbox::default(),
         handout_turn: 0,
         undo: None,
-        task_tab: Default::default(),
-        task_filters: Default::default(),
+        task_choices: Default::default(),
         settings: settings::Form::default(),
         more: profile_more::More::default(),
         restore: None,
@@ -383,6 +381,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .import(&sample::classes(), &sample::tasks(now().date()), now_ms())?;
         state.reload()?;
     }
+    load_task_choices(&mut state);
     if let Ok(theme) = std::env::var("CLASSPING_THEME") {
         // Dev-only: open in "dark" or "ocean" (or "dark-ocean") for screenshots.
         state.profile.theme = if theme.contains("dark") {
@@ -442,6 +441,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "handout" => handout::demo(&window, &mut s),
             // The open note's sheets (with CLASSPING_NOTE).
             "tidy" => note_tools::open_tidy(&window, &mut s),
+            "study-note" => note_tools::open_study(&window, &mut s),
             "quick-reminder" => note_tools::open_quick(&window, &mut s, true),
             "quick-assignment" => note_tools::open_quick(&window, &mut s, false),
             // "capture" reads CLASSPING_TEXT, or a sentence with a question.
@@ -2143,6 +2143,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Tidy => Sheet::Tidy,
         nav::Sheet::QuickTask => Sheet::QuickTask,
         nav::Sheet::Handout => Sheet::Handout,
+        nav::Sheet::StudyNote => Sheet::StudyNote,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -3170,6 +3171,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                         .unwrap_or_else(|error| error.into_inner())
                         .needs_adoption = false;
                     profile_more::forget_account(&mut state);
+                    load_task_choices(&mut state);
                 }
                 Err(error) => {
                     state.auth.lock().unwrap_or_else(|error| error.into_inner()).error =
@@ -3315,7 +3317,8 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_tasks_tab(move |t| {
             let mut s = st.borrow_mut();
-            s.task_tab = tasks::parse_tab(&t);
+            s.task_choices.tab = tasks::parse_tab(&t);
+            save_task_choices(&s);
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
             }
@@ -3325,7 +3328,12 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_tasks_filter(move |f, id| {
             let mut s = st.borrow_mut();
-            tasks::set_filter(&mut s.task_filters, &f, &id);
+            if f == "group" {
+                s.task_choices.by_class = id == "class";
+            } else {
+                tasks::set_filter(&mut s.task_choices.filters, &f, &id);
+            }
+            save_task_choices(&s);
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
             }
@@ -3344,8 +3352,27 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
+const TASK_CHOICES: &str = "tasks.view";
+
+/// Kept in the open planner's own file, so one account's class filter never
+/// meets another account's classes. Never synced.
+fn save_task_choices(s: &State) {
+    report(s.db.save_device_setting(TASK_CHOICES, &s.task_choices.to_json()));
+}
+
+fn load_task_choices(s: &mut State) {
+    s.task_choices = match s.db.device_setting(TASK_CHOICES) {
+        Ok(Some(raw)) => classping_domain::task_view::ListChoices::from_json(&raw, &s.classes),
+        Ok(None) => Default::default(),
+        Err(e) => {
+            report::<()>(Err(e));
+            Default::default()
+        }
+    };
+}
+
 fn show_task_list(w: &AppWindow, s: &State) {
-    let v = tasks::list_view(&s.tasks, &s.classes, s.task_tab, &s.task_filters, now());
+    let v = tasks::list_view(&s.tasks, &s.classes, &s.task_choices, now());
     w.set_task_list(TaskListData {
         groups: model(
             v.groups
@@ -3376,6 +3403,7 @@ fn show_task_list(w: &AppWindow, s: &State) {
         kind: v.kind.into(),
         kinds: choices(v.kinds),
         include_archived: v.include_archived,
+        by_class: v.by_class,
         filter_count: v.filter_count as i32,
         empty: v.empty.into(),
     });

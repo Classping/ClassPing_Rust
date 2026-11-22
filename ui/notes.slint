@@ -99,6 +99,18 @@ export struct NoteStatus {
 // One line of a tidy's comparison: "same", "add" or "del".
 export struct DiffRow { kind: string, text: string }
 
+// A definition, example or question copied out of the note, or a search hit.
+export struct StudyRow {
+    heading: string,
+    body: string,
+    answer: string,
+    // "Page 2", or empty when the note has no pages.
+    page: string,
+    verified: bool,
+    // What Copy puts on the clipboard.
+    citation: string,
+}
+
 export struct NoteToolsData {
     tidy-changed: bool,
     tidy-summary: string,
@@ -116,6 +128,11 @@ export struct NoteToolsData {
     quick-time: string,
     quick-ready: bool,
     error: string,
+    // ── the review outline (handout_study.rs) ──
+    can-study: bool,
+    query: string,
+    sections: [StudyRow],
+    hits: [StudyRow],
 }
 
 // The open note's tools (crates/app/src/note_tools.rs).
@@ -129,6 +146,9 @@ export global NoteTools {
     callback quick(bool);
     callback quick-field(string, string);
     callback quick-add();
+    callback open-link(string);
+    callback study();
+    callback study-search(string);
 }
 
 // A round icon button in the note's header.
@@ -381,6 +401,7 @@ component NoteSourceEditor inherits VerticalLayout {
             horizontal-stretch: 1;
             overflow: elide;
         }
+        if NoteTools.data.can-study: PillButton { text: "Study"; label: "Study this note: a review outline and search"; kind: PillKind.soft; height: 30px; font-size: 13px; clicked => { NoteTools.study(); } }
         if NoteTools.data.can-undo-tidy: PillButton { text: "Undo tidy"; kind: PillKind.soft; height: 30px; font-size: 13px; clicked => { NoteTools.undo-tidy(); } }
         if NoteTools.data.near: PillButton { text: "New page"; kind: PillKind.soft; height: 30px; font-size: 13px; clicked => { NoteTools.new-page(); } }
         if root.status.count != "": Text {
