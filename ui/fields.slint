@@ -193,6 +193,7 @@ export component TextArea inherits Rectangle {
         visible: input.text == "" && input.preedit-text == "";
         text: root.placeholder-text;
         font-size: root.font-size;
+        font-family: input.font-family;
         color: Theme.muted;
         wrap: word-wrap;
         accessible-role: none;

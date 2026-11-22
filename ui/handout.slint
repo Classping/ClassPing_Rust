@@ -5,7 +5,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { PillButton, PillKind, TickBox } from "components.slint";
+import { IconName, PillButton, PillKind, TickBox } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, FormError } from "forms.slint";
 import { Choice } from "tasks.slint";
@@ -66,10 +66,13 @@ component FoundCard inherits Rectangle {
     col := HorizontalLayout {
         padding: 12px;
         spacing: 8px;
-        TickBox {
-            label: (root.item.on ? "Leave out " : "Include ") + root.item.title;
-            checked: root.item.on;
-            clicked => { Handout.toggle(root.index); }
+        VerticalLayout {
+            alignment: start;
+            TickBox {
+                label: (root.item.on ? "Leave out " : "Include ") + root.item.title;
+                checked: root.item.on;
+                clicked => { Handout.toggle(root.index); }
+            }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -77,7 +80,21 @@ component FoundCard inherits Rectangle {
             opacity: root.item.on ? 1 : 0.65;
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: root.item.kind; width: 86px; font-size: 13.5px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
+                // The kind in its own colours, as on Tasks.
+                VerticalLayout {
+                    width: 92px;
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            height: 24px;
+                            width: kind-text.preferred-width + 18px;
+                            border-radius: 12px;
+                            background: root.item.kind == "Exam" ? Theme.warn-soft : root.item.kind == "Quiz" ? Theme.info-soft : Theme.surface-2;
+                            kind-text := Text { text: root.item.kind; font-size: 12.5px; font-weight: 700; color: root.item.kind == "Exam" ? Theme.warn-ink : root.item.kind == "Quiz" ? Theme.info-ink : Theme.muted; }
+                        }
+                    }
+                }
                 TextBox { text: root.item.title; accessible-label: "Title"; font-size: 14px; horizontal-stretch: 3; edited(t) => { Handout.edit(root.index, "title", t); } }
                 TextBox { text: root.item.due; placeholder-text: "YYYY-MM-DD"; accessible-label: "Due date"; font-size: 14px; horizontal-stretch: 1; edited(t) => { Handout.edit(root.index, "due", t); } }
             }
@@ -114,6 +131,7 @@ export component HandoutSheet inherits Rectangle {
                 spacing: 10px;
                 PillButton {
                     text: root.d.busy ? "Reading the file…" : "Open a PDF or text file";
+                    icon: IconName.doc;
                     kind: PillKind.soft;
                     enabled: !root.d.busy;
                     clicked => { Handout.choose-file(); }
@@ -138,9 +156,10 @@ export component HandoutSheet inherits Rectangle {
                 alignment: start;
                 Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.muted; overflow: elide; }
                 Caps { text: "CLASS"; }
-                ScrollView {
-                    height: 44px;
-                    HorizontalLayout {
+                Flickable {
+                    height: 40px;
+                    content-width: class-chips.preferred-width;
+                    class-chips := HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
                         for c in root.d.classes: Chip { text: c.label; on: root.d.class-id == c.id; clicked => { Handout.pick("class", c.id); } }
@@ -173,7 +192,7 @@ export component HandoutSheet inherits Rectangle {
                     if (root.d.reviewing) { Handout.back(); } else { root.dismiss(); }
                 }
             }
-            if !root.d.reviewing: PillButton { text: "Find dated work"; enabled: !root.d.busy; clicked => { Handout.review(); } }
+            if !root.d.reviewing: PillButton { text: "Find dated work"; icon: IconName.search; enabled: !root.d.busy; clicked => { Handout.review(); } }
             if root.d.reviewing: PillButton { text: root.d.save-label; clicked => { Handout.save(); } }
         }
     }

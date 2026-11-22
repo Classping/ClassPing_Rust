@@ -70,17 +70,26 @@ export component Chip inherits Pressable {
     label: text;
     // Off for a chip that does something once ("Snooze: 1 hour").
     in property <bool> choice: true;
+    // What an unchosen chip rests on; a tinted panel needs the card.
+    in property <color> rest: Theme.input;
+    // iOS fills some choices with ink (Quick add's kinds), and "Silent" with
+    // a quiet grey: it's the absence of a sound.
+    in property <bool> inked: false;
+    in property <bool> quiet: false;
     accessible-checkable: root.choice;
     accessible-checked: on;
     // The deep end of the hero gradient, not the raw brand: white on #E85D8A
     // is 3.30:1, below AA for this 14px label.
-    background: on ? Theme.hero-from : (self.hovered ? Theme.surface-2 : Theme.input);
+    background: on ? (root.quiet ? Theme.line-strong : root.inked ? Theme.ink : Theme.hero-from) : (self.hovered ? Theme.surface-2 : root.rest);
     animate background { duration: Theme.reduce-motion ? 0ms : 150ms; }
+    // On black a resting chip and the panel under it are nearly one shade.
+    border-width: Theme.dark && !root.on ? 1px : 0px;
+    border-color: Theme.glass-border;
     chip-text := Text {
         text: root.text;
         font-size: 14px;
         font-weight: 600;
-        color: root.on ? Theme.on-brand : Theme.ink;
+        color: !root.on || root.quiet ? Theme.ink : root.inked ? Theme.canvas : Theme.on-brand;
     }
 }
 

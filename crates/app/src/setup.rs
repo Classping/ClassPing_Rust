@@ -19,8 +19,8 @@ use classping_domain::term_setup;
 use slint::ComponentHandle;
 
 use crate::{
-    AppWindow, Paste, PasteData, PasteRowData, State, TermSetup, TermSetupData, model, nav, new_id, now,
-    now_ms, refresh, report, settings, show_class_editor, show_place,
+    AppWindow, Paste, PasteData, PasteRowData, State, TermSetup, TermSetupData, nav, new_id, now, now_ms,
+    refresh, report, rows, settings, show_class_editor, show_place,
 };
 
 #[derive(Debug, Default, Clone)]
@@ -122,7 +122,7 @@ pub fn decline_term(w: &AppWindow, s: &mut State) {
 pub fn show_paste(w: &AppWindow, s: &State) {
     let Some(o) = &s.paste else { return };
     let existing = existing_slots(&s.classes);
-    let rows: Vec<PasteRowData> = o
+    let list: Vec<PasteRowData> = o
         .rows
         .iter()
         .map(|r| {
@@ -146,7 +146,7 @@ pub fn show_paste(w: &AppWindow, s: &State) {
     w.global::<Paste>().set_data(PasteData {
         text: o.text.clone().into(),
         reviewing: !o.rows.is_empty(),
-        rows: model(rows),
+        rows: rows::keep(&w.global::<Paste>().get_data().rows, list),
         group: o.group,
         count: count as i32,
         can_add: count > 0 && !blocked,

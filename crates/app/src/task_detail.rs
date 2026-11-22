@@ -25,11 +25,11 @@ use classping_domain::study_scheduler::{
 use classping_domain::typed::{day_text, parse_day};
 use classping_domain::{DayIndex, TaskItem, TaskKind, device_fields, task_reminders};
 use serde_json::Value;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, ModelRc, SharedString};
 
 use crate::{
-    AppWindow, LeadRow, LinkRow, State, SubtaskRow, TaskDetail, TaskDetailData, clock, model, nav, new_id,
-    now, now_ms, offer_undo, refresh, report, show_notes, show_place, study,
+    AppWindow, LeadRow, LinkRow, State, SubtaskRow, TaskDetail, TaskDetailData, clock, nav, new_id, now,
+    now_ms, offer_undo, refresh, report, rows, show_notes, show_place, study,
 };
 
 pub const EXAMPLES: &str = "planningTrainingExamples";
@@ -113,8 +113,9 @@ pub fn linkable<'a>(notes: &'a [Note], task: &TaskItem) -> Vec<&'a Note> {
         .collect()
 }
 
-fn link_rows(notes: Vec<&Note>) -> slint::ModelRc<LinkRow> {
-    model(
+fn link_rows(old: &ModelRc<LinkRow>, notes: Vec<&Note>) -> ModelRc<LinkRow> {
+    rows::keep(
+        old,
         notes
             .into_iter()
             .map(|n| LinkRow {
@@ -154,6 +155,9 @@ pub fn show(w: &AppWindow, s: &State) {
         .filter(|n| n.deleted_at.is_none() && n.task_id.as_deref() == Some(t.id.as_str()))
         .collect();
     let preview = open.preview.as_ref();
+    // Lists are brought up to date in place: the clock redraws this sheet
+    // every 30 seconds, and a rebuilt row would drop the keyboard.
+    let old = w.global::<TaskDetail>().get_data();
 
     w.global::<TaskDetail>().set_data(TaskDetailData {
         id: t.id.clone().into(),
@@ -184,7 +188,8 @@ pub fn show(w: &AppWindow, s: &State) {
         rem_on: rem.on,
         rem_hint: rem.hint.into(),
         rem_controls: rem.show_controls,
-        leads: model(
+        leads: rows::keep(
+            &old.leads,
             rem.leads
                 .iter()
                 .map(|(m, label, on)| LeadRow {
@@ -196,7 +201,8 @@ pub fn show(w: &AppWindow, s: &State) {
         ),
         lead_caption: rem.lead_caption.into(),
         snoozed: rem.snoozed.unwrap_or_default().into(),
-        snooze_choices: model(
+        snooze_choices: rows::keep(
+            &old.snooze_choices,
             SNOOZE_PRESETS
                 .iter()
                 .map(|(_, label)| SharedString::from(*label))
@@ -267,7 +273,8 @@ pub fn show(w: &AppWindow, s: &State) {
         st_adjust_text: open.adjust.clone().unwrap_or_default().into(),
         st_can_plan: est.remaining > 0 && pending.is_empty() && preview.is_none(),
         st_dated: t.due.is_some(),
-        blocks: model(
+        blocks: rows::keep(
+            &old.blocks,
             pending
                 .iter()
                 .map(|b| LinkRow {
@@ -291,10 +298,11 @@ pub fn show(w: &AppWindow, s: &State) {
             })
             .unwrap_or_default()
             .into(),
-        preview_rows: model(preview.map(preview_rows).unwrap_or_default()),
+        preview_rows: rows::keep(&old.preview_rows, preview.map(preview_rows).unwrap_or_default()),
         preview_ok: preview.is_some_and(|p| !p.blocks.is_empty()),
 
-        steps: model(
+        steps: rows::keep(
+            &old.steps,
             t.subtasks
                 .iter()
                 .map(|x| SubtaskRow {
@@ -309,8 +317,8 @@ pub fn show(w: &AppWindow, s: &State) {
             format!("{done_steps}/{}", t.subtasks.len())
         }
         .into(),
-        linked: link_rows(linked),
-        linkable: link_rows(linkable(&s.notes, t)),
+        linked: link_rows(&old.linked, linked),
+        linkable: link_rows(&old.linkable, linkable(&s.notes, t)),
     });
 }
 

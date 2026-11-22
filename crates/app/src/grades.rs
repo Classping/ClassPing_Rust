@@ -337,6 +337,9 @@ pub fn data(
         out.panel_initials = p.initials.into();
         out.panel_color = p.color as i32;
         out.panel_sub = p.sub.into();
+        out.panel_average = p.average.into();
+        out.panel_bar = p.bar as f32;
+        out.panel_note = p.note.into();
         out.panel_letter = p.letter.into();
         out.panel_points = p.points.into();
         out.chips = model(

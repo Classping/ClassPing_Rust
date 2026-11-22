@@ -7,7 +7,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { Pressable, PillButton, PillKind } from "components.slint";
+import { Dev } from "nav.slint";
+import { IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Choice } from "tasks.slint";
 import { Chip, Field, FormError, Swatches, Toggle } from "forms.slint";
@@ -170,6 +171,7 @@ export component ClassEditor inherits Rectangle {
     dismiss => { root.dismiss(); }
 
     ScrollView {
+        content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
         preferred-height: min(form.preferred-height, root.height - 220px);
         min-height: 200px;
         form := VerticalLayout {
@@ -178,7 +180,7 @@ export component ClassEditor inherits Rectangle {
             if root.data.added != "": Text { text: root.data.added; font-size: 14.5px; font-weight: 600; color: Theme.good-ink; wrap: word-wrap; }
             if !root.data.editing: HorizontalLayout {
                 alignment: start;
-                PillButton { text: "Have your timetable? Paste it"; kind: PillKind.soft; height: 38px; font-size: 14px; clicked => { root.paste(); } }
+                PillButton { text: "Have your timetable? Paste it"; icon: IconName.import; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { root.paste(); } }
             }
             HorizontalLayout {
                 spacing: 12px;
@@ -261,6 +263,7 @@ export component ClassEditor inherits Rectangle {
                     alignment: start;
                     PillButton {
                         text: "Add another meeting time";
+                        icon: IconName.plus;
                         kind: PillKind.soft;
                         clicked => { root.add-meeting(); }
                     }
@@ -342,7 +345,8 @@ export component ClassEditor inherits Rectangle {
         spacing: 10px;
         if root.data.editing: PillButton {
             text: "Delete class";
-            kind: PillKind.soft;
+            icon: IconName.trash;
+            kind: PillKind.danger;
             clicked => { root.delete(); }
         }
         Rectangle { horizontal-stretch: 1; }

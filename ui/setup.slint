@@ -7,7 +7,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { Pressable, PillButton, PillKind, TickBox } from "components.slint";
+import { IconName, PillButton, PillKind, TickBox } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Field, FormError, Toggle } from "forms.slint";
 
@@ -124,10 +124,14 @@ component RowCard inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             spacing: 6px;
-            TickBox {
-                label: (root.item.selected ? "Leave out row " : "Include row ") + (root.index + 1);
-                checked: root.item.selected;
-                clicked => { Paste.toggle-row(root.index); }
+            // Level with the fields, not with their labels.
+            VerticalLayout {
+                alignment: end;
+                TickBox {
+                    label: (root.item.selected ? "Leave out row " : "Include row ") + (root.index + 1);
+                    checked: root.item.selected;
+                    clicked => { Paste.toggle-row(root.index); }
+                }
             }
             Cell { horizontal-stretch: 3; label: "Course"; line: root.index; at: 0; text: root.item.name; }
             Cell { horizontal-stretch: 2; label: "Days"; line: root.index; at: 1; text: root.item.days; }
@@ -141,8 +145,15 @@ component RowCard inherits Rectangle {
             Cell { horizontal-stretch: 2; label: "Teacher"; line: root.index; at: 5; text: root.item.instructor; }
             Cell { horizontal-stretch: 1; label: "Credits"; line: root.index; at: 6; text: root.item.credits; }
         }
-        if root.item.problem != "": Text { text: root.item.problem; font-size: 13px; font-weight: 600; color: Theme.danger-ink; wrap: word-wrap; }
-        if root.item.repeated: Text { text: "This meeting already exists. Keep it unchecked to avoid adding another copy."; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        // Under the fields they're about.
+        if root.item.problem != "": HorizontalLayout {
+            padding-left: 50px;
+            Text { text: root.item.problem; font-size: 13.5px; font-weight: 600; color: Theme.danger-ink; wrap: word-wrap; }
+        }
+        if root.item.repeated: HorizontalLayout {
+            padding-left: 50px;
+            Text { text: "This meeting already exists. Keep it unchecked to avoid adding another copy."; font-size: 13.5px; color: Theme.muted; wrap: word-wrap; }
+        }
     }
 }
 
@@ -164,8 +175,10 @@ export component PasteSheet inherits Rectangle {
                 wrap: word-wrap;
             }
             TextArea {
+                // Columns only line up in a fixed-width face (iOS uses one).
+                font-family: "Menlo";
                 text: root.d.text;
-                placeholder-text: "Paste your timetable here";
+                placeholder-text: "Course     Days      Start      End        Room\nBiology    Mon/Wed   9:00 AM    10:00 AM   Science 204";
                 accessible-label: "Timetable text";
                 font-size: 14px;
                 min-height: 190px;
@@ -173,7 +186,7 @@ export component PasteSheet inherits Rectangle {
             }
             HorizontalLayout {
                 alignment: start;
-                PillButton { text: "Use example table"; kind: PillKind.soft; height: 36px; font-size: 14px; clicked => { Paste.example(); } }
+                PillButton { text: "Use example table"; icon: IconName.grid; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { Paste.example(); } }
             }
             Text {
                 text: "Without headers, use this order: Course, Days, Start, End, Room, Teacher, Credits. Your pasted text is processed on this device.";

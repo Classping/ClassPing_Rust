@@ -6,6 +6,9 @@
 // Dev-only: snapshots open the disclosures a click would (crates/app/src/dev.rs).
 export global Dev {
     in property <bool> open: false;
+    // Start a long screen or sheet scrolled to its end: macOS won't make a
+    // window taller than the display, so its foot couldn't be rendered.
+    in property <bool> bottom: false;
 }
 
 export enum Screen { today, notes, tasks, grades, settings, about, trash, week }

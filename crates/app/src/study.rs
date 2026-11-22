@@ -84,6 +84,8 @@ pub struct SheetView {
     pub caption: String,
     /// The ring's arc as Slint path commands, in a 180×180 box.
     pub ring: String,
+    /// How much of the block has gone, 0 to 1 (focus mode's line).
+    pub progress: f32,
     pub is_break: bool,
     /// 0 done, 1 current, 2 still ahead.
     pub dots: Vec<i32>,
@@ -146,6 +148,7 @@ pub fn sheet_view(run: &Run, now_ms: i64) -> SheetView {
         clock: v.clock,
         caption: v.clock_caption,
         ring: ring_path(v.progress),
+        progress: v.progress.clamp(0.0, 1.0),
         is_break: v.is_break,
         dots: v
             .dots

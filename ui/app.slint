@@ -183,6 +183,7 @@ export component AppWindow inherits Window {
     in property <NoteStatus> note-status;
     in property <TaskEditorData> task-editor;
     in property <bool> task-can-repeat;
+    in property <string> task-due-words;
     // The Tasks screen's view options panel.
     in-out property <bool> task-options;
     in property <[TrashRow]> trash-rows;
@@ -797,6 +798,7 @@ export component AppWindow inherits Window {
             height: root.height;
             data: root.task-editor;
             can-repeat: root.task-can-repeat;
+            due-words: root.task-due-words;
             dismiss => { root.close-sheet(); }
             field(f, t) => { root.task-field(f, t); }
             pick(f, id) => { root.task-pick(f, id); }

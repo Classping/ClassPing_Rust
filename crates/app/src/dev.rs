@@ -15,6 +15,7 @@ pub fn apply(w: &AppWindow, s: &mut State, states: &str) {
         match state {
             // Open every "See exactly what changed", answer and class card.
             "open" => w.global::<Dev>().set_open(true),
+            "bottom" => w.global::<Dev>().set_bottom(true),
             "options" => w.set_task_options(true),
             "widgets" => {
                 s.task_choices.widgets = true;

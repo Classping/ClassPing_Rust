@@ -16,8 +16,8 @@ use classping_storage::ImportWrite;
 use slint::ComponentHandle;
 
 use crate::{
-    AppWindow, Choice, Handout, HandoutData, HandoutRow, State, active_classes, model, nav, new_id, now,
-    now_ms, pdf, refresh, report, show_place, when_free,
+    AppWindow, Choice, Handout, HandoutData, HandoutRow, State, active_classes, nav, new_id, now, now_ms,
+    pdf, refresh, report, rows, show_place, when_free,
 };
 
 const MAX_TEXT_BYTES: u64 = 1024 * 1024;
@@ -57,12 +57,14 @@ pub fn show(w: &AppWindow, s: &State) {
         id: c.id.into(),
         label: c.name.into(),
     }));
+    // A tick redraws the rows in place, so none of them flashes or loses focus.
+    let old = w.global::<Handout>().get_data();
     w.global::<Handout>().set_data(HandoutData {
         text: o.text.clone().into(),
         name: o.name.clone().into(),
         reviewing: o.reviewing,
         busy: o.busy,
-        classes: model(classes),
+        classes: rows::keep(&old.classes, classes),
         class_id: o.class_id.clone().into(),
         format: o.format.clone().into(),
         format_hint: if o.class_id.is_empty() {
@@ -80,7 +82,8 @@ pub fn show(w: &AppWindow, s: &State) {
             1 => "Found 1 item".into(),
             n => format!("Found {n} items").into(),
         },
-        rows: model(
+        rows: rows::keep(
+            &old.rows,
             o.rows
                 .iter()
                 .map(|r| HandoutRow {

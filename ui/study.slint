@@ -7,7 +7,7 @@
 
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { Pressable, PillButton, PillKind } from "components.slint";
+import { Pressable, PillButton, PillKind, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip } from "forms.slint";
 
@@ -34,6 +34,8 @@ export struct StudyData {
     clock: string,
     caption: string,
     ring: string,
+    // How much of the block has gone, 0 to 1.
+    progress: float,
     is-break: bool,
     // 0 done, 1 current, 2 ahead.
     dots: [int],
@@ -135,7 +137,7 @@ component Ring inherits Rectangle {
         viewbox-width: 180;
         viewbox-height: 180;
         commands: root.arc;
-        stroke: root.is-break ? Theme.good : Theme.brand;
+        stroke: root.is-break ? Theme.good-fill : Theme.hero-from;
         stroke-width: 11px;
         stroke-line-cap: round;
     }
@@ -293,6 +295,7 @@ export component StudySheet inherits Rectangle {
                     for s in root.data.sounds: Chip {
                         text: s.label;
                         on: s.id == root.data.sound;
+                        quiet: s.id == "";
                         accessible-label: s.hint == "" ? s.label : s.label + ", " + s.hint;
                         horizontal-stretch: 1;
                         clicked => { root.sound(s.id); }
@@ -300,7 +303,7 @@ export component StudySheet inherits Rectangle {
                 }
             }
             if root.data.sound-error != "": Text { text: root.data.sound-error; font-size: 13px; color: Theme.danger-ink; wrap: word-wrap; }
-            PillButton { text: root.data.start-label; height: 50px; clicked => { root.begin(); } }
+            PillButton { text: root.data.start-label; icon: IconName.timer; height: 50px; clicked => { root.begin(); } }
             PillButton { text: "Not now"; kind: PillKind.soft; clicked => { root.dismiss(); } }
         }
 
@@ -316,7 +319,7 @@ export component StudySheet inherits Rectangle {
                     width: d == 1 ? 20px : 8px;
                     height: 6px;
                     border-radius: 3px;
-                    background: d == 0 ? Theme.brand : d == 1 ? (root.data.is-break ? Theme.good : Theme.brand) : Theme.line-strong;
+                    background: d == 0 ? Theme.hero-from : d == 1 ? (root.data.is-break ? Theme.good-fill : Theme.hero-from) : Theme.line-strong;
                     animate width { duration: Theme.reduce-motion ? 0ms : 200ms; }
                 }
             }
@@ -333,7 +336,7 @@ export component StudySheet inherits Rectangle {
             }
             if root.done: VerticalLayout {
                 spacing: 10px;
-                if root.data.can-finish: PillButton { text: "Mark it done"; height: 50px; clicked => { root.finish(); } }
+                if root.data.can-finish: PillButton { text: "Mark it done"; icon: IconName.check; height: 50px; clicked => { root.finish(); } }
                 PillButton { text: "Another session"; kind: PillKind.soft; clicked => { root.again(); } }
                 PillButton { text: "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
             }
@@ -372,14 +375,35 @@ export component StudySheet inherits Rectangle {
                 text: root.data.clock;
                 font-size: 72px;
                 font-weight: 600;
-                color: root.data.is-break ? Theme.good : Theme.brand-ink;
+                color: root.data.is-break ? Theme.good-ink : Theme.brand-ink;
                 horizontal-alignment: center;
+            }
+            // A thin line for the block (iOS `zenFace`).
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 10px;
+                padding-bottom: 18px;
+                Rectangle {
+                    width: 260px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.surface-2;
+                    accessible-role: progress-indicator;
+                    accessible-label: "This block";
+                    accessible-value: round(root.data.progress * 100) + "%";
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.data.progress;
+                        border-radius: 2px;
+                        background: root.data.is-break ? Theme.good-fill : Theme.hero-from;
+                    }
+                }
             }
             HorizontalLayout {
                 alignment: center;
                 spacing: 12px;
                 PillButton { text: root.data.toggle-label; kind: PillKind.soft; clicked => { root.toggle(); } }
-                PillButton { text: "Exit"; kind: PillKind.soft; clicked => { root.zen(false); } }
+                PillButton { text: "Exit"; label: "Exit focus mode"; clicked => { root.zen(false); } }
             }
         }
     }

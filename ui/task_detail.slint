@@ -8,7 +8,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { Pressable, PillButton, PillKind, TickBox, Icon, IconName } from "components.slint";
+import { Dev } from "nav.slint";
+import { Pressable, PillButton, PillKind, TickBox, IconButton, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, FormError, Toggle } from "forms.slint";
 import { SubtaskRow } from "tasks.slint";
@@ -228,6 +229,7 @@ component ReminderPanel inherits Panel {
             alignment: start;
             for c[i] in root.d.snooze-choices: Chip {
                 text: c;
+                choice: false;
                 accessible-label: "Snooze: " + c;
                 clicked => { TaskDetail.snooze(i); }
             }
@@ -253,8 +255,8 @@ component PrepPanel inherits Panel {
     if root.d.prep-can-build || root.d.prep-next != "": HorizontalLayout {
         spacing: 8px;
         alignment: start;
-        if root.d.prep-can-build: PillButton { text: "Build the plan"; height: 40px; font-size: 14px; clicked => { TaskDetail.build-prep(); } }
-        if root.d.prep-next != "": PillButton { text: root.d.prep-next; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.study-on-next(); } }
+        if root.d.prep-can-build: PillButton { text: "Build the plan"; icon: IconName.checklist; height: 40px; font-size: 14px; clicked => { TaskDetail.build-prep(); } }
+        if root.d.prep-next != "": PillButton { text: root.d.prep-next; icon: IconName.calendar; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.study-on-next(); } }
     }
     if root.d.prep-built: Line { text: "The steps are on the checklist, tick them off as you go."; font-size: 13px; }
 }
@@ -306,7 +308,7 @@ component StudyPanel inherits Panel {
         alignment: start;
         PillButton { text: "Adjust"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.adjust(); } }
         if root.d.st-has-override: PillButton { text: "Use suggestion"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.use-suggestion(); } }
-        if root.d.st-can-plan && root.d.st-dated: PillButton { text: "Plan study blocks"; height: 40px; font-size: 14px; clicked => { TaskDetail.preview-plan(); } }
+        if root.d.st-can-plan && root.d.st-dated: PillButton { text: "Plan study blocks"; icon: IconName.calendar; height: 40px; font-size: 14px; clicked => { TaskDetail.preview-plan(); } }
     }
     if root.d.st-adjusting: HorizontalLayout {
         spacing: 8px;
@@ -347,29 +349,51 @@ component ChecklistPanel inherits Panel {
     property <TaskDetailData> d: TaskDetail.data;
     title: "Checklist";
     aside: root.d.step-count;
-    for s[i] in root.d.steps: HorizontalLayout {
-        spacing: 6px;
-        TickBox {
-            label: (s.done ? "Untick " : "Tick ") + s.title;
-            checked: s.done;
-            clicked => { TaskDetail.toggle-step(i); }
-        }
-        Text {
-            text: s.title;
-            font-size: 14.5px;
-            color: s.done ? Theme.muted : Theme.ink;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            wrap: word-wrap;
+    // Each step on its own row, the whole row a target (iOS).
+    for s[i] in root.d.steps: Rectangle {
+        border-radius: 12px;
+        background: Theme.input;
+        min-height: step-row.preferred-height;
+        step-row := HorizontalLayout {
+            padding-right: 12px;
+            spacing: 2px;
+            TickBox {
+                label: (s.done ? "Untick " : "Tick ") + s.title;
+                checked: s.done;
+                clicked => { TaskDetail.toggle-step(i); }
+            }
+            Text {
+                text: s.title;
+                font-size: 14.5px;
+                color: s.done ? Theme.muted : Theme.ink;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
         }
     }
-    TextBox {
-        placeholder-text: "Add a smaller step, then press Enter";
-        accessible-label: "New checklist item";
-        font-size: 15px;
-        accepted(t) => {
-            TaskDetail.add-step(t);
-            self.text = "";
+    HorizontalLayout {
+        spacing: 8px;
+        step := TextBox {
+            placeholder-text: "Add a smaller step";
+            accessible-label: "New checklist item";
+            font-size: 15px;
+            accepted(t) => {
+                TaskDetail.add-step(t);
+                self.text = "";
+            }
+        }
+        IconButton {
+            label: "Add checklist item";
+            icon: IconName.plus;
+            size: 40px;
+            tint: Theme.brand-ink;
+            fill: Theme.brand-soft;
+            clicked => {
+                TaskDetail.add-step(step.text);
+                step.text = "";
+                step.focus();
+            }
         }
     }
 }
@@ -405,12 +429,13 @@ component NotesPanel inherits Panel {
                 alignment: start;
                 for n in root.d.linkable: Chip {
                     text: "+ " + n.title;
+                    choice: false;
                     accessible-label: "Link the note " + n.title;
                     clicked => { TaskDetail.link-note(n.id); }
                 }
             }
         }
-        PillButton { text: "New note"; kind: PillKind.soft; height: 36px; font-size: 14px; horizontal-stretch: 0; clicked => { TaskDetail.new-note(); } }
+        PillButton { text: "New note"; icon: IconName.pencil; kind: PillKind.soft; height: 38px; font-size: 14px; horizontal-stretch: 0; clicked => { TaskDetail.new-note(); } }
         if root.d.linkable.length == 0: Rectangle { horizontal-stretch: 1; }
     }
 }
@@ -457,26 +482,18 @@ export component TaskDetailSheet inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 10px;
-            if !root.d.done: PillButton { text: "Complete"; clicked => { root.complete(root.d.id); } }
-            if root.d.done: PillButton { text: "Mark as open"; kind: PillKind.soft; clicked => { TaskDetail.reopen(); } }
-            if root.d.can-study: PillButton { text: "Start studying"; kind: PillKind.soft; clicked => { root.study(); } }
-            PillButton { text: "Edit"; kind: PillKind.soft; clicked => { root.edit(root.d.id); } }
-            if root.d.class-id != "": PillButton { text: "Open class notes"; kind: PillKind.soft; clicked => { TaskDetail.open-class(root.d.class-id); } }
+            if !root.d.done: PillButton { text: "Complete"; icon: IconName.check; clicked => { root.complete(root.d.id); } }
+            if root.d.done: PillButton { text: "Mark as open"; icon: IconName.undo; kind: PillKind.soft; clicked => { TaskDetail.reopen(); } }
+            if root.d.can-study: PillButton { text: "Start studying"; icon: IconName.timer; kind: PillKind.soft; clicked => { root.study(); } }
+            PillButton { text: "Edit"; icon: IconName.pencil; kind: PillKind.soft; clicked => { root.edit(root.d.id); } }
+            if root.d.class-id != "": PillButton { text: "Open class notes"; icon: IconName.book; kind: PillKind.soft; clicked => { TaskDetail.open-class(root.d.class-id); } }
             Rectangle { horizontal-stretch: 1; }
-            Pressable {
-                label: "Delete " + root.d.title;
-                width: 44px;
-                height: 44px;
-                border-radius: 22px;
-                focus-radius: 22px;
-                background: self.hovered ? Theme.danger.with-alpha(0.14) : transparent;
-                clicked => { TaskDetail.delete(); }
-                Icon { name: IconName.trash; size: 18px; tint: Theme.danger-ink; }
-            }
+            IconButton { label: "Delete " + root.d.title; icon: IconName.trash; tint: Theme.danger-ink; fill: Theme.danger-soft; clicked => { TaskDetail.delete(); } }
         }
         if root.d.error != "": FormError { message: root.d.error; }
 
         ScrollView {
+            content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
             preferred-height: min(max(col-a.preferred-height, col-b.preferred-height), root.height - 270px);
             min-height: 220px;
             HorizontalLayout {

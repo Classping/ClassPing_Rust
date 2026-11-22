@@ -6,7 +6,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
+import { Dev } from "nav.slint";
+import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconButton, IconName, IconTile } from "components.slint";
 import { Paste } from "setup.slint";
 import { Handout } from "handout.slint";
 import { ProfileMore, QuietTimes, CalendarBody, UndoRestore, ClearBody, EmailBody, ReviewBody, DeleteBody } from "profile_more.slint";
@@ -70,6 +71,13 @@ export struct SettingsData {
     finals-caption: string,
     reminders-value: string,
     reminders-caption: string,
+    // ── the semester timeline ──
+    sem-start: string,
+    sem-finals: string,
+    sem-end: string,
+    sem-summary: string,
+    // How many things wait in Recently Deleted.
+    trash-count: int,
     initials: string,
     // The sidebar's sync chip, and whether it's good news (the pass's dot).
     sync-label: string,
@@ -147,26 +155,13 @@ component ScaleEditorView inherits VerticalLayout {
             font-size: 14px;
             edited(t) => { root.band(i, "points", t); }
         }
-        Pressable {
+        IconButton {
             label: "Remove " + (r.letter != "" ? r.letter : "this band");
-            width: 36px;
-            height: 36px;
+            icon: IconName.trash;
+            size: 36px;
+            icon-size: 15px;
             y: (parent.height - self.height) / 2;
-            border-radius: 18px;
-            focus-radius: 18px;
-            background: self.hovered ? Theme.surface-2 : transparent;
             clicked => { root.remove(i); }
-            Path {
-                width: 15px;
-                height: 15px;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                commands: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
-                fill: transparent;
-                stroke: parent.hovered ? Theme.danger-ink : Theme.muted;
-                stroke-width: 1.8px;
-                stroke-line-cap: round;
-            }
         }
     }
     HorizontalLayout {
@@ -228,6 +223,9 @@ export struct RestoreData {
 component Card inherits GlassCard {
     in property <string> title;
     in property <string> hint;
+    // iOS starts a settings card with an icon tile; `danger` draws it red.
+    in property <IconName> icon: IconName.none;
+    in property <bool> danger;
     property <bool> shown: false;
     init => { shown = true; }
     opacity: shown ? 1 : 0;
@@ -235,9 +233,57 @@ component Card inherits GlassCard {
     VerticalLayout {
         padding: 24px;
         spacing: 14px;
-        if root.title != "": Text { text: root.title; font-size: 19px; font-weight: 700; color: Theme.ink; }
+        if root.title != "": HorizontalLayout {
+            spacing: 12px;
+            if root.icon != IconName.none: IconTile {
+                icon: root.icon;
+                fill: root.danger ? Theme.danger-soft : Theme.brand-soft;
+                tint: root.danger ? Theme.danger-ink : Theme.brand-ink;
+            }
+            Text { text: root.title; font-size: 19px; font-weight: 700; color: Theme.ink; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        }
         if root.hint != "": Text { text: root.hint; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
         @children
+    }
+}
+
+// The semester at a glance, on charcoal in both themes (iOS
+// SemesterOverviewCard): its name and week, a bar, and its three dates.
+component SemesterCard inherits Rectangle {
+    in property <SettingsData> data;
+    border-radius: Theme.radius-hero;
+    background: Theme.slate-card;
+    border-width: Theme.dark ? 1px : 0px;
+    border-color: Theme.glass-border;
+    min-height: col.preferred-height;
+    accessible-role: text;
+    accessible-label: root.data.term-title + ", " + root.data.term-week + ". " + root.data.sem-summary;
+    col := VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: root.data.term-title; font-size: 22px; font-weight: 700; letter-spacing: -0.44px; color: Theme.on-slate; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.data.term-week; font-size: 15px; font-weight: 700; color: Theme.brand-bright; vertical-alignment: center; }
+        }
+        Rectangle {
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.slate-track;
+            if root.data.has-term: Rectangle {
+                x: 0;
+                width: max(10px, parent.width * clamp(root.data.term-fraction, 0, 1));
+                border-radius: 5px;
+                background: Theme.brand;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.data.sem-start; font-size: 13px; color: Theme.on-slate-soft; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
+            Text { text: root.data.sem-finals; font-size: 13px; color: Theme.on-slate-soft; horizontal-alignment: center; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
+            Text { text: root.data.sem-end; font-size: 13px; color: Theme.on-slate-soft; horizontal-alignment: right; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
+        }
+        Text { text: root.data.sem-summary; font-size: 15px; font-weight: 600; color: Theme.on-slate; wrap: word-wrap; }
     }
 }
 
@@ -428,6 +474,7 @@ export component SettingsScreen inherits Rectangle {
     }
 
     ScrollView {
+        content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
         VerticalLayout {
             padding: root.wide ? 40px : 32px;
             spacing: 22px;
@@ -438,7 +485,9 @@ export component SettingsScreen inherits Rectangle {
                 spacing: 14px;
                 alignment: start;
                 PillButton {
-                    text: "\u{2039} Profile";
+                    text: "Profile";
+                    label: "Back to Profile";
+                    icon: IconName.back;
                     kind: PillKind.soft;
                     height: 36px;
                     font-size: 14px;
@@ -593,16 +642,20 @@ export component SettingsScreen inherits Rectangle {
 
                     if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
                         title: "Email";
+                        icon: IconName.mail;
                         hint: "What ClassPing sends to your inbox. Separate from the reminders on this computer.";
                         EmailBody { }
                     }
                     if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
                         title: "Rate ClassPing";
+                        icon: IconName.star;
                         hint: "Enjoying the app? Drop a rating.";
                         ReviewBody { }
                     }
                     if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
                         title: "Delete account";
+                        icon: IconName.trash;
+                        danger: true;
                         DeleteBody { }
                     }
 
@@ -645,8 +698,9 @@ export component SettingsScreen inherits Rectangle {
                     }
 
                     // ── Term & finals
+                    if root.shown == "semester": SemesterCard { data: root.data; }
                     if root.shown == "semester": Card {
-                        title: "Semester";
+                        title: "Dates";
                         hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
                         Field {
                             label: "Current term (optional)";
@@ -657,25 +711,31 @@ export component SettingsScreen inherits Rectangle {
                         HorizontalLayout {
                             spacing: 12px;
                             Field {
-                                label: "Semester starts";
+                                label: "Classes start";
+                                has-dot: true;
+                                dot: Theme.brand;
                                 placeholder: "YYYY-MM-DD";
                                 text: root.data.term-start;
                                 edited(t) => { root.field("term-start", t); }
                             }
                             Field {
-                                label: "Semester ends";
-                                placeholder: "YYYY-MM-DD";
-                                text: root.data.term-end;
-                                edited(t) => { root.field("term-end", t); }
-                            }
-                            Field {
                                 label: "Finals begin";
+                                has-dot: true;
+                                dot: Theme.brand-bright;
                                 placeholder: "YYYY-MM-DD";
                                 text: root.data.finals;
                                 edited(t) => { root.field("finals", t); }
                             }
+                            Field {
+                                label: "Semester ends";
+                                has-dot: true;
+                                dot: Theme.ink;
+                                placeholder: "YYYY-MM-DD";
+                                text: root.data.term-end;
+                                edited(t) => { root.field("term-end", t); }
+                            }
                         }
-                        if root.data.term-note != "": Text { text: root.data.term-note; font-size: 14px; color: Theme.muted; }
+                        Footnote { text: "Week numbers and exam countdowns use these dates."; }
                         HorizontalLayout {
                             alignment: start;
                             spacing: 14px;
@@ -686,6 +746,7 @@ export component SettingsScreen inherits Rectangle {
 
                     if root.shown == "semester" && root.data.active-classes > 0: Card {
                         title: "Start a new term";
+                        icon: IconName.calendar;
                         hint: "Finished the semester? Archive " + root.data.active-classes + (root.data.active-classes == 1 ? " class" : " classes") + " to clear your timetable. Grades stay, under that past term.";
                         if !root.archiving: HorizontalLayout {
                             alignment: start;
@@ -764,6 +825,7 @@ export component SettingsScreen inherits Rectangle {
                     // ── Reminders
                     if root.shown == "reminders": Card {
                         Toggle {
+                            icon: IconName.moon;
                             text: "Quiet hours";
                             hint: "Hold task nudges overnight. A class alarm still rings: you set that class for that morning.";
                             on: root.data.quiet-hours;
@@ -772,6 +834,7 @@ export component SettingsScreen inherits Rectangle {
                         QuietTimes { }
                         Rectangle { height: 1px; background: Theme.line; }
                         Toggle {
+                            icon: IconName.chat;
                             text: "Ask about homework after class";
                             hint: "A gentle nudge when a class ends, so new work gets written down.";
                             on: root.data.post-class;
@@ -779,6 +842,7 @@ export component SettingsScreen inherits Rectangle {
                         }
                         Rectangle { height: 1px; background: Theme.line; }
                         Toggle {
+                            icon: IconName.power;
                             text: "Open ClassPing at login";
                             hint: "Closing the window keeps ClassPing in the menu bar or tray so reminders still arrive. Quit from its icon.";
                             on: root.data.open-at-login;
@@ -788,6 +852,7 @@ export component SettingsScreen inherits Rectangle {
 
                     if root.shown == "reminders": Card {
                         title: "Add to calendar";
+                        icon: IconName.calendar;
                         hint: "Prefer your own calendar? Save your schedule as a calendar file and open it there; it will deliver the class reminders too.";
                         CalendarBody { }
                     }
@@ -795,25 +860,29 @@ export component SettingsScreen inherits Rectangle {
                     // ── Your data
                     if root.shown == "data": Card {
                         title: "Backup & restore";
+                        icon: IconName.tray;
                         hint: "A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
-                        HorizontalLayout {
-                            spacing: 10px;
-                            alignment: start;
-                            PillButton { text: "Export backup"; clicked => { root.export(); } }
-                            PillButton { text: "Restore from backup"; kind: PillKind.soft; clicked => { root.import(); } }
-                            PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
+                        // Rows, as on the phone: three pills in a line ran past
+                        // the card in a narrow window.
+                        VerticalLayout {
+                            GroupRow { icon: IconName.import; title: "Back up my data"; detail: "Save a file you keep"; clicked => { root.export(); } }
+                            GroupRow { icon: IconName.undo; title: "Restore a backup"; detail: "See what would change first"; clicked => { root.import(); } }
+                            GroupRow { icon: IconName.trash; title: "Recently Deleted"; detail: "Kept for 30 days"; aside: root.data.trash-count > 0 ? root.data.trash-count : ""; last: true; clicked => { root.open-trash(); } }
                         }
                         if root.data.status != "": SavedNote { text: root.data.status; }
                         if ProfileMore.data.can-undo-restore: UndoRestore { }
                     }
                     if root.shown == "data": Card {
                         title: "Clear all data";
+                        icon: IconName.trash;
+                        danger: true;
                         ClearBody { back-up => { root.export(); } }
                     }
 
                     // ── Import
                     if root.shown == "import": Card {
                         title: "Import your schedule";
+                        icon: IconName.calendar;
                         hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
                         HorizontalLayout {
                             spacing: 10px;
@@ -865,10 +934,11 @@ export component SettingsScreen inherits Rectangle {
                     }
                     if root.shown == "import": Card {
                         title: "Import a handout";
+                        icon: IconName.doc;
                         hint: "A syllabus or assignment sheet, as a PDF or text. ClassPing finds the dated work in it and keeps the text as a note.";
                         HorizontalLayout {
                             alignment: start;
-                            PillButton { text: "Import a handout"; kind: PillKind.soft; clicked => { Handout.open(); } }
+                            PillButton { text: "Import a handout"; icon: IconName.import; kind: PillKind.soft; clicked => { Handout.open(); } }
                         }
                     }
                 }

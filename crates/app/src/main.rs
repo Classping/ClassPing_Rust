@@ -438,6 +438,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "pings" => s.sheet = nav::Sheet::Pings,
             "term" => setup::ask_term(&window, &mut s, None, false),
             "paste" => setup::demo_paste(&window, &mut s),
+            // Both imports' first step, before anything is read.
+            "paste-first" => setup::open_paste(&window, &mut s),
+            "handout-first" => handout::open(&window, &mut s),
             // Profile's signed-in cards (with CLASSPING_SECTION).
             "account-demo" if scripted => {
                 profile_more::demo(&mut s);
@@ -1496,6 +1499,11 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let s = st.borrow();
                 w.set_task_can_repeat(s.task_editor.view(&s.classes, now().date()).show_repeat);
             }
+            if matches!(f.as_str(), "due" | "due-time")
+                && let Some(w) = weak.upgrade()
+            {
+                show_due_words(&w, &st.borrow());
+            }
         });
     }
     {
@@ -1648,6 +1656,14 @@ fn show_task_editor(w: &AppWindow, s: &State) {
         can_study: saved.is_some_and(study::can_study),
     });
     w.set_task_can_repeat(v.show_repeat);
+    show_due_words(w, s);
+}
+
+/// The task form's deadline in words, kept in step as it's typed.
+fn show_due_words(w: &AppWindow, s: &State) {
+    let d = &s.task_editor.draft;
+    let words = classping_domain::task_form::due_words(&d.due, &d.due_time, now());
+    w.set_task_due_words(words.into());
 }
 
 fn class_card(c: classes::Card) -> ClassCard {
@@ -2588,6 +2604,15 @@ fn show_settings(w: &AppWindow, s: &State) {
         finals_value: hub.finals.value.into(),
         finals_caption: hub.finals.caption.into(),
         reminders_value: hub.reminders.value.into(),
+        sem_start: hub.semester.start.into(),
+        sem_finals: hub.semester.finals.into(),
+        sem_end: hub.semester.end.into(),
+        sem_summary: hub.semester.summary.into(),
+        trash_count: i32::try_from(
+            trash::rows(&s.classes, &s.tasks, &s.grades, now_ms()).len()
+                + s.notes.iter().filter(|n| n.deleted_at.is_some()).count(),
+        )
+        .unwrap_or(0),
         reminders_caption: hub.reminders.caption.into(),
         initials: avatar_initial(&s.profile).into(),
         sync_label: status.label().into(),
@@ -2648,6 +2673,7 @@ struct HubText {
     gpa: classping_domain::profile_hub::TileText,
     finals: classping_domain::profile_hub::TileText,
     reminders: classping_domain::profile_hub::TileText,
+    semester: classping_domain::profile_hub::SemesterText,
 }
 
 fn hub_text(s: &State, status: &SyncStatus) -> HubText {
@@ -2672,7 +2698,8 @@ fn hub_text(s: &State, status: &SyncStatus) -> HubText {
         ),
         gpa: hub::gpa_tile(gpa.as_deref()),
         finals: hub::finals_tile(p.finals_date, today),
-        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p).is_some()),
+        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p)),
+        semester: hub::semester(p.term_start, p.finals_date, p.term_end, today),
     }
 }
 
@@ -3876,6 +3903,7 @@ fn show_week(w: &AppWindow, s: &State) {
     if let Some(d) = detail {
         w.set_class_detail(ClassDetailData {
             class_id: d.class_id.into(),
+            initials: classping_domain::initials::class_initials(&d.name).into(),
             name: d.name.into(),
             short: d.short.into(),
             color: d.color as i32,
@@ -3976,6 +4004,7 @@ fn show_study(w: &AppWindow, s: &State) {
             )
             .collect(),
         ),
+        progress: v.progress,
         sound: s.sound.picked.map_or("", |a| a.id()).into(),
         sound_error: s.sound.error.clone().into(),
     });
@@ -4433,7 +4462,7 @@ fn refresh(w: &AppWindow, s: &State) {
     w.set_username(s.profile.username.clone().into());
     show_sync_chip(w, &status);
     let pings = pings::build(&s.classes, &s.tasks, &s.profile, now(), pings_read_at(&s.profile));
-    let mut today_data = to_slint(view, &s.profile);
+    let mut today_data = to_slint(view, &s.profile, &w.get_today());
     today_data.bell_dot = pings.unread > 0;
     today_data.bell_label = pings.bell_label.clone().into();
     w.set_today(today_data);
@@ -4464,6 +4493,7 @@ fn refresh(w: &AppWindow, s: &State) {
     let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, &s.grades, now_ms())
         .into_iter()
         .map(|r| TrashRow {
+            kind: r.key.split(':').next().unwrap_or_default().into(),
             key: r.key.into(),
             title: r.title.into(),
             detail: r.detail.into(),
@@ -4477,10 +4507,11 @@ fn refresh(w: &AppWindow, s: &State) {
             .any(|c| c.id == n.class_id && c.deleted_at.is_some());
         let days = classping_domain::recovery::days_until_purge(n.deleted_at.unwrap_or_default(), now_ms());
         trash_rows.push(TrashRow {
+            kind: "note".into(),
             key: trash::key(EntityKind::Note, &n.id).into(),
             title: note_title(n).into(),
             detail: if via_class {
-                "Note · comes back with its class".into()
+                "Note".into()
             } else {
                 format!("Note · {days} days left").into()
             },
@@ -4665,7 +4696,9 @@ fn avatar_initial(p: &Profile) -> String {
 }
 
 /// Copy the plain view into Slint's generated types. Nothing is decided here.
-fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
+/// `old` is what Today shows now: its lists are brought up to date in place,
+/// so the 30-second clock never takes the keyboard off a row.
+fn to_slint(v: today::TodayView, p: &Profile, old: &TodayData) -> TodayData {
     use today::{ClassState, DayNote};
     let avatar = avatar_initial(p);
     let next = v.next_class;
@@ -4678,16 +4711,24 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         today_line: v.today_line.into(),
         week_label: v.week_label.into(),
         week_chip: v.week_chip.into(),
-        days: model(
+        days: rows::keep(
+            &old.days,
             v.days
                 .into_iter()
-                .map(|d| DayCell {
+                .enumerate()
+                .map(|(i, d)| DayCell {
                     weekday: d.weekday.into(),
                     date: d.date as i32,
                     caption: d.caption.into(),
                     has_classes: d.has_classes,
                     has_due: d.has_due,
-                    dots: model(d.dots.into_iter().map(|c| c as i32).collect()),
+                    dots: {
+                        let dots = d.dots.into_iter().map(|c| c as i32).collect();
+                        match old.days.row_data(i) {
+                            Some(have) => rows::keep(&have.dots, dots),
+                            None => model(dots),
+                        }
+                    },
                     selected: d.selected,
                     is_today: d.is_today,
                     offset: d.offset as i32,
@@ -4696,7 +4737,8 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         ),
         schedule_title: v.schedule_title.into(),
         schedule_aside: v.schedule_aside.into(),
-        classes: model(
+        classes: rows::keep(
+            &old.classes,
             v.classes
                 .into_iter()
                 .map(|c| ClassRow {
@@ -4736,7 +4778,7 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         },
         plan_heading: v.plan_heading.into(),
         plan_subtitle: v.plan_subtitle.into(),
-        tonight: model(v.tonight.into_iter().map(task_row).collect()),
+        tonight: rows::keep(&old.tonight, v.tonight.into_iter().map(task_row).collect()),
         has_next: next.is_some(),
         next_name: next.as_ref().map(|n| n.name.clone()).unwrap_or_default().into(),
         next_slot: next.as_ref().map(|n| n.slot.clone()).unwrap_or_default().into(),
@@ -4777,9 +4819,10 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         up_first_exam: first.as_ref().is_some_and(|f| f.exam),
         up_first_exam_ahead: first.as_ref().is_some_and(|f| f.exam_ahead),
         up_first_can_later: first.as_ref().is_some_and(|f| f.can_put_off),
-        coming_up: model(v.coming_up.into_iter().map(task_row).collect()),
-        exams: model(v.exams.into_iter().map(exam_row).collect()),
-        class_chips: model(
+        coming_up: rows::keep(&old.coming_up, v.coming_up.into_iter().map(task_row).collect()),
+        exams: rows::keep(&old.exams, v.exams.into_iter().map(exam_row).collect()),
+        class_chips: rows::keep(
+            &old.class_chips,
             v.class_chips
                 .into_iter()
                 .map(|c| ClassChipRow {

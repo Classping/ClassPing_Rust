@@ -11,7 +11,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Dev, Screen } from "nav.slint";
 import {
-    GlassCard, HeroCard, Icon, IconName, PillButton, PillKind, Pressable,
+    GlassCard, HeroCard, Icon, IconButton, IconName, PillButton, PillKind, Pressable,
     RoundButton, SectionHeader, SubjectBook, TickBox,
 } from "components.slint";
 import { TodayExtras, JustEndedBanner, FollowUpCard, QuoteCard } from "today_extras.slint";
@@ -158,15 +158,7 @@ component WeekStrip inherits GlassCard {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            Pressable {
-                label: "Previous week";
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                focus-radius: 16px;
-                clicked => { root.step(-7); }
-                Text { text: "‹"; font-size: 20px; color: Theme.muted; }
-            }
+            IconButton { label: "Previous week"; icon: IconName.back; size: 32px; icon-size: 14px; clicked => { root.step(-7); } }
             Pressable {
                 label: root.chip + ", back to this week";
                 height: 32px;
@@ -182,15 +174,7 @@ component WeekStrip inherits GlassCard {
                     color: Theme.brand-ink;
                 }
             }
-            Pressable {
-                label: "Next week";
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                focus-radius: 16px;
-                clicked => { root.step(7); }
-                Text { text: "›"; font-size: 20px; color: Theme.muted; }
-            }
+            IconButton { label: "Next week"; icon: IconName.chevron; size: 32px; icon-size: 14px; clicked => { root.step(7); } }
             // The full grid, like the web's "Planner" link on the strip.
             Pressable {
                 label: "Open the week planner";
@@ -965,6 +949,7 @@ export component TodayScreen inherits Rectangle {
     property <string> open-class: "";
 
     ScrollView {
+        content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
         VerticalLayout {
             padding-left: root.wide ? 48px : 32px;
             padding-right: root.wide ? 48px : 32px;

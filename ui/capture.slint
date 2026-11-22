@@ -9,6 +9,7 @@ import { Theme } from "theme.slint";
 import { Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, FormError } from "forms.slint";
+import { Handout } from "handout.slint";
 import { Choice, ChoiceRow } from "tasks.slint";
 
 export struct AskRow {
@@ -90,7 +91,7 @@ component Suggestion inherits Rectangle {
             focus-radius: 17px;
             background: self.hovered ? Theme.brand-soft : transparent;
             clicked => { Capture.dismiss-guess(root.item.field); }
-            Path { width: 11px; height: 11px; viewbox-width: 24; viewbox-height: 24; commands: "M5 5l14 14M19 5L5 19"; stroke: Theme.muted; stroke-width: 2.4px; stroke-line-cap: round; }
+            Icon { name: IconName.close; size: 14px; tint: Theme.muted; }
         }
     }
 }
@@ -108,30 +109,48 @@ export component CaptureSheet inherits Rectangle {
         sheet-width: 640px;
         dismiss => { root.dismiss(); }
 
-        VerticalLayout {
-            spacing: 6px;
-            TextBox {
-                text: root.d.text;
-                placeholder-text: "Type it the way you'd say it";
-                accessible-label: "What do you need to do?";
-                font-size: 18px;
-                min-height: 48px;
-                init => { self.focus(); }
-                edited(t) => { Capture.typed(t); }
-                accepted => { Capture.submit(); }
-            }
-            Text {
-                text: root.d.title == "" ? "Try: physics lab due Friday 5pm, remind me Thursday at 6pm"
-                    : root.d.is-note ? "A note with these words"
-                    : "\u{201C}" + root.d.title + "\u{201D}";
-                font-size: 13.5px;
-                color: Theme.muted;
-                overflow: elide;
+        // The sentence sits in one outlined box with what it was read as
+        // (iOS `captureBox`).
+        Rectangle {
+            border-radius: 18px;
+            background: Theme.field-well;
+            border-width: 1.5px;
+            border-color: Theme.brand-ink;
+            min-height: box.preferred-height;
+            box := VerticalLayout {
+                padding: 10px;
+                padding-bottom: 12px;
+                spacing: 0px;
+                TextBox {
+                    bare: true;
+                    text: root.d.text;
+                    placeholder-text: "Type it the way you'd say it";
+                    accessible-label: "What do you need to do?";
+                    font-size: 19px;
+                    font-weight: 600;
+                    ink: Theme.ink;
+                    height: 44px;
+                    init => { self.focus(); }
+                    edited(t) => { Capture.typed(t); }
+                    accepted => { Capture.submit(); }
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: root.d.title == "" ? "Try: physics lab due Friday 5pm, remind me Thursday at 6pm"
+                            : root.d.is-note ? "A note with these words"
+                            : "\u{201C}" + root.d.title + "\u{201D}";
+                        font-size: 14px;
+                        color: Theme.muted;
+                        overflow: elide;
+                    }
+                }
             }
         }
         // The sentence and the buttons stay put; what it was read into scrolls.
         ScrollView {
-            preferred-height: min(body.preferred-height, root.height - 310px);
+            preferred-height: min(body.preferred-height, root.height - 396px);
             min-height: 120px;
             body := VerticalLayout {
                 padding-right: 14px;
@@ -148,6 +167,7 @@ export component CaptureSheet inherits Rectangle {
                             alignment: start;
                             for o[i] in a.options: Chip {
                                 text: o;
+                                choice: false;
                                 accessible-label: a.name + ": " + o;
                                 clicked => { Capture.pick(a.field, i); }
                             }
@@ -170,6 +190,7 @@ export component CaptureSheet inherits Rectangle {
                     Text { text: root.d.reminder; font-size: 13.5px; color: Theme.muted; vertical-alignment: center; }
                 }
                 ChoiceRow {
+                    inked: true;
                     items: root.d.kinds;
                     selected: root.d.kind;
                     choose(id) => { Capture.pick-kind(id); }
@@ -211,25 +232,32 @@ export component CaptureSheet inherits Rectangle {
             }
         }
         if root.d.error != "": FormError { message: root.d.error; }
+        Rectangle { height: 1px; background: Theme.line; }
+        // What else the + offers, each with its own icon (iOS `moreRow`).
         HorizontalLayout {
             spacing: 8px;
+            Text { text: "Or add"; font-size: 14px; color: Theme.muted; vertical-alignment: center; }
             for m in [
-                { id: "class", label: "Class" },
-                { id: "grade", label: "Grade" },
-                { id: "import", label: "Import" },
-            ]: Pressable {
+                { id: "class", label: "Class", icon: IconName.calendar },
+                { id: "grade", label: "Grade", icon: IconName.cap },
+                { id: "import", label: "Import", icon: IconName.import },
+            ]: PillButton {
+                text: m.label;
                 label: "Add instead: " + m.label;
-                height: 44px;
-                min-width: mt.preferred-width + 26px;
-                border-radius: 22px;
-                focus-radius: 22px;
-                background: self.hovered ? Theme.brand-soft : transparent;
+                icon: m.icon;
+                kind: PillKind.neutral;
+                height: 40px;
+                font-size: 14px;
                 clicked => { root.other(m.id); }
-                mt := Text { text: m.label; font-size: 14px; font-weight: 600; color: Theme.brand-ink; }
             }
+            PillButton { text: "Handout"; label: "Add instead: a handout"; icon: IconName.doc; kind: PillKind.neutral; height: 40px; font-size: 14px; clicked => { Handout.open(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
             Rectangle { horizontal-stretch: 1; }
             PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
-            PillButton { text: root.d.add-label; enabled: root.d.can-add; clicked => { Capture.add(); } }
+            PillButton { text: root.d.add-label; icon: IconName.plus; enabled: root.d.can-add; clicked => { Capture.add(); } }
         }
     }
 }

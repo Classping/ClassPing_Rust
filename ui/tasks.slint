@@ -66,6 +66,7 @@ component Section inherits VerticalLayout {
 export component ChoiceRow inherits Flickable {
     in property <[Choice]> items;
     in property <string> selected;
+    in property <bool> inked: false;
     callback choose(string);
     height: 40px;
     content-width: row.preferred-width;
@@ -74,6 +75,7 @@ export component ChoiceRow inherits Flickable {
         alignment: start;
         for c in root.items: Chip {
             text: c.label;
+            inked: root.inked;
             on: c.id == root.selected;
             clicked => { root.choose(c.id); }
         }
@@ -85,6 +87,8 @@ export component TaskEditor inherits Rectangle {
     // Its own property, not in `data`: Rust updates it as the due date is
     // typed, without rebinding (and so jumping the caret in) every field.
     in property <bool> can-repeat;
+    // "Due tomorrow · 5:00 PM", read back as you type (same reason).
+    in property <string> due-words;
     callback dismiss();
     callback field(string, string);
     callback pick(string, string);
@@ -120,6 +124,7 @@ export component TaskEditor inherits Rectangle {
                     }
                     if root.data.can-study: PillButton {
                         text: "Start studying";
+                        icon: IconName.timer;
                         kind: PillKind.soft;
                         clicked => { root.study(); }
                     }
@@ -185,6 +190,7 @@ export component TaskEditor inherits Rectangle {
                         }
                     }
                 }
+                if root.due-words != "": Text { text: root.due-words; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
                 if root.can-repeat: Section {
                     title: "Repeat";
                     ChoiceRow {
@@ -265,7 +271,8 @@ export component TaskEditor inherits Rectangle {
             spacing: 10px;
             if root.data.editing: PillButton {
                 text: "Delete";
-                kind: PillKind.soft;
+                icon: IconName.trash;
+                kind: PillKind.danger;
                 clicked => { root.delete(); }
             }
             Rectangle { horizontal-stretch: 1; }

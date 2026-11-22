@@ -6,10 +6,9 @@ import { ScrollView } from "std-widgets.slint";
 import { TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
 import { Dev } from "nav.slint";
-import { Pressable, PillButton, PillKind } from "components.slint";
+import { Icon, IconName, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
-import { GlassCard } from "components.slint";
 import { NoteTools, NoteToolsData, NoteBlock, NoteReaderView, StudyRow } from "notes.slint";
 
 // The original or the suggestion, as the reader draws it.
@@ -69,6 +68,7 @@ export component TidySheet inherits Rectangle {
                 alignment: start;
                 PillButton {
                     text: root.showing-diff ? "Hide what changed" : "See exactly what changed";
+                    icon: root.showing-diff ? IconName.close : IconName.eye;
                     kind: PillKind.soft;
                     height: 36px;
                     font-size: 14px;
@@ -89,8 +89,7 @@ export component TidySheet inherits Rectangle {
                         for l in root.d.diff: Rectangle {
                             min-height: row.preferred-height;
                             border-radius: 6px;
-                            background: l.kind == "del" ? Theme.danger.with-alpha(0.12)
-                                : l.kind == "add" ? Theme.good-ink.with-alpha(0.14) : transparent;
+                            background: l.kind == "del" ? Theme.danger-soft : l.kind == "add" ? Theme.good-soft : transparent;
                             accessible-role: text;
                             accessible-label: (l.kind == "del" ? "Removed: " : l.kind == "add" ? "Added: " : "") + l.text;
                             row := HorizontalLayout {
@@ -112,7 +111,7 @@ export component TidySheet inherits Rectangle {
             spacing: 10px;
             Rectangle { horizontal-stretch: 1; }
             PillButton { text: root.d.tidy-changed ? "Discard" : "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
-            if root.d.tidy-changed: PillButton { text: "Apply"; clicked => { NoteTools.apply-tidy(); } }
+            if root.d.tidy-changed: PillButton { text: "Apply"; icon: IconName.check; clicked => { NoteTools.apply-tidy(); } }
         }
     }
 }
@@ -167,12 +166,18 @@ export component StudyNoteSheet inherits Rectangle {
         title: "Study this note";
         sheet-width: 720px;
         dismiss => { root.dismiss(); }
-        TextBox {
-            text: root.d.query;
-            placeholder-text: "Search this note";
-            accessible-label: "Search this note";
-            font-size: 15px;
-            edited(t) => { NoteTools.study-search(t); }
+        Rectangle {
+            height: 42px;
+            TextBox {
+                width: parent.width;
+                height: parent.height;
+                lead: 38px;
+                text: root.d.query;
+                placeholder-text: "Search this note";
+                accessible-label: "Search this note";
+                edited(t) => { NoteTools.study-search(t); }
+            }
+            Icon { x: 13px; name: IconName.search; size: 16px; tint: Theme.muted; }
         }
         if root.d.query == "": Text {
             text: "Copied from your note, nothing is made up. Test yourself with the questions.";

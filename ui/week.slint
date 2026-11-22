@@ -6,7 +6,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { GlassCard, Pressable, PillButton, PillKind, Icon, IconButton, IconName, RoundButton, SubjectBook } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 
 export struct WeekHead {
@@ -68,6 +68,7 @@ export struct ClassDetailData {
     class-id: string,
     name: string,
     short: string,
+    initials: string,
     color: int,
     day-line: string,
     rows: [DetailLine],
@@ -75,18 +76,6 @@ export struct ClassDetailData {
     meeting-url: string,
     join-open: bool,
     join-label: string,
-}
-
-component RoundArrow inherits Pressable {
-    in property <string> glyph;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    focus-radius: 22px;
-    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
-    border-width: 1px;
-    border-color: Theme.glass-border;
-    Text { text: root.glyph; font-size: 22px; color: Theme.brand-ink; }
 }
 
 export component WeekScreen inherits Rectangle {
@@ -113,8 +102,8 @@ export component WeekScreen inherits Rectangle {
                     Text { text: root.data.range; font-size: 13px; font-weight: 600; letter-spacing: 0.6px; color: Theme.muted-2; }
                     Text { text: root.data.label; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
                 }
-                RoundArrow { glyph: "‹"; label: "Previous week"; y: (parent.height - self.height) / 2; clicked => { root.step(-1); } }
-                RoundArrow { glyph: "›"; label: "Next week"; y: (parent.height - self.height) / 2; clicked => { root.step(1); } }
+                VerticalLayout { alignment: center; RoundButton { icon: IconName.back; label: "Previous week"; clicked => { root.step(-1); } } }
+                VerticalLayout { alignment: center; RoundButton { icon: IconName.chevron; label: "Next week"; clicked => { root.step(1); } } }
             }
 
             if root.data.join-url != "": Rectangle {
@@ -140,13 +129,7 @@ export component WeekScreen inherits Rectangle {
                         label: root.data.join-label + " (opens in your browser)";
                         clicked => { root.join(root.data.join-url); }
                     }
-                    Pressable {
-                        label: "Dismiss";
-                        width: 36px;
-                        border-radius: 18px;
-                        clicked => { root.dismiss-banner(); }
-                        Text { text: "×"; font-size: 20px; color: Theme.muted; }
-                    }
+                    IconButton { label: "Dismiss"; icon: IconName.close; icon-size: 16px; clicked => { root.dismiss-banner(); } }
                 }
             }
             if root.data.join-url == "" && root.data.banner-title != "": Pressable {
@@ -165,7 +148,7 @@ export component WeekScreen inherits Rectangle {
                         width: 38px;
                         border-radius: 11px;
                         background: Theme.hero-grad;
-                        Text { text: "●"; font-size: 14px; color: Theme.on-brand; }
+                        Icon { name: IconName.bell; size: 18px; tint: Theme.on-brand; }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -358,21 +341,18 @@ export component ClassDetailSheet inherits Rectangle {
 
         HorizontalLayout {
             spacing: 12px;
-            Rectangle {
-                width: max(44px, badge.preferred-width + 18px);
-                height: 44px;
-                border-radius: 12px;
-                background: Theme.subject-bg(root.data.color);
-                badge := Text { text: root.data.short; font-size: 12px; font-weight: 700; color: Theme.subject-text(root.data.color); }
+            VerticalLayout {
+                alignment: center;
+                SubjectBook { initials: root.data.initials; color-index: root.data.color; size: 64px; }
             }
             Text {
-                text: root.data.day-line;
-                font-size: 14px;
+                text: (root.data.short == "" ? "" : root.data.short + " \u{00B7} ") + root.data.day-line;
+                font-size: 15px;
                 color: Theme.muted;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            PillButton { text: "Edit class"; kind: PillKind.soft; clicked => { root.edit(root.data.class-id); } }
+            PillButton { text: "Edit class"; icon: IconName.pencil; kind: PillKind.soft; clicked => { root.edit(root.data.class-id); } }
         }
         if root.data.meeting-url != "" && root.data.join-open: PillButton {
             text: root.data.join-label;
