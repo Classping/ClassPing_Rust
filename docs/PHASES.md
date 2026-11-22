@@ -481,6 +481,16 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the iOS features the
+  desktop lacked, each row with its commit or its reason for being skipped in
+  [the audit](design/ios-feature-audit.md). Task detail, Quick add (Smart
+  Capture V3), post-class prompt and grade check-in, class details and the term
+  question, paste a timetable, calendar file and grade report, note tidy and
+  review outline, handout import, clear all data, email switches, review and
+  account deletion, tasks by class. Schema v9 (`grades.task_id`, on this device
+  only). No server or Supabase column changes. The account routes are tested
+  against a mock server, never the live one. Skipped: Brightspace (needs an
+  embedded web view) and reading scans (needs OCR).
 - 2026-11-21: Today and Notes rebuilt from the iOS app
   (`docs/design/ios-desktop-redesign.md` §4–§5). Today: a status card for the
   picked day, Up first (soonest open task; Later skips it for the session;
