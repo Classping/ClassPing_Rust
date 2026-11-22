@@ -529,6 +529,23 @@ impl Database {
         Ok(out)
     }
 
+    /// Empty the planner and keep the preferences (web and iOS `clearData`):
+    /// every class, task, grade and note, Recently Deleted too, work days,
+    /// study sessions and blocks, trophies, XP and the boss. The pet stays:
+    /// its best tier was earned for good. `profile` is the one without its
+    /// term. One transaction, so it's all gone or all still here.
+    pub fn clear_planner(&mut self, profile: &Profile, now_ms: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM notes; DELETE FROM grades; DELETE FROM study_sessions;
+             DELETE FROM tasks; DELETE FROM classes;
+             DELETE FROM kept WHERE key <> 'pet';",
+        )?;
+        write_profile(&tx, profile, now_ms)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Replace one kept document (work days, study plans). The planner
     /// version moves with it, so a pull in flight can't undo the edit.
     pub fn save_kept(&self, key: &str, value: &serde_json::Value, now_ms: i64) -> Result<()> {
@@ -1831,6 +1848,30 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(db.grades_all().unwrap()[0].task_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn clearing_empties_the_planner_but_keeps_preferences_and_the_pet() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        db.upsert_task(&task("t1"), 1).unwrap();
+        db.save_kept("pet", &serde_json::json!({"best": 3}), 1).unwrap();
+        db.save_kept("xp", &serde_json::json!({"total": 5}), 1).unwrap();
+        let before = db.planner_version().unwrap();
+        let p = Profile {
+            username: "Sam".into(),
+            ..Profile::default()
+        };
+        db.clear_planner(&p, 2).unwrap();
+        assert!(db.classes().unwrap().is_empty() && db.tasks().unwrap().is_empty());
+        let kept = db.kept().unwrap();
+        assert!(kept.contains_key("pet") && !kept.contains_key("xp"));
+        assert_eq!(db.profile().unwrap().username, "Sam");
+        assert_ne!(
+            db.planner_version().unwrap(),
+            before,
+            "a pull in flight can't undo it"
+        );
     }
 
     #[test]

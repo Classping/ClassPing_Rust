@@ -54,6 +54,7 @@ pub mod term;
 pub mod term_setup;
 pub mod today;
 pub mod typed;
+pub mod web_account;
 pub mod week;
 
 pub use model::{
