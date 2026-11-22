@@ -481,6 +481,17 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the design half. The
+  iOS app's look compared with the desktop screen by screen and the gaps built
+  ([audit](design/ios-design-audit.md)): accent typing wells in place of the
+  std fields, icons inside buttons, the class book, Tasks as widgets or a list
+  and Notes as widgets or covers (both remembered on this device), a notebook
+  page per class, week dots, class cards that open in place, Plan study on Up
+  first, the semester timeline, settings rows with icon tiles, a two-step
+  Recently Deleted, the grade dial as a ring of the score, and short springs
+  on sheets, the New menu and Undo (a fade with Reduce motion). New tokens are
+  all AA-tested. Lists are now updated in place, so the 30-second clock no
+  longer drops keyboard focus. No schema, sync, backup or server change.
 - 2026-11-22: On `feat/ios-feature-parity` (not merged): the iOS features the
   desktop lacked, each row with its commit or its reason for being skipped in
   [the audit](design/ios-feature-audit.md). Task detail, Quick add (Smart

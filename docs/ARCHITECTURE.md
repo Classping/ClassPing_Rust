@@ -60,6 +60,18 @@ which carry no zone, so nothing can convert them behind our back. Functions take
 `html.dark` and `data-accent="ocean"` on the web. Components never name a brand
 hex.
 
+Anything typed into uses `ui/fields.slint` (`TextBox`, `TextArea`), not the std
+widgets: those take their look from the platform style and can't wear the
+accent. The note body keeps its own `TextInput` because the format bar needs
+byte offsets.
+
+## Refreshing lists
+
+Rust hands Slint whole lists. `crates/app/src/rows.rs` (`keep`) updates the
+list the window already has instead of replacing it, because a replaced list
+rebuilds every row and drops the keyboard focus. Use it for any list that is
+refreshed while it's on screen (the 30-second clock, a review's ticks).
+
 ## Decisions so far
 
 | ID | Decision |

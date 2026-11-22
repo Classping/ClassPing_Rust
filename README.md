@@ -24,6 +24,9 @@ the remaining cross-device reliability work before a broad release.
   reminder, archive) and tasks (due shortcuts, time, estimate, notes,
   checklist). Notes has class filters, search, a visual formatting toolbar,
   keyboard shortcuts, printing, and Microsoft Word `.docx` export.
+- The iOS app's look, made for a window: accent typing wells, class books,
+  Tasks as widgets or a list, a notebook page per class. What was matched and
+  what stays different is in [the design audit](docs/design/ios-design-audit.md).
 - Tasks: by due date (Overdue, Today, Next 7 days, Later, No deadline) or by
   class, with tabs and filters that are remembered. Ticking off offers Undo.
   A task opens on its own sheet: checklist, reminders and snooze, exam prep,
@@ -67,7 +70,8 @@ Developer switches:
 | `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
 | `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
-| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade`, `task-detail`, `class-detail`, `capture`, `post-class`, `term`, `paste`, `handout`, `study` (`study-run`, `study-zen`), `pings`; with an open note `tidy`, `study-note`, `quick-reminder`, `quick-assignment`; `account-demo` shows Profile's signed-in cards (snapshots only) |
+| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade`, `task-detail`, `class-detail`, `capture`, `post-class`, `term`, `paste` (`paste-first` before anything is read), `handout` (`handout-first`), `study` (`study-run`, `study-zen`), `pings`; with an open note `tidy`, `study-note`, `quick-reminder`, `quick-assignment`; `account-demo` shows Profile's signed-in cards (snapshots only) |
+| `CLASSPING_STATE=widgets,options` | With `CLASSPING_SNAPSHOT` only: states a click would reach, in memory, saving nothing. `open` (disclosures, answers, a class card), `bottom` (long screens and sheets at their end), `options`, `widgets`, `by-class`, `done`, `filtered` (Tasks; `widgets` is Notes' too), `notebook`, `inbox` (Notes, with `CLASSPING_NOTE=none`), `quiet` (quiet hours on), `menu`, `undo` |
 | `CLASSPING_TEXT="essay Friday"` | The sentence `CLASSPING_SHEET=capture` starts with |
 | `CLASSPING_SECTION=data` | The Profile section to show: `account`, `grades`, `semester`, `appearance`, `reminders`, `data`, `import` |
 | `CLASSPING_SIZE=960x680` | The window's size |
