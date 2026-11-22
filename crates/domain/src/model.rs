@@ -310,6 +310,10 @@ pub struct GradeItem {
     pub kind: Option<GradeKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<i64>,
+    /// The finished task this result answers. Device-only (the server has no
+    /// column), in backups under iOS's `taskId`; see `device_fields`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }
 
 /// A number as JSON.stringify writes it: whole values without a fraction.
@@ -334,6 +338,7 @@ impl GradeItem {
             date: String::new(),
             kind: None,
             deleted_at: None,
+            task_id: None,
         }
     }
 

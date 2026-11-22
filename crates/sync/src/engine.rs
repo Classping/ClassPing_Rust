@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 
 use classping_domain::backup::profile_with;
+use classping_domain::device_fields::{keep_grade_link, keep_task_fields};
 use classping_domain::notes::Note;
 use classping_domain::pings::merge_pings_read_at;
 use classping_domain::study::StudySession;
@@ -128,6 +129,18 @@ fn merged_or_conflict<T>(
             table,
             count: conflicts.len(),
         })
+    }
+}
+
+/// Put back the details the server has no column for, so taking its copy of a
+/// row never wipes them (iOS `fc011cd`). They aren't in any row, so this can't
+/// change what the merge decided or what a push would send.
+fn keep_device_fields<T: Syncable>(merged: &mut [T], local: &[T], keep: fn(&mut T, &T)) {
+    let mine: BTreeMap<&str, &T> = local.iter().map(|t| (t.sync_id(), t)).collect();
+    for item in merged {
+        if let Some(l) = mine.get(item.sync_id()) {
+            keep(item, l);
+        }
     }
 }
 
@@ -245,6 +258,7 @@ pub fn pull_scoped(
                 &mut conflicts,
             ),
         )?;
+        keep_device_fields(&mut out.tasks, &local.tasks, keep_task_fields);
         out.grades = merged_or_conflict(
             "grades",
             merge_table(
@@ -257,6 +271,7 @@ pub fn pull_scoped(
                 &mut conflicts,
             ),
         )?;
+        keep_device_fields(&mut out.grades, &local.grades, keep_grade_link);
         let (merged_notes, note_conflicts) = merge_table(
             "notes",
             &local.notes,
@@ -614,6 +629,35 @@ mod tests {
         };
         assert_eq!(titles(&laptop), ["Essay, final", "Lab prep", "Reading"]);
         assert_eq!(titles(&desktop), titles(&laptop));
+    }
+
+    #[test]
+    fn a_pull_keeps_the_details_the_server_has_no_column_for() {
+        use classping_domain::device_fields::{COMPLETED_AT, PLANNING_OVERRIDE, set_done};
+        let server = Fake::default();
+        let (mut phone, mut desktop) = (Device::new(), Device::new());
+        let mut t = task("t1", "Essay");
+        set_done(&mut t, true, 1_793_188_800_000);
+        t.extra.insert(PLANNING_OVERRIDE.into(), json!(90));
+        desktop.planner.tasks.push(t);
+        let mut g = GradeItem::new("g1", "c1", "Quiz");
+        (g.score, g.weight, g.date) = (8.0, 5.0, "2026-11-02".into());
+        g.task_id = Some("t1".into());
+        desktop.planner.grades.push(g);
+        desktop.sync(&server);
+        // Another device renames both, so this one takes the server's rows.
+        phone.sync(&server);
+        assert!(!phone.planner.tasks[0].extra.contains_key(COMPLETED_AT));
+        phone.planner.tasks[0].title = "Essay, renamed".into();
+        phone.planner.grades[0].title = "Quiz 1".into();
+        phone.sync(&server);
+        desktop.sync(&server);
+        let t = &desktop.planner.tasks[0];
+        assert_eq!(t.title, "Essay, renamed");
+        assert_eq!(t.extra[COMPLETED_AT], json!("2026-10-28T12:00:00Z"));
+        assert_eq!(t.extra[PLANNING_OVERRIDE], json!(90));
+        assert_eq!(desktop.planner.grades[0].title, "Quiz 1");
+        assert_eq!(desktop.planner.grades[0].task_id.as_deref(), Some("t1"));
     }
 
     #[test]

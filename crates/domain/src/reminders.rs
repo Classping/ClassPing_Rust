@@ -101,6 +101,8 @@ pub enum ReminderKind {
     Checkin,
     TaskNag,
     TaskLead,
+    /// "How did it go?" after graded work (`follow_up.rs`).
+    GradeFollowUp,
 }
 
 /// Only a pre-class alarm rings through quiet hours: the student set that
@@ -308,6 +310,10 @@ pub fn keep_fired_key(key: &str, today: NaiveDate, live_task_ids: &BTreeSet<Stri
     let Some(rest) = key.strip_prefix("task:") else {
         return false;
     };
+    // The grade check-in rings once per task, ever.
+    if let Some(id) = rest.strip_suffix(":grade") {
+        return live_task_ids.contains(id);
+    }
     if let Some(at) = rest.find(":lead:") {
         return live_task_ids.contains(&rest[..at]);
     }

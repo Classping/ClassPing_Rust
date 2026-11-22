@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveTime;
 use classping_domain::deadline::{parse_date, parse_time};
+use classping_domain::device_fields::iso_instant;
 use classping_domain::gpa::normalize_grades;
 use classping_domain::notes::Note;
 use classping_domain::recovery::RETENTION_MS;
@@ -53,6 +54,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_sync_snapshot.sql"),
     include_str!("../migrations/0007_device_settings.sql"),
     include_str!("../migrations/0008_planner_version.sql"),
+    include_str!("../migrations/0009_grade_task_link.sql"),
 ];
 
 /// The Supabase tables the sync snapshot covers, in push order after the
@@ -180,7 +182,7 @@ impl Database {
                     .optional()?;
                 if let Some(json) = legacy {
                     for g in normalize_grades(&serde_json::from_str(&json)?) {
-                        write_grade(&tx, &g, 0)?;
+                        write_grade_v4(&tx, &g)?;
                     }
                     tx.execute("DELETE FROM kept WHERE key = 'grades'", [])?;
                 }
@@ -240,8 +242,8 @@ impl Database {
     /// Tick a task done (or undo it). `false` when no such task exists.
     pub fn set_task_done(&self, id: &str, done: bool, now_ms: i64) -> Result<bool> {
         let changed = self.conn.execute(
-            "UPDATE tasks SET done = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, done, now_ms],
+            &format!("UPDATE tasks SET done = ?2, updated_at = ?3, extra = {COMPLETED_JSON} WHERE id = ?1"),
+            params![id, done, now_ms, done.then(|| iso_instant(now_ms))],
         )?;
         Ok(changed == 1)
     }
@@ -252,8 +254,8 @@ impl Database {
     pub fn complete_task(&mut self, id: &str, next: Option<&TaskItem>, now_ms: i64) -> Result<bool> {
         let tx = self.conn.transaction()?;
         let changed = tx.execute(
-            "UPDATE tasks SET done = 1, updated_at = ?2 WHERE id = ?1",
-            params![id, now_ms],
+            &format!("UPDATE tasks SET done = ?2, updated_at = ?3, extra = {COMPLETED_JSON} WHERE id = ?1"),
+            params![id, true, now_ms, iso_instant(now_ms)],
         )?;
         if changed == 1
             && let Some(t) = next
@@ -527,6 +529,24 @@ impl Database {
         Ok(out)
     }
 
+    /// Replace one kept document (work days, study plans). The planner
+    /// version moves with it, so a pull in flight can't undo the edit.
+    pub fn save_kept(&self, key: &str, value: &serde_json::Value, now_ms: i64) -> Result<()> {
+        write_kept(&self.conn, key, value, now_ms)
+    }
+
+    /// One kept document, or JSON null when it has never been written.
+    pub fn kept_value(&self, key: &str) -> Result<serde_json::Value> {
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT data FROM kept WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?;
+        Ok(match raw {
+            Some(json) => serde_json::from_str(&json)?,
+            None => serde_json::Value::Null,
+        })
+    }
+
     // ── study sessions (web StudySession) ──────────────────────────────────
 
     /// Every finished focus block, oldest first.
@@ -557,7 +577,7 @@ impl Database {
     /// Every grade, deleted ones included (Recently Deleted needs them).
     pub fn grades_all(&self) -> Result<Vec<GradeItem>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,class_id,title,score,max,weight,date,kind,deleted_at FROM grades
+            "SELECT id,class_id,title,score,max,weight,date,kind,deleted_at,task_id FROM grades
              ORDER BY date DESC, title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -574,6 +594,7 @@ impl Database {
                     .as_deref()
                     .and_then(GradeKind::parse),
                 deleted_at: r.get(8)?,
+                task_id: r.get(9)?,
             })
         })?;
         rows.map(|row| row.map_err(StorageError::from)).collect()
@@ -761,6 +782,12 @@ pub struct ImportWrite<'a> {
 
 // The SQL for each write lives once, in free functions over any connection.
 
+/// `completedAt` in step with `done` (?4 is the instant, or NULL to reopen).
+/// It's what the five-day grade check-in counts from; kept in `extra` because
+/// the server has no column for it (domain::device_fields).
+const COMPLETED_JSON: &str = "CASE WHEN ?4 IS NULL THEN json_remove(extra, '$.completedAt')
+     ELSE json_set(extra, '$.completedAt', ?4) END";
+
 fn account_has_data(conn: &Connection) -> Result<bool> {
     let found: i64 = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM classes)
@@ -822,15 +849,20 @@ fn write_planner_snapshot(conn: &Connection, snap: &Snapshot, replace: bool, now
             }
             continue;
         }
-        conn.execute(
-            "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-            params![key, serde_json::to_string(value)?, now_ms],
-        )?;
+        write_kept(conn, key, value, now_ms)?;
     }
     if let Some(profile) = &snap.profile {
         write_profile(conn, profile, now_ms)?;
     }
+    Ok(())
+}
+
+fn write_kept(conn: &Connection, key: &str, value: &serde_json::Value, now_ms: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO kept (key, data, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        params![key, serde_json::to_string(value)?, now_ms],
+    )?;
     Ok(())
 }
 
@@ -857,11 +889,12 @@ fn write_note(conn: &Connection, note: &Note) -> Result<()> {
 
 fn write_grade(conn: &Connection, g: &GradeItem, now_ms: i64) -> Result<()> {
     conn.execute(
-        "INSERT INTO grades (id,class_id,title,score,max,weight,date,kind,updated_at,deleted_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+        "INSERT INTO grades (id,class_id,title,score,max,weight,date,kind,updated_at,deleted_at,task_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
          ON CONFLICT(id) DO UPDATE SET class_id=excluded.class_id,title=excluded.title,
          score=excluded.score,max=excluded.max,weight=excluded.weight,date=excluded.date,
-         kind=excluded.kind,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at",
+         kind=excluded.kind,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,
+         task_id=excluded.task_id",
         params![
             g.id,
             g.class_id,
@@ -872,6 +905,28 @@ fn write_grade(conn: &Connection, g: &GradeItem, now_ms: i64) -> Result<()> {
             g.date,
             g.kind.map(GradeKind::as_str),
             now_ms,
+            g.deleted_at,
+            g.task_id
+        ],
+    )?;
+    Ok(())
+}
+
+/// A grade as schema v4 held it. The upgrade from v3 runs before later
+/// columns exist, so it can't use `write_grade`.
+fn write_grade_v4(conn: &Connection, g: &GradeItem) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO grades (id,class_id,title,score,max,weight,date,kind,updated_at,deleted_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,?9)",
+        params![
+            g.id,
+            g.class_id,
+            g.title,
+            g.score,
+            g.max,
+            g.weight,
+            g.date,
+            g.kind.map(GradeKind::as_str),
             g.deleted_at
         ],
     )?;
@@ -1725,5 +1780,72 @@ mod tests {
         let tasks = db.tasks().unwrap();
         assert!(tasks.iter().find(|t| t.id == "t1").unwrap().deleted_at.is_none());
         assert_eq!(tasks.iter().find(|t| t.id == "t2").unwrap().deleted_at, Some(7));
+    }
+
+    #[test]
+    fn done_and_its_completion_time_move_together() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_task(&task("t1"), 1).unwrap();
+        assert!(db.complete_task("t1", None, 1_793_188_800_000).unwrap());
+        let stamp = |db: &Database| db.tasks().unwrap()[0].extra.get("completedAt").cloned();
+        assert_eq!(stamp(&db), Some(serde_json::json!("2026-10-28T12:00:00Z")));
+        db.set_task_done("t1", false, 2).unwrap();
+        assert_eq!(stamp(&db), None);
+        db.set_task_done("t1", true, 1_793_188_800_000).unwrap();
+        assert!(stamp(&db).is_some());
+        // The rest of `extra` is untouched.
+        let mut t = db.tasks().unwrap().remove(0);
+        t.extra.insert("repeat".into(), serde_json::json!("weekly"));
+        db.upsert_task(&t, 3).unwrap();
+        db.set_task_done("t1", false, 4).unwrap();
+        assert_eq!(db.tasks().unwrap()[0].extra["repeat"], "weekly");
+    }
+
+    #[test]
+    fn v8_grades_gain_a_task_link_that_round_trips() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..8] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 8).unwrap();
+        conn.execute(
+            "INSERT INTO grades (id,class_id,title,score,max,weight,date,updated_at) VALUES ('g1','c','Quiz',8,10,5,'2026-11-02',1)",
+            [],
+        )
+        .unwrap();
+        let mut db = Database { conn };
+        db.migrate().unwrap();
+        let mut g = db.grades_all().unwrap().remove(0);
+        assert_eq!((g.title.as_str(), g.task_id.as_deref()), ("Quiz", None));
+        g.task_id = Some("t1".into());
+        db.save_grade(&g, 2).unwrap();
+        assert_eq!(db.grades_all().unwrap()[0], g);
+        // And it survives a pull's replace, through the kept map.
+        let snap = Snapshot {
+            kept: db.kept().unwrap(),
+            ..Snapshot::default()
+        };
+        let version = db.planner_version().unwrap();
+        assert!(
+            db.apply_pulled("u", version, &snap, &SyncSnapshot::default(), 3)
+                .unwrap()
+        );
+        assert_eq!(db.grades_all().unwrap()[0].task_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn saving_a_kept_document_counts_as_a_planner_edit() {
+        let mut db = Database::open_in_memory().unwrap();
+        assert_eq!(db.kept_value("taskPlans").unwrap(), serde_json::Value::Null);
+        let before = db.planner_version().unwrap();
+        db.save_kept("plannedStudyBlocks", &serde_json::json!([{"id": "b1"}]), 1)
+            .unwrap();
+        assert_ne!(db.planner_version().unwrap(), before);
+        // A pull computed before that edit must not be applied over it.
+        assert!(
+            !db.apply_pulled("u", before, &Snapshot::default(), &SyncSnapshot::default(), 2)
+                .unwrap()
+        );
+        assert_eq!(db.kept().unwrap()["plannedStudyBlocks"][0]["id"], "b1");
     }
 }
