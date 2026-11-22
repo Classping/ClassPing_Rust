@@ -149,10 +149,13 @@ pub fn review_problem(reply: &Reply) -> String {
 
 // ── the photo ────────────────────────────────────────────────────────────
 
-/// The photo's https address, or `None` to keep it inside the profile.
-pub fn uploaded_photo(reply: &Reply) -> Option<String> {
+/// The photo's https address, or `None` to keep it inside the profile. The
+/// server keeps one file per account at one address, so the upload's time goes
+/// on the end or every device would keep showing its cached old photo.
+pub fn uploaded_photo(reply: &Reply, now_ms: i64) -> Option<String> {
     let url = reply.body.get("url").and_then(Value::as_str)?;
-    (reply.ok() && url.starts_with("https://")).then(|| url.to_owned())
+    let join = if url.contains('?') { '&' } else { '?' };
+    (reply.ok() && url.starts_with("https://")).then(|| format!("{url}{join}v={now_ms}"))
 }
 
 // ── deleting the account ─────────────────────────────────────────────────
@@ -197,6 +200,18 @@ pub fn delete_outcome(reply: &Reply) -> DeleteOutcome {
 pub fn name_to_fill(username: &str, account_name: &str) -> Option<String> {
     let name = account_name.split_whitespace().collect::<Vec<_>>().join(" ");
     (username.trim().is_empty() && !name.is_empty()).then_some(name)
+}
+
+/// The profile after "Clear all data" (web and iOS `clearData`): the term the
+/// work was in goes, so a new planner is asked about its own.
+pub fn cleared_profile(profile: &crate::Profile) -> crate::Profile {
+    let mut next = profile.clone();
+    next.term_start = None;
+    next.term_end = None;
+    next.finals_date = None;
+    next.extra.remove("termName");
+    next.extra.insert("termSetupPrompted".into(), json!(false));
+    next
 }
 
 /// What "Clear all data" would erase, in words, or `None` for nothing
@@ -272,14 +287,14 @@ mod tests {
     #[test]
     fn only_an_https_photo_replaces_the_one_in_the_profile() {
         assert_eq!(
-            uploaded_photo(&reply(200, json!({"url": "https://blob/x.jpg"}))).as_deref(),
-            Some("https://blob/x.jpg")
+            uploaded_photo(&reply(200, json!({"url": "https://blob/x.jpg"})), 5).as_deref(),
+            Some("https://blob/x.jpg?v=5")
         );
         assert_eq!(
-            uploaded_photo(&reply(200, json!({"url": "data:image/png"}))),
+            uploaded_photo(&reply(200, json!({"url": "data:image/png"})), 5),
             None
         );
-        assert_eq!(uploaded_photo(&reply(501, json!({"url": "https://x"}))), None);
+        assert_eq!(uploaded_photo(&reply(501, json!({"url": "https://x"})), 5), None);
     }
 
     #[test]
@@ -308,6 +323,23 @@ mod tests {
         );
         assert_eq!(name_to_fill("KW", "Kelvin Wilch"), None);
         assert_eq!(name_to_fill("", " "), None);
+    }
+
+    #[test]
+    fn clearing_forgets_the_term_and_keeps_the_rest() {
+        let mut p = crate::Profile {
+            username: "Sam".into(),
+            term_start: chrono::NaiveDate::from_ymd_opt(2026, 9, 1),
+            ..Default::default()
+        };
+        p.extra.insert("termName".into(), json!("Fall 2026"));
+        p.extra.insert("termSetupPrompted".into(), json!(true));
+        p.extra.insert("future".into(), json!(1));
+        let c = cleared_profile(&p);
+        assert_eq!((c.username.as_str(), c.term_start), ("Sam", None));
+        assert!(!c.extra.contains_key("termName"));
+        assert_eq!(c.extra["termSetupPrompted"], json!(false));
+        assert_eq!(c.extra["future"], json!(1));
     }
 
     #[test]

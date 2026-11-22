@@ -1,0 +1,281 @@
+// Profile's extra cards: quiet hours' times, the calendar file, clearing and
+// undoing a restore, email, the review and deleting the account.
+//
+// iOS RemindersSection, CalendarCard, DataSection, EmailPrefsCard, ReviewCard
+// and AccountCard. Layout only: Rust (crates/app/src/profile_more.rs) fills
+// the global. Settings.slint places these inside its own cards.
+
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pressable, PillButton, PillKind, Icon, IconName } from "components.slint";
+import { Field, FormError, Toggle } from "forms.slint";
+
+export struct EmailRow { label: string, hint: string, on: bool }
+
+export struct ProfileMoreData {
+    quiet-on: bool,
+    quiet-from: string,
+    quiet-until: string,
+    quiet-line: string,
+    quiet-error: string,
+    calendar-line: string,
+    can-calendar: bool,
+    calendar-note: string,
+    // "4 classes, 6 assignments and 1 note", or nothing to clear.
+    clear-summary: string,
+    // Why it can't be cleared right now.
+    clear-blocked: string,
+    clear-warning: string,
+    confirm-clear: bool,
+    cleared: bool,
+    clear-error: string,
+    can-undo-restore: bool,
+    email: [EmailRow],
+    // "loading", "ready" or "failed".
+    email-state: string,
+    email-none: bool,
+    email-error: string,
+    stars: int,
+    star-word: string,
+    review-sent: bool,
+    review-busy: bool,
+    review-error: string,
+    confirm-delete: bool,
+    deleting: bool,
+    delete-error: string,
+}
+
+export global ProfileMore {
+    in property <ProfileMoreData> data;
+    callback quiet(string, string);
+    callback calendar();
+    callback clear-ask(bool);
+    callback clear-now();
+    callback undo-restore();
+    callback keep-restore();
+    callback email-load();
+    callback email-flip(int);
+    callback star(int);
+    callback review-text(string);
+    callback review-send();
+    callback review-again();
+    callback delete-ask(bool);
+    callback delete-now();
+    // A background answer is in the inbox.
+    callback arrived();
+}
+
+// A quiet text button in the danger ink, for the actions you can't undo.
+export component DangerButton inherits Pressable {
+    in property <string> text;
+    label: text;
+    height: 36px;
+    min-width: danger-text.preferred-width + 24px;
+    border-radius: 18px;
+    focus-radius: 18px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-enabled: root.enabled;
+    background: self.hovered ? Theme.danger.with-alpha(0.12) : transparent;
+    danger-text := Text { text: root.text; font-size: 15px; font-weight: 600; color: Theme.danger-ink; }
+}
+
+component Note inherits Text {
+    font-size: 13.5px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+// "Cleared", "Calendar saved": the good news, with its tick.
+component Good inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 6px;
+    Icon { name: IconName.check; size: 14px; tint: Theme.good-ink; y: (parent.height - self.height) / 2; }
+    Text { text: root.text; font-size: 14px; font-weight: 600; color: Theme.good-ink; vertical-alignment: center; wrap: word-wrap; }
+}
+
+// The two ends of quiet hours, and what they mean right now.
+export component QuietTimes inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    spacing: 10px;
+    if root.d.quiet-on: HorizontalLayout {
+        padding-left: 58px;
+        spacing: 12px;
+        Field { label: "From"; placeholder: "10:00 PM"; text: root.d.quiet-from; edited(t) => { ProfileMore.quiet("from", t); } }
+        Field { label: "Until"; placeholder: "7:00 AM"; text: root.d.quiet-until; edited(t) => { ProfileMore.quiet("until", t); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.d.quiet-error != "": FormError { message: root.d.quiet-error; }
+    HorizontalLayout {
+        padding-left: 58px;
+        Note { text: root.d.quiet-line; }
+    }
+}
+
+export component CalendarBody inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    spacing: 12px;
+    HorizontalLayout {
+        alignment: start;
+        PillButton { text: "Save calendar file"; kind: PillKind.soft; enabled: root.d.can-calendar; clicked => { ProfileMore.calendar(); } }
+    }
+    Note { text: root.d.calendar-line; }
+    if root.d.calendar-note != "": Good { text: root.d.calendar-note; }
+}
+
+// "Backup restored", with the way back.
+export component UndoRestore inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.brand-wash;
+    min-height: line.preferred-height;
+    line := HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 10px;
+        Text { text: "Backup restored"; font-size: 15px; font-weight: 600; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; }
+        PillButton { text: "Undo restore"; height: 36px; font-size: 14px; kind: PillKind.soft; clicked => { ProfileMore.undo-restore(); } }
+        PillButton { text: "Keep"; height: 36px; font-size: 14px; kind: PillKind.neutral; clicked => { ProfileMore.keep-restore(); } }
+    }
+}
+
+export component ClearBody inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    callback back-up();
+    spacing: 12px;
+    Note {
+        text: root.d.clear-summary == "" ? "Nothing to clear yet."
+            : "Erase " + root.d.clear-summary + ". Keeps your preferences.";
+    }
+    if root.d.clear-blocked != "" && root.d.clear-summary != "": Note { text: root.d.clear-blocked; }
+    if !root.d.confirm-clear: HorizontalLayout {
+        alignment: start;
+        DangerButton {
+            text: "Clear all data";
+            enabled: root.d.clear-summary != "" && root.d.clear-blocked == "";
+            clicked => { ProfileMore.clear-ask(true); }
+        }
+    }
+    if root.d.confirm-clear: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: root.d.clear-warning;
+            font-size: 14px;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            PillButton { text: "Back up first"; kind: PillKind.soft; clicked => { root.back-up(); } }
+            PillButton { text: "Keep it"; kind: PillKind.neutral; clicked => { ProfileMore.clear-ask(false); } }
+            DangerButton { text: "Clear everything"; height: 44px; clicked => { ProfileMore.clear-now(); } }
+        }
+    }
+    if root.d.clear-error != "": FormError { message: root.d.clear-error; }
+    if root.d.cleared: Good { text: "Cleared, your planner is empty."; }
+}
+
+export component EmailBody inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    spacing: 8px;
+    init => { ProfileMore.email-load(); }
+    if root.d.email-state == "loading": Note { text: "Loading your email settings…"; }
+    if root.d.email-state == "failed": Note { text: "Couldn't load your email settings."; }
+    if root.d.email-state == "failed": HorizontalLayout {
+        alignment: start;
+        PillButton { text: "Try again"; kind: PillKind.soft; clicked => { ProfileMore.email-load(); } }
+    }
+    if root.d.email-state == "ready": VerticalLayout {
+        spacing: 4px;
+        for e[i] in root.d.email: Toggle { text: e.label; hint: e.hint; on: e.on; clicked => { ProfileMore.email-flip(i); } }
+        if root.d.email-none: Note { text: "You unsubscribed from all ClassPing email. Turn any switch back on to start receiving it again."; }
+    }
+    if root.d.email-error != "": FormError { message: root.d.email-error; }
+}
+
+component Star inherits Pressable {
+    in property <int> value;
+    in property <bool> on;
+    label: value + (value == 1 ? " star" : " stars");
+    accessible-checked: on;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    focus-radius: 22px;
+    background: self.hovered ? Theme.surface-2.with-alpha(0.6) : transparent;
+    clicked => { ProfileMore.star(root.value); }
+    Path {
+        width: 28px;
+        height: 28px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z";
+        fill: root.on ? Theme.subject-bar[0] : transparent;
+        stroke: root.on ? Theme.subject-bar[0] : Theme.muted-2;
+        stroke-width: 1.6px;
+    }
+}
+
+export component ReviewBody inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    spacing: 12px;
+    if !root.d.review-sent: VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 2px;
+            for n in 5: Star { value: n + 1; on: n < root.d.stars; }
+            Text { text: root.d.star-word; font-size: 14px; font-weight: 600; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        Text { text: "Comment (optional)"; font-size: 13.5px; color: Theme.muted; }
+        TextEdit {
+            placeholder-text: "What's working for you, or not?";
+            accessible-label: "Comment";
+            font-size: 14px;
+            min-height: 96px;
+            edited(t) => { ProfileMore.review-text(t); }
+        }
+        if root.d.review-error != "": FormError { message: root.d.review-error; }
+        HorizontalLayout {
+            alignment: start;
+            PillButton {
+                text: root.d.review-busy ? "Sending…" : root.d.stars == 0 ? "Pick a rating" : "Send review";
+                enabled: root.d.stars > 0 && !root.d.review-busy;
+                clicked => { ProfileMore.review-send(); }
+            }
+        }
+        Note { text: "Goes straight to the student who builds ClassPing."; }
+    }
+    if root.d.review-sent: VerticalLayout {
+        spacing: 10px;
+        Text { text: "Thank you!"; font-size: 20px; font-weight: 700; color: Theme.ink; }
+        Note { text: "Your " + root.d.stars + "-star review landed in my inbox. It genuinely shapes what gets built next."; }
+        HorizontalLayout {
+            alignment: start;
+            PillButton { text: "Leave another"; kind: PillKind.soft; clicked => { ProfileMore.review-again(); } }
+        }
+    }
+}
+
+export component DeleteBody inherits VerticalLayout {
+    property <ProfileMoreData> d: ProfileMore.data;
+    spacing: 12px;
+    if !root.d.confirm-delete: HorizontalLayout {
+        alignment: start;
+        DangerButton { text: "Delete account"; clicked => { ProfileMore.delete-ask(true); } }
+    }
+    if root.d.confirm-delete: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: "This permanently deletes your account, cloud data and reminders, and this account's planner on this computer. This can't be undone, export first if you want a copy.";
+            font-size: 14px;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+        if root.d.delete-error != "": FormError { message: root.d.delete-error; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            PillButton { text: "Cancel"; kind: PillKind.neutral; enabled: !root.d.deleting; clicked => { ProfileMore.delete-ask(false); } }
+            DangerButton { text: root.d.deleting ? "Deleting…" : "Delete forever"; height: 44px; enabled: !root.d.deleting; clicked => { ProfileMore.delete-now(); } }
+        }
+    }
+}

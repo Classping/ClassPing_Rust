@@ -20,6 +20,7 @@ mod imports;
 mod nav;
 mod note_view;
 mod pings;
+mod profile_more;
 mod sample;
 mod settings;
 mod setup;
@@ -111,6 +112,8 @@ struct State {
     task_tab: classping_domain::task_view::Tab,
     task_filters: classping_domain::task_view::TaskFilters,
     settings: settings::Form,
+    /// Profile's extra cards: clearing, email, the review, the account.
+    more: profile_more::More,
     restore: Option<settings::PendingRestore>,
     /// The class last picked on the Grades screen, kept while the app is open.
     grade_pick: Option<String>,
@@ -327,6 +330,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         task_tab: Default::default(),
         task_filters: Default::default(),
         settings: settings::Form::default(),
+        more: profile_more::More::default(),
         restore: None,
         grade_pick: None,
         grade_editor: grades::Editor::new_grade(&[], &[], None, now().date()),
@@ -413,6 +417,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "pings" => s.sheet = nav::Sheet::Pings,
             "term" => setup::ask_term(&window, &mut s, None, false),
             "paste" => setup::demo_paste(&window, &mut s),
+            // Profile's signed-in cards (with CLASSPING_SECTION).
+            "account-demo" if scripted => {
+                profile_more::demo(&mut s);
+                show_settings(&window, &s);
+            }
             // "capture" reads CLASSPING_TEXT, or a sentence with a question.
             "capture" => {
                 capture::open(&window, &mut s, None);
@@ -982,6 +991,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     today_extras::wire(window, state);
     capture::wire(window, state);
     setup::wire(window, state);
+    profile_more::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -2250,12 +2260,13 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let mut profile = s.profile.clone();
             profile
                 .extra
-                .insert("avatarUrl".into(), serde_json::Value::String(url));
+                .insert("avatarUrl".into(), serde_json::Value::String(url.clone()));
             match s.db.save_profile(&profile, now_ms()) {
                 Ok(()) => {
                     s.profile = profile;
                     s.settings.error.clear();
                     s.settings.status = "Photo saved.".into();
+                    profile_more::upload_photo(w, s, &url);
                     refresh(w, s);
                 }
                 Err(error) => s.settings.error = format!("Could not save the photo: {error}"),
@@ -2413,6 +2424,13 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             profile: Some(out.profile),
             kept: out.kept,
         };
+        let before = match profile_more::snapshot(s) {
+            Ok(before) => before,
+            Err(e) => {
+                s.settings.error = format!("Could not read this device's data: {e}");
+                return;
+            }
+        };
         match s.db.restore(&snap, r.mode == Mode::Replace, now_ms()) {
             Err(e) => {
                 // Nothing was written: the restore is one transaction.
@@ -2423,6 +2441,7 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
             Ok(()) => {
                 report(s.reload());
+                profile_more::restored(s, before);
                 s.restore = None;
                 s.sheet = nav::Sheet::None;
                 s.settings = settings::Form::open(&s.profile);
@@ -2528,6 +2547,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         import_use_term: s.imports.use_term,
     });
     show_imports(w, s);
+    profile_more::show(w, s);
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
@@ -2921,6 +2941,23 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// Redraw only the Account card after a background auth request. Rebuilding
 /// the whole Settings form would move the caret in whatever field is open.
+/// Forget the session and go back to the planner that belongs to no account.
+fn sign_out(w: &AppWindow, state: &mut State) {
+    let deleted = state.secrets.delete(auth::SECRET_KEY);
+    state.sync.reset();
+    profile_more::forget_account(state);
+    profile_more::reopen_anonymous(state);
+    let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
+    *auth = auth::State::default();
+    if let Err(error) = deleted {
+        auth.error = format!("Couldn't remove the saved sign-in: {error}");
+    }
+    show_auth(w, &auth);
+    drop(auth);
+    show_settings(w, state);
+    refresh(w, state);
+}
+
 fn show_auth(w: &AppWindow, auth: &auth::State) {
     let mut data = w.get_settings();
     data.signed_in = auth.credential.is_some();
@@ -3042,27 +3079,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_account_sign_out(move || {
             let Some(w) = weak.upgrade() else { return };
-            let mut state = st.borrow_mut();
-            let deleted = state.secrets.delete(auth::SECRET_KEY);
-            state.sync.reset();
-            match Database::open(&state.base_db_path) {
-                Ok(db) => {
-                    state.db = db;
-                    state.db_path = state.base_db_path.clone();
-                    state.scope = "anonymous".into();
-                    report(state.reload());
-                }
-                Err(error) => eprintln!("could not reopen the anonymous planner: {error}"),
-            }
-            let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
-            *auth = auth::State::default();
-            if let Err(error) = deleted {
-                auth.error = format!("Couldn't remove the saved sign-in: {error}");
-            }
-            show_auth(&w, &auth);
-            drop(auth);
-            show_settings(&w, &state);
-            refresh(&w, &state);
+            sign_out(&w, &mut st.borrow_mut());
         });
     }
     {
@@ -3108,6 +3125,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
                         .needs_adoption = false;
+                    profile_more::forget_account(&mut state);
                 }
                 Err(error) => {
                     state.auth.lock().unwrap_or_else(|error| error.into_inner()).error =
@@ -4091,6 +4109,7 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
         .swap(false, std::sync::atomic::Ordering::SeqCst)
     {
         report(s.reload());
+        profile_more::fill_name(s);
         apply_theme(w, &s.profile);
         refresh(w, s);
         if s.screen == nav::Screen::Settings {
@@ -4108,7 +4127,12 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
         )
     };
     let Some(account) = account else { return };
-    if adopting || s.scope != account || s.sync.should_wait(now_ms()) || !s.sync.try_start() {
+    if adopting
+        || s.more.deleting
+        || s.scope != account
+        || s.sync.should_wait(now_ms())
+        || !s.sync.try_start()
+    {
         return;
     }
     let kept = match s.db.kept() {
@@ -4152,7 +4176,13 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
     };
     let include_lists = !s.planner_on_device;
     let pending = classping_sync::engine::pending_count_scoped(&planner, &snapshot, &account, include_lists);
-    let pull = s.sync.needs_pull(&account, now_ms());
+    // Deletions for good go up before the next refresh, which would otherwise
+    // bring those rows back. The gate stands: never before this session's
+    // first pull.
+    let purging = include_lists
+        && s.sync.is_pulled_for(&account)
+        && classping_sync::engine::has_purges(&planner, &snapshot, &account);
+    let pull = s.sync.needs_pull(&account, now_ms()) && !purging;
     if !pull && pending == 0 {
         s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
         s.sync.set_status(SyncStatus::Synced);

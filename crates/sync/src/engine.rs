@@ -384,6 +384,15 @@ pub fn pending_count_scoped(planner: &Planner, snap: &Snapshot, user: &str, incl
     tables + profile + game
 }
 
+/// Whether something was deleted for good here that the server still has.
+/// A pull can't tell that from a row another device just made, and would
+/// bring it back, so the app pushes these before its next refresh.
+pub fn has_purges(planner: &Planner, snap: &Snapshot, user: &str) -> bool {
+    push_plans(planner, snap, user)
+        .iter()
+        .any(|(_, plan, _)| !plan.purges.is_empty())
+}
+
 type TablePlan = (&'static str, PushPlan, Vec<(String, Row)>);
 
 fn push_plans(planner: &Planner, snap: &Snapshot, user: &str) -> Vec<TablePlan> {
@@ -734,7 +743,12 @@ mod tests {
         a.sync(&server);
         b.sync(&server);
         // Emptied from Recently Deleted on A, which pushes straight away.
+        assert!(!has_purges(&a.planner, &a.snap, "u"));
         a.planner.tasks.retain(|t| t.id != "t1");
+        assert!(
+            has_purges(&a.planner, &a.snap, "u"),
+            "pushed before the next pull"
+        );
         a.push(&server);
         b.sync(&server);
         assert_eq!(

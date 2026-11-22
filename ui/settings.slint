@@ -7,6 +7,7 @@ import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
 import { Paste } from "setup.slint";
+import { ProfileMore, QuietTimes, CalendarBody, UndoRestore, ClearBody, EmailBody, ReviewBody, DeleteBody } from "profile_more.slint";
 import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError, Toggle } from "forms.slint";
@@ -306,6 +307,8 @@ component ProfileHub inherits VerticalLayout {
     ];
     property <string> marked: root.wide ? root.shown : "";
     spacing: 16px;
+    // A long section beside it (Account) must not stretch the tiles.
+    alignment: start;
     ProfileHero {
         name: root.data.username;
         line: root.data.hero-line;
@@ -586,6 +589,21 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
 
+                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
+                        title: "Email";
+                        hint: "What ClassPing sends to your inbox. Separate from the reminders on this computer.";
+                        EmailBody { }
+                    }
+                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
+                        title: "Rate ClassPing";
+                        hint: "Enjoying the app? Drop a rating.";
+                        ReviewBody { }
+                    }
+                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
+                        title: "Delete account";
+                        DeleteBody { }
+                    }
+
                     // ── Grades & GPA
                     if root.shown == "grades": Card {
                         title: "Grading scale";
@@ -745,10 +763,11 @@ export component SettingsScreen inherits Rectangle {
                     if root.shown == "reminders": Card {
                         Toggle {
                             text: "Quiet hours";
-                            hint: "Holds task nudges from 10 PM to 7 AM. A class alarm still rings: you set that class for that morning.";
+                            hint: "Hold task nudges overnight. A class alarm still rings: you set that class for that morning.";
                             on: root.data.quiet-hours;
                             clicked => { root.reminders-quiet(!root.data.quiet-hours); }
                         }
+                        QuietTimes { }
                         Rectangle { height: 1px; background: Theme.line; }
                         Toggle {
                             text: "Ask about homework after class";
@@ -765,6 +784,12 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
 
+                    if root.shown == "reminders": Card {
+                        title: "Add to calendar";
+                        hint: "Prefer your own calendar? Save your schedule as a calendar file and open it there; it will deliver the class reminders too.";
+                        CalendarBody { }
+                    }
+
                     // ── Your data
                     if root.shown == "data": Card {
                         title: "Backup & restore";
@@ -777,6 +802,11 @@ export component SettingsScreen inherits Rectangle {
                             PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
                         }
                         if root.data.status != "": SavedNote { text: root.data.status; }
+                        if ProfileMore.data.can-undo-restore: UndoRestore { }
+                    }
+                    if root.shown == "data": Card {
+                        title: "Clear all data";
+                        ClearBody { back-up => { root.export(); } }
                     }
 
                     // ── Import
