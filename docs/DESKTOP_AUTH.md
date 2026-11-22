@@ -13,7 +13,8 @@ Phase 3c implements the native half. The behaviour source is the web repo's
 2. The browser opens `classping-native://auth?ticket=…&state=…`. Phase 4c
    registers the scheme (Info.plist, the Inno installer) and hands the link to
    the same parser automatically. Pasting it into Settings remains a fallback
-   for unregistered development builds.
+   for unregistered development builds. On macOS, `scripts/dev-app.sh` makes a
+   registered one (`ClassPing Dev.app`).
 3. The parser accepts one ticket and one state only. The state expires after
    ten minutes, is compared in constant time, and is consumed once.
 4. The app redeems the 60-second, single-use ticket through Clerk's public

@@ -47,6 +47,11 @@ cargo run -p classping-app             # your planner
 cargo run -p classping-app -- --sample # fill an empty planner with a sample week
 ```
 
+To test browser sign-in on macOS, use `scripts/dev-app.sh --sample` instead. It
+opens the debug build as `ClassPing Dev.app` on a scratch planner, so the
+`classping-native://` link comes back to it; `cargo run` is a bare binary and
+can't receive links.
+
 Your data lives in `~/Library/Application Support/space.classping.ClassPing/`
 on macOS and `%APPDATA%\classping\ClassPing\data\` on Windows.
 
