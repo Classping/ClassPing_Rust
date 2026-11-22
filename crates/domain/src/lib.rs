@@ -26,6 +26,7 @@ pub mod gpa;
 pub mod grade_form;
 pub mod grade_report;
 pub mod grade_view;
+pub mod handout;
 pub mod home;
 pub mod imports;
 pub mod initials;

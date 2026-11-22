@@ -80,6 +80,8 @@ pub enum Sheet {
     Tidy,
     /// A reminder or an assignment for the open note's class.
     QuickTask,
+    /// Importing a handout.
+    Handout,
 }
 
 /// Something the student asked for, by key or by menu.

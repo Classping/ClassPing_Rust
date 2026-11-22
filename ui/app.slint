@@ -17,6 +17,7 @@ import { Capture, CaptureData, CaptureSheet, AskRow, ConfirmRow } from "capture.
 import { ProfileMore, ProfileMoreData, EmailRow } from "profile_more.slint";
 import { NoteTools, NoteToolsData, DiffRow } from "notes.slint";
 import { TidySheet, QuickTaskSheet } from "note_tools.slint";
+import { Handout, HandoutData, HandoutRow, HandoutSheet } from "handout.slint";
 import { TermSetup, TermSetupData, TermSetupSheet, Paste, PasteData, PasteRowData, PasteSheet } from "setup.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData, SoundRow } from "study.slint";
@@ -26,7 +27,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow }
+export { SoundRow, NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, Handout, HandoutData, HandoutRow }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -252,6 +253,8 @@ export component AppWindow inherits Window {
     callback grades-goal(float);
     callback grades-delete(string);
     callback grades-add();
+    callback grades-report();
+    in property <string> grades-report-note;
     callback settings-scale(string);
     callback scale-band(int, string, string);
     callback scale-add();
@@ -656,6 +659,8 @@ export component AppWindow inherits Window {
                     delete-grade(id) => { root.grades-delete(id); }
                     edit-grade(id) => { root.edit-grade(id); }
                     add-grade => { root.grades-add(); }
+                    export-report => { root.grades-report(); }
+                    report-note: root.grades-report-note;
                     add-class => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.settings: SettingsScreen {
@@ -805,6 +810,11 @@ export component AppWindow inherits Window {
         if root.sheet == Sheet.term-setup: TermSetupSheet {
             width: root.width;
             height: root.height;
+        }
+        if root.sheet == Sheet.handout: HandoutSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
         }
         if root.sheet == Sheet.tidy: TidySheet {
             width: root.width;

@@ -5,6 +5,7 @@ import { Theme } from "theme.slint";
 import { ClassBadge, GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { Field } from "forms.slint";
 import { ClassCard } from "classes.slint";
+import { Handout } from "handout.slint";
 
 export struct NoteRow {
     id: string,
@@ -853,6 +854,7 @@ export component NotesScreen inherits Rectangle {
                     }
                 }
                 PillButton { text: "New note"; clicked => { root.create(); } }
+                PillButton { text: "Import a handout"; kind: PillKind.soft; height: 38px; font-size: 14px; clicked => { Handout.open(); } }
             }
         }
         // The writing surface fills the rest of the window.

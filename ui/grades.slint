@@ -278,6 +278,9 @@ export component GradesScreen inherits Rectangle {
     callback edit-grade(string);
     callback add-grade();
     callback add-class();
+    callback export-report();
+    // "Saved to …" after a report, or what went wrong.
+    in property <string> report-note;
     ScrollView {
         VerticalLayout {
             padding: 48px;
@@ -287,6 +290,14 @@ export component GradesScreen inherits Rectangle {
                 spacing: 12px;
                 Text { text: "Grades"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
                 PillButton {
+                    text: "Export report";
+                    label: "Export this term's grades as a spreadsheet";
+                    kind: PillKind.neutral;
+                    height: 48px;
+                    font-size: 16px;
+                    clicked => { root.export-report(); }
+                }
+                PillButton {
                     text: "+ Add grade";
                     kind: PillKind.soft;
                     height: 48px;
@@ -294,6 +305,7 @@ export component GradesScreen inherits Rectangle {
                     clicked => { root.add-grade(); }
                 }
             }
+            if root.report-note != "": Text { text: root.report-note; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: 28px;
                 alignment: stretch;

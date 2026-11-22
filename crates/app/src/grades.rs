@@ -202,6 +202,34 @@ pub fn ready_for_another(e: &mut Editor, left_before: f64) {
 
 pub use form::left_in;
 
+/// Ask where to save this term's grades as a spreadsheet (web
+/// `downloadGradeReport`, iOS's Term report card). `Ok(None)`: cancelled.
+pub fn save_report(
+    classes: &[ClassItem],
+    grades: &[GradeItem],
+    profile: &classping_domain::Profile,
+    today: chrono::NaiveDate,
+) -> Result<Option<std::path::PathBuf>, String> {
+    use classping_domain::grade_report::{build_grade_report, file_bytes};
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Export your grade report")
+        .set_file_name("classping-grades.csv")
+        .add_filter("Spreadsheet", &["csv"])
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    let csv = build_grade_report(
+        &active(classes),
+        &live(grades),
+        &classping_domain::gpa::resolve_scale(profile),
+        &classping_domain::profile_form::term_name(profile),
+        today,
+    );
+    std::fs::write(&path, file_bytes(&csv)).map_err(|e| format!("Could not save the report: {e}"))?;
+    Ok(Some(path))
+}
+
 /// This term's classes: not archived, not deleted (the web's `activeClasses`).
 pub fn active(classes: &[ClassItem]) -> Vec<ClassItem> {
     classes

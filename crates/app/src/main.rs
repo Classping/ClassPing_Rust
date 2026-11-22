@@ -16,10 +16,12 @@ mod capture;
 mod classes;
 mod clock;
 mod grades;
+mod handout;
 mod imports;
 mod nav;
 mod note_tools;
 mod note_view;
+mod pdf;
 mod pings;
 mod profile_more;
 mod sample;
@@ -107,6 +109,10 @@ struct State {
     /// The one-time term question and the timetable paste, while open.
     term_setup: Option<setup::TermOpen>,
     paste: Option<setup::PasteOpen>,
+    /// The handout import, while it's open, and a PDF being read for it.
+    handout: Option<handout::Open>,
+    handout_inbox: handout::Inbox,
+    handout_turn: u64,
     /// The quick-add sheet, while it's open.
     capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
@@ -231,6 +237,10 @@ fn account_database_path(base: &std::path::Path, account: &str) -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Not the app at all: a helper reading one PDF for the app.
+    if pdf::ran_as_reader() {
+        return Ok(());
+    }
     let base_db_path = database_path();
     let scripted = std::env::var_os("CLASSPING_SNAPSHOT").is_some();
     // One running copy per planner folder. A second launch hands its message
@@ -330,6 +340,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         capture: None,
         term_setup: None,
         paste: None,
+        handout: None,
+        handout_inbox: handout::Inbox::default(),
+        handout_turn: 0,
         undo: None,
         task_tab: Default::default(),
         task_filters: Default::default(),
@@ -426,6 +439,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 profile_more::demo(&mut s);
                 show_settings(&window, &s);
             }
+            "handout" => handout::demo(&window, &mut s),
             // The open note's sheets (with CLASSPING_NOTE).
             "tidy" => note_tools::open_tidy(&window, &mut s),
             "quick-reminder" => note_tools::open_quick(&window, &mut s, true),
@@ -1001,6 +1015,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     setup::wire(window, state);
     profile_more::wire(window, state);
     note_tools::wire(window, state);
+    handout::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1165,6 +1180,7 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
         }
     }
     s.paste = None;
+    s.handout = None;
     // Anywhere else, the detail sheet and the prompt are done with.
     s.task_detail = None;
     s.extras.prompt = None;
@@ -2126,6 +2142,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Paste => Sheet::Paste,
         nav::Sheet::Tidy => Sheet::Tidy,
         nav::Sheet::QuickTask => Sheet::QuickTask,
+        nav::Sheet::Handout => Sheet::Handout,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -2764,6 +2781,7 @@ fn apply_preview(s: &mut State) -> Result<usize, String> {
     let write = classping_storage::ImportWrite {
         classes: &classes,
         tasks: &tasks,
+        notes: &[],
         remove_class_ids: &removed_classes,
         remove_task_ids: &removed_tasks,
         profile: profile.as_ref(),
@@ -3545,6 +3563,19 @@ fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
             if let Some(w) = weak.upgrade() {
                 run_command(&w, &mut st.borrow_mut(), nav::Command::NewGrade);
             }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_report(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let s = st.borrow_mut();
+            let note = match grades::save_report(&s.classes, &s.grades, &s.profile, now().date()) {
+                Ok(None) => return,
+                Ok(Some(path)) => format!("Report saved to {}.", path.display()),
+                Err(e) => e,
+            };
+            w.set_grades_report_note(note.into());
         });
     }
     {

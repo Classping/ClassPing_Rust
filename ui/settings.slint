@@ -7,6 +7,7 @@ import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconName } from "components.slint";
 import { Paste } from "setup.slint";
+import { Handout } from "handout.slint";
 import { ProfileMore, QuietTimes, CalendarBody, UndoRestore, ClearBody, EmailBody, ReviewBody, DeleteBody } from "profile_more.slint";
 import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
@@ -860,6 +861,14 @@ export component SettingsScreen inherits Rectangle {
                         }
                         FormError { message: root.data.import-error; }
                         if root.data.import-status != "": SavedNote { text: root.data.import-status; }
+                    }
+                    if root.shown == "import": Card {
+                        title: "Import a handout";
+                        hint: "A syllabus or assignment sheet, as a PDF or text. ClassPing finds the dated work in it and keeps the text as a note.";
+                        HorizontalLayout {
+                            alignment: start;
+                            PillButton { text: "Import a handout"; kind: PillKind.soft; clicked => { Handout.open(); } }
+                        }
                     }
                 }
             }

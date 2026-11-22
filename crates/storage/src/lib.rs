@@ -760,6 +760,9 @@ impl Database {
         for t in write.tasks {
             write_task(&tx, t, now_ms)?;
         }
+        for n in write.notes {
+            write_note(&tx, n)?;
+        }
         for id in write.remove_class_ids {
             for table in ["classes", "tasks", "notes", "grades"] {
                 let column = if table == "classes" { "id" } else { "class_id" };
@@ -792,6 +795,8 @@ impl Database {
 pub struct ImportWrite<'a> {
     pub classes: &'a [ClassItem],
     pub tasks: &'a [TaskItem],
+    /// A handout's text, saved with its tasks.
+    pub notes: &'a [Note],
     pub remove_class_ids: &'a [String],
     pub remove_task_ids: &'a [String],
     pub profile: Option<&'a Profile>,
@@ -1848,6 +1853,39 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(db.grades_all().unwrap()[0].task_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn a_handout_saves_its_tasks_note_and_class_together() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_class(&class("bio"), 1).unwrap();
+        let mut changed = class("bio");
+        changed
+            .extra
+            .insert("modality".into(), serde_json::json!("online"));
+        let note = Note {
+            id: "n1".into(),
+            class_id: "bio".into(),
+            task_id: None,
+            date: "2026-10-15".into(),
+            title: "Syllabus".into(),
+            body: "Essay due Oct 20".into(),
+            updated_at: 2,
+            deleted_at: None,
+        };
+        db.apply_import(
+            &ImportWrite {
+                classes: &[changed],
+                tasks: &[task("t1")],
+                notes: std::slice::from_ref(&note),
+                ..ImportWrite::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert_eq!(db.notes_all().unwrap(), vec![note]);
+        assert_eq!(db.tasks().unwrap().len(), 1);
+        assert_eq!(db.classes().unwrap()[0].extra["modality"], "online");
     }
 
     #[test]

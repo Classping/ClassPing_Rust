@@ -1,0 +1,179 @@
+// Importing a handout (web HandoutImport.tsx, iOS HandoutWorkflow): its text,
+// then what was found in it. Layout only: Rust (crates/app/src/handout.rs)
+// fills the global.
+
+import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { PillButton, PillKind, TickBox } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, FormError } from "forms.slint";
+import { Choice } from "tasks.slint";
+
+export struct HandoutRow {
+    title: string,
+    kind: string,
+    due: string,
+    time: string,
+    source: string,
+    needs-date: bool,
+    on: bool,
+}
+
+export struct HandoutData {
+    text: string,
+    name: string,
+    reviewing: bool,
+    busy: bool,
+    classes: [Choice],
+    class-id: string,
+    format: string,
+    format-hint: string,
+    found: string,
+    rows: [HandoutRow],
+    save-label: string,
+    error: string,
+}
+
+export global Handout {
+    in property <HandoutData> data;
+    callback open();
+    callback text(string);
+    callback choose-file();
+    callback review();
+    callback back();
+    callback pick(string, string);
+    callback toggle(int);
+    // (row, "title" or "due", text)
+    callback edit(int, string, string);
+    callback save();
+    callback arrived();
+}
+
+component Caps inherits Text {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.muted-2;
+}
+
+component FoundCard inherits Rectangle {
+    in property <HandoutRow> item;
+    in property <int> index;
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    min-height: col.preferred-height;
+    col := HorizontalLayout {
+        padding: 12px;
+        spacing: 8px;
+        TickBox {
+            label: (root.item.on ? "Leave out " : "Include ") + root.item.title;
+            checked: root.item.on;
+            clicked => { Handout.toggle(root.index); }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            opacity: root.item.on ? 1 : 0.65;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.item.kind; width: 86px; font-size: 13.5px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
+                LineEdit { text: root.item.title; accessible-label: "Title"; font-size: 14px; horizontal-stretch: 3; edited(t) => { Handout.edit(root.index, "title", t); } }
+                LineEdit { text: root.item.due; placeholder-text: "YYYY-MM-DD"; accessible-label: "Due date"; font-size: 14px; horizontal-stretch: 1; edited(t) => { Handout.edit(root.index, "due", t); } }
+            }
+            Text {
+                text: root.item.source + (root.item.time == "" ? "" : " \u{00B7} " + root.item.time);
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            if root.item.needs-date: Text { text: "No date was found. Add one, or it saves without a deadline."; font-size: 13px; font-weight: 600; color: Theme.warn-ink; wrap: word-wrap; }
+        }
+    }
+}
+
+export component HandoutSheet inherits Rectangle {
+    property <HandoutData> d: Handout.data;
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Import a handout";
+        sheet-width: 820px;
+        dismiss => { root.dismiss(); }
+        if !root.d.reviewing: VerticalLayout {
+            spacing: 12px;
+            Text {
+                text: "Open a syllabus or assignment sheet, or paste its text. ClassPing finds the dated work in it and you choose what to keep. It's read on this device.";
+                font-size: 14.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                PillButton {
+                    text: root.d.busy ? "Reading the file…" : "Open a PDF or text file";
+                    kind: PillKind.soft;
+                    enabled: !root.d.busy;
+                    clicked => { Handout.choose-file(); }
+                }
+            }
+            TextEdit {
+                text: root.d.text;
+                placeholder-text: "Or paste the handout's text here";
+                accessible-label: "Handout text";
+                font-size: 14px;
+                min-height: 180px;
+                edited(t) => { Handout.text(t); }
+            }
+            Text { text: "A scanned or photographed page has no text to read; paste it instead."; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        }
+        if root.d.reviewing: ScrollView {
+            preferred-height: min(body.preferred-height, root.height - 280px);
+            min-height: 200px;
+            body := VerticalLayout {
+                padding-right: 14px;
+                spacing: 12px;
+                alignment: start;
+                Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.muted; overflow: elide; }
+                Caps { text: "CLASS"; }
+                ScrollView {
+                    height: 44px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for c in root.d.classes: Chip { text: c.label; on: root.d.class-id == c.id; clicked => { Handout.pick("class", c.id); } }
+                    }
+                }
+                Caps { text: "FORMAT"; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    for f in [{ id: "", label: "Not sure" }, { id: "inPerson", label: "In person" }, { id: "online", label: "Online" }, { id: "hybrid", label: "Hybrid" }]: Chip {
+                        text: f.label;
+                        on: root.d.format == f.id;
+                        clicked => { Handout.pick("format", f.id); }
+                    }
+                }
+                Text { text: root.d.format-hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+                Text { text: root.d.found; font-size: 16px; font-weight: 700; color: Theme.ink; wrap: word-wrap; }
+                for r[i] in root.d.rows: FoundCard { item: r; index: i; }
+                Text { text: "The text is saved as a note, so the handout stays searchable."; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton {
+                text: root.d.reviewing ? "Back" : "Cancel";
+                kind: PillKind.soft;
+                clicked => {
+                    if (root.d.reviewing) { Handout.back(); } else { root.dismiss(); }
+                }
+            }
+            if !root.d.reviewing: PillButton { text: "Find dated work"; enabled: !root.d.busy; clicked => { Handout.review(); } }
+            if root.d.reviewing: PillButton { text: root.d.save-label; clicked => { Handout.save(); } }
+        }
+    }
+}
