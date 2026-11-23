@@ -484,8 +484,8 @@ Newest first. One line per merged PR: date, step, PR, what was checked.
 - 2026-11-23: Release 0.2.3 on `release/0.2.3`: ships `feat/ios-feature-parity`
   (both halves below) and the per-branch Mac `.dmg` CI job. Workspace version
   0.2.2 → 0.2.3. Format, strict Clippy, all 716 workspace tests and a release
-  build passed; installers built with `scripts/release-local.sh --web`, and
-  classping.space/download moved to 0.2.3.
+  build passed. The installers come from the `v0.2.3` GitHub release, and the
+  website's download files were replaced with those verified assets.
 - 2026-11-22: On `feat/ios-feature-parity` (not merged): the design half. The
   iOS app's look compared with the desktop screen by screen and the gaps built
   ([audit](design/ios-design-audit.md)): accent typing wells in place of the
