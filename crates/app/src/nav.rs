@@ -66,6 +66,24 @@ pub enum Sheet {
     ClassDetail,
     /// Recent pings, opened from the bell on Today.
     Pings,
+    /// One task in full, opened from any list.
+    TaskDetail,
+    /// "Did this class come with an assignment?"
+    PostClass,
+    /// Quick add: one sentence.
+    Capture,
+    /// "When does your semester run?", once.
+    TermSetup,
+    /// Pasting a timetable.
+    Paste,
+    /// Tidying the open note.
+    Tidy,
+    /// A reminder or an assignment for the open note's class.
+    QuickTask,
+    /// Importing a handout.
+    Handout,
+    /// The open note's review outline and search.
+    StudyNote,
 }
 
 /// Something the student asked for, by key or by menu.
@@ -73,6 +91,8 @@ pub enum Sheet {
 pub enum Command {
     Go(Screen),
     OpenNewMenu,
+    /// Quick add, one sentence at a time.
+    Capture,
     NewTask(TaskKind),
     NewClass,
     NewGrade,
@@ -111,6 +131,8 @@ pub fn command_for(key: &KeyPress<'_>, sheet: Sheet) -> Option<Command> {
         "n" if !key.shift => Some(Command::NewTask(TaskKind::Assignment)),
         // ⇧⌘N for a class: the second most common thing to add.
         "n" => Some(Command::NewClass),
+        // ⌘K, where many apps keep "type what you want".
+        "k" if !key.shift => Some(Command::Capture),
         "," => Some(Command::Go(Screen::Settings)),
         digit => digit
             .parse::<usize>()
@@ -140,6 +162,7 @@ pub fn apply(screen: Screen, cmd: Command) -> (Screen, Sheet) {
     match cmd {
         Command::Go(to) => (to, Sheet::None),
         Command::OpenNewMenu => (screen, Sheet::NewMenu),
+        Command::Capture => (screen, Sheet::Capture),
         Command::NewTask(_) => (screen, Sheet::TaskEditor),
         Command::NewClass => (screen, Sheet::ClassEditor),
         Command::NewGrade => (screen, Sheet::GradeEditor),
@@ -157,6 +180,10 @@ pub struct MenuChoice {
 
 pub fn new_menu(more: bool) -> Vec<MenuChoice> {
     let mut items = vec![
+        MenuChoice {
+            label: "Quick add",
+            command: Command::Capture,
+        },
         MenuChoice {
             label: "Assignment",
             command: Command::NewTask(TaskKind::Assignment),
@@ -309,9 +336,12 @@ mod tests {
     #[test]
     fn menu_shows_everyday_choices_first_and_class_behind_more() {
         let short: Vec<_> = new_menu(false).iter().map(|c| c.label).collect();
-        assert_eq!(short, ["Assignment", "Exam", "Reminder"]);
+        assert_eq!(short, ["Quick add", "Assignment", "Exam", "Reminder"]);
         let long: Vec<_> = new_menu(true).iter().map(|c| c.label).collect();
-        assert_eq!(long, ["Assignment", "Exam", "Reminder", "Class", "Grade"]);
+        assert_eq!(
+            long,
+            ["Quick add", "Assignment", "Exam", "Reminder", "Class", "Grade"]
+        );
     }
 
     #[test]

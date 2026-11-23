@@ -29,6 +29,8 @@ pub struct DayCell {
     pub caption: String,
     pub has_classes: bool,
     pub has_due: bool,
+    /// The colours of the day's first three classes, in order (iOS's dots).
+    pub dots: Vec<usize>,
     pub selected: bool,
     pub is_today: bool,
     /// Days from today, what selecting this cell sets the offset to.
@@ -57,6 +59,14 @@ pub struct ClassRow {
     pub color: usize,
     pub state: ClassState,
     pub bell: String,
+    // What the card shows once it's opened (iOS `ClassCard.details`).
+    /// "Mon · Wed · Fri".
+    pub days: String,
+    /// "9:00 – 10:15 AM".
+    pub time: String,
+    pub room: String,
+    pub teacher: String,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -126,7 +136,6 @@ pub struct TodayView {
     pub first_run: bool,
     pub greeting: String,
     pub today_line: String,
-    pub just_ended: Option<String>,
     pub week_label: String,
     pub week_chip: String,
     pub days: Vec<DayCell>,
@@ -145,6 +154,11 @@ pub struct TodayView {
     pub class_chips: Vec<ClassChip>,
     pub coming_up: Vec<TaskRow>,
     pub open_tasks: usize,
+}
+
+/// "Sunday, November 22", for Notes' header too.
+pub fn long_today_text(day: NaiveDate) -> String {
+    long_today(day)
 }
 
 fn plural(n: usize, word: &str) -> String {
@@ -219,6 +233,11 @@ pub fn build(
             caption: day_caption(meetings_on(d).len(), d, in_term(d)),
             has_classes: !meetings_on(d).is_empty(),
             has_due: live.iter().any(|t| !t.done && t.due == Some(d)),
+            dots: meetings_on(d)
+                .iter()
+                .take(3)
+                .map(|m| m.class.color.index())
+                .collect(),
             selected: d == selected,
             is_today: d == today,
             offset: (d - today).num_days(),
@@ -324,7 +343,7 @@ pub fn build(
             id: t.id.clone(),
             title: t.title.clone(),
             place: cls.map_or_else(|| "Inbox".into(), |c| c.name.clone()),
-            due_text: due.text,
+            due_text: up_first_due(t, due.text),
             urgent: due.urgent,
             color: cls.map_or(1, |c| c.color.index()),
             exam: t.kind == classping_domain::TaskKind::Exam,
@@ -357,7 +376,6 @@ pub fn build(
         first_run: active.is_empty(),
         greeting: greet,
         today_line,
-        just_ended: meetings::just_ended(&meetings_on(today), now).map(|m| m.class.name.clone()),
         week_label: week_range_label(&week),
         week_chip: week_chip(selected, today),
         days,
@@ -422,7 +440,39 @@ fn class_row(m: &Meeting<'_>, now_min: Option<u16>, past_day: bool) -> ClassRow 
         color: c.color.index(),
         state,
         bell: format_minutes(u32::from(m.start)),
+        days: meeting_days(m),
+        time: format!("{} – {}", clock(m.start), format_minutes(u32::from(m.end))),
+        room: m.room.unwrap_or_default().into(),
+        teacher: extra_text(c, "instructor"),
+        note: extra_text(c, "notes"),
     }
+}
+
+/// The meeting's own days, Monday first: "Mon · Wed · Fri".
+fn meeting_days(m: &Meeting<'_>) -> String {
+    let mut days = m.days.to_vec();
+    days.sort();
+    let names: Vec<&str> = days.iter().map(|d| d.short_name()).collect();
+    names.join(" · ")
+}
+
+/// A class detail the desktop keeps in `extra` (teacher, note).
+fn extra_text(c: &ClassItem, key: &str) -> String {
+    let text = c.extra.get(key).and_then(|v| v.as_str());
+    text.unwrap_or_default().trim().into()
+}
+
+/// "Overdue · was due Fri, Nov 20": how late, not only that it is (iOS
+/// `UpFirstCard.dueText`).
+fn up_first_due(t: &TaskItem, text: String) -> String {
+    let Some(date) = t.due.filter(|_| text == "Overdue") else {
+        return text;
+    };
+    let day = Deadline {
+        date: Some(date),
+        time: None,
+    };
+    format!("Overdue · was due {}", short_due(day))
 }
 
 #[cfg(test)]
@@ -470,6 +520,40 @@ mod tests {
             username: "kelvin.wilch".into(),
             ..Profile::default()
         }
+    }
+
+    #[test]
+    fn the_week_shows_each_days_class_colours() {
+        // 2026-11-16 is a Monday.
+        let v = build(&[bio()], &[], &profile(), at("2026-11-16 08:00"), 0, &none());
+        let teal = SubjectColor::Teal.index();
+        let dots: Vec<&[usize]> = v.days.iter().map(|d| d.dots.as_slice()).collect();
+        assert_eq!(dots[0], [teal]);
+        assert!(dots[1].is_empty());
+        assert_eq!(dots[2], [teal]);
+    }
+
+    #[test]
+    fn an_opened_class_card_says_when_where_and_who() {
+        let mut c = bio();
+        c.extra.insert("instructor".into(), " Dr. Okafor ".into());
+        let v = build(&[c], &[], &profile(), at("2026-11-16 08:00"), 0, &none());
+        let row = &v.classes[0];
+        assert_eq!(row.days, "Mon · Wed");
+        assert_eq!(row.time, "9:00 – 10:15 AM");
+        assert_eq!(row.room, "Sci 204");
+        assert_eq!(row.teacher, "Dr. Okafor");
+        assert_eq!(row.note, "");
+    }
+
+    #[test]
+    fn overdue_work_up_first_says_when_it_was_due() {
+        let late = [task("t", "2026-11-13", Some("09:00"))];
+        let v = build(&[bio()], &late, &profile(), at("2026-11-16 08:00"), 0, &none());
+        assert_eq!(v.up_first.unwrap().due_text, "Overdue · was due Fri, Nov 13");
+        let soon = [task("t", "2026-11-17", None)];
+        let v = build(&[bio()], &soon, &profile(), at("2026-11-16 08:00"), 0, &none());
+        assert_eq!(v.up_first.unwrap().due_text, "Due tomorrow");
     }
 
     #[test]

@@ -6,8 +6,9 @@
 //! the Inbox. Dates go through `makeDeadline`'s rule: a time without a day is
 //! dropped, never guessed at.
 
-use chrono::{Days, NaiveDate};
+use chrono::{Days, NaiveDate, NaiveDateTime};
 
+use crate::deadline::{Deadline, is_overdue, short_due};
 use crate::estimate::normalize_estimate;
 use crate::model::{Extra, Subtask, TaskItem, TaskKind};
 use crate::recurrence::{self, Repeat};
@@ -217,6 +218,25 @@ pub fn build(
     Ok(t)
 }
 
+/// The typed deadline read back in words ("Due Fri, Nov 27 · 5:00 PM"), so a
+/// slip shows before it's saved (iOS's form footer). Half-typed says nothing.
+pub fn due_words(due: &str, due_time: &str, now: NaiveDateTime) -> String {
+    let Some(date) = parse_day(due, now.date()) else {
+        return String::new();
+    };
+    let typed = due_time.trim();
+    let time = parse_clock(typed).and_then(time_of);
+    if !typed.is_empty() && time.is_none() {
+        return String::new();
+    }
+    let d = Deadline {
+        date: Some(date),
+        time,
+    };
+    let past = if is_overdue(d, now) { ", already past" } else { "" };
+    format!("Due {}{past}", short_due(d))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +361,16 @@ mod tests {
             recurrence::repeat_of(&build(&d, None, "x", today()).unwrap()),
             None
         );
+    }
+
+    #[test]
+    fn a_typed_deadline_is_read_back_in_words() {
+        let now = NaiveDateTime::parse_from_str("2026-11-22 15:00", "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(due_words("2026-11-27", "17:00", now), "Due Fri, Nov 27 · 5:00 PM");
+        assert_eq!(due_words("tomorrow", "", now), "Due Mon, Nov 23");
+        assert_eq!(due_words("2026-11-20", "", now), "Due Fri, Nov 20, already past");
+        assert_eq!(due_words("", "17:00", now), "");
+        assert_eq!(due_words("2026-11-", "", now), "", "half-typed");
+        assert_eq!(due_words("2026-11-27", "5:", now), "", "half-typed time");
     }
 }

@@ -467,7 +467,10 @@ fn parse_redeemed(value: &Value, device_token: String) -> Result<Credential, Aut
     let email = primary_email(user);
     let first = user.get("first_name").and_then(Value::as_str).unwrap_or_default();
     let last = user.get("last_name").and_then(Value::as_str).unwrap_or_default();
-    let display_name = format!("{first} {last}").trim().to_owned();
+    let display_name = match format!("{first} {last}").trim() {
+        "" => linked_google_name(user),
+        name => name.to_owned(),
+    };
     Ok(Credential {
         device_token,
         client_id,
@@ -478,6 +481,24 @@ fn parse_redeemed(value: &Value, device_token: String) -> Result<Credential, Aut
             display_name,
         },
     })
+}
+
+/// The linked Google account's name, for an account that has none of its own
+/// (iOS `Account.fullName`).
+fn linked_google_name(user: &Map<String, Value>) -> String {
+    let text = |o: &Value, key: &str| o.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    user.get("external_accounts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| text(a, "provider").contains("google"))
+        .map(|a| {
+            format!("{} {}", text(a, "first_name"), text(a, "last_name"))
+                .trim()
+                .to_owned()
+        })
+        .find(|name| !name.is_empty())
+        .unwrap_or_default()
 }
 
 fn required(object: &Map<String, Value>, key: &str) -> Result<String, AuthError> {
@@ -678,6 +699,16 @@ mod tests {
             requests[1].header("x-clerk-client-id").as_deref(),
             Some("client_1")
         );
+    }
+
+    #[test]
+    fn a_nameless_account_borrows_its_linked_google_name() {
+        let user = json!({"external_accounts": [
+            {"provider": "oauth_github", "first_name": "Not", "last_name": "This"},
+            {"provider": "oauth_google", "first_name": "Ada", "last_name": "Student"}
+        ]});
+        assert_eq!(linked_google_name(user.as_object().unwrap()), "Ada Student");
+        assert_eq!(linked_google_name(&Map::new()), "");
     }
 
     #[test]

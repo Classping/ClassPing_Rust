@@ -70,6 +70,34 @@ pub fn with_quiet_hours(profile: &Profile, quiet: Option<QuietHours>) -> Profile
     next
 }
 
+/// Move one end of the window (iOS `setQuiet`, web `setEnd`). Two equal ends
+/// would be an empty window, which means "off", so the end goes on a minute
+/// rather than the whole feature switching off under the student.
+pub fn move_quiet_hours(quiet: QuietHours, start: Option<u16>, end: Option<u16>) -> QuietHours {
+    let mut next = QuietHours {
+        start: start.unwrap_or(quiet.start),
+        end: end.unwrap_or(quiet.end),
+    };
+    if next.start == next.end {
+        next.end = (next.end + 1) % 1440;
+    }
+    next
+}
+
+/// The line under the switch, at `mins` past midnight.
+pub fn quiet_line(quiet: Option<QuietHours>, mins: u16) -> String {
+    let at = |m: u16| crate::deadline::format_minutes(u32::from(m));
+    match quiet {
+        None => "Off, reminders can arrive at any hour.".into(),
+        Some(q) if in_quiet_hours(mins, quiet) => format!("Quiet now, nudges resume at {}.", at(q.end)),
+        Some(q) => format!(
+            "On, nothing between {} and {}, except a class alarm.",
+            at(q.start),
+            at(q.end)
+        ),
+    }
+}
+
 /// Whether the after-class "did it come with homework?" nudge is on.
 pub fn post_class_nudge(profile: &Profile) -> bool {
     flag(&profile.extra, "postClassNudge", true)
@@ -101,6 +129,8 @@ pub enum ReminderKind {
     Checkin,
     TaskNag,
     TaskLead,
+    /// "How did it go?" after graded work (`follow_up.rs`).
+    GradeFollowUp,
 }
 
 /// Only a pre-class alarm rings through quiet hours: the student set that
@@ -308,6 +338,10 @@ pub fn keep_fired_key(key: &str, today: NaiveDate, live_task_ids: &BTreeSet<Stri
     let Some(rest) = key.strip_prefix("task:") else {
         return false;
     };
+    // The grade check-in rings once per task, ever.
+    if let Some(id) = rest.strip_suffix(":grade") {
+        return live_task_ids.contains(id);
+    }
     if let Some(at) = rest.find(":lead:") {
         return live_task_ids.contains(&rest[..at]);
     }
@@ -580,6 +614,25 @@ mod tests {
         let day = Some(QuietHours { start: 540, end: 660 });
         assert!(in_quiet_hours(600, day) && !in_quiet_hours(480, day) && !in_quiet_hours(1380, day));
         assert!(!in_quiet_hours(180, None));
+    }
+
+    #[test]
+    fn quiet_hours_move_and_never_collapse_to_off() {
+        let q = DEFAULT_QUIET_HOURS;
+        assert_eq!(move_quiet_hours(q, Some(1380), None).start, 1380);
+        assert_eq!(move_quiet_hours(q, None, Some(1320)).end, 1321);
+        let late = QuietHours { start: 1439, end: 60 };
+        assert_eq!(move_quiet_hours(late, None, Some(1439)).end, 0);
+    }
+
+    #[test]
+    fn the_quiet_line_says_what_happens_now() {
+        assert_eq!(quiet_line(None, 600), "Off, reminders can arrive at any hour.");
+        assert_eq!(quiet_line(Q, 23 * 60), "Quiet now, nudges resume at 7:00 AM.");
+        assert_eq!(
+            quiet_line(Q, 600),
+            "On, nothing between 10:00 PM and 7:00 AM, except a class alarm."
+        );
     }
 
     #[test]

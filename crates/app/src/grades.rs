@@ -11,7 +11,7 @@ use classping_domain::grade_form::{
     self as form, GradeDraft, KINDS, added_note, budget, fill_label, starting_class, used_by_others,
 };
 use classping_domain::grade_view::{self as view, with_goal};
-use classping_domain::{ClassItem, GradeItem, GradeKind, Profile};
+use classping_domain::{ClassItem, GradeItem, GradeKind, Profile, TaskItem, follow_up};
 use slint::StyledText;
 
 use crate::{
@@ -27,6 +27,8 @@ pub struct Editor {
     pub editing: Option<String>,
     /// How many "Save & add another" saves since the sheet opened.
     pub added: usize,
+    /// The finished task this result answers (the "How did it go?" card).
+    pub task: Option<String>,
 }
 
 impl Editor {
@@ -41,7 +43,17 @@ impl Editor {
             draft: GradeDraft::blank(&starting_class(&offered, wanted, grades), today),
             editing: None,
             added: 0,
+            task: None,
         }
+    }
+
+    /// The form the check-in card opens, filled from the finished task.
+    pub fn for_task(classes: &[ClassItem], grades: &[GradeItem], task: &TaskItem, today: NaiveDate) -> Self {
+        let mut e = Self::new_grade(classes, grades, Some(&task.class_id), today);
+        e.draft.title = task.title.clone();
+        e.draft.kind = follow_up::grade_kind(task.kind);
+        e.task = Some(task.id.clone());
+        e
     }
 
     pub fn edit(g: &GradeItem) -> Self {
@@ -49,6 +61,7 @@ impl Editor {
             draft: GradeDraft::from_grade(g),
             editing: Some(g.id.clone()),
             added: 0,
+            task: g.task_id.clone(),
         }
     }
 
@@ -173,7 +186,9 @@ pub fn built(e: &Editor, classes: &[ClassItem], grades: &[GradeItem], new_id: &s
         .editing
         .as_ref()
         .and_then(|id| grades.iter().find(|g| &g.id == id));
-    e.draft.build(&offered(classes), new_id, existing)
+    let mut grade = e.draft.build(&offered(classes), new_id, existing)?;
+    grade.task_id = e.task.clone();
+    Some(grade)
 }
 
 /// After "Save & add another": the same class, kind and date, a fresh item.
@@ -181,9 +196,39 @@ pub fn built(e: &Editor, classes: &[ClassItem], grades: &[GradeItem], new_id: &s
 pub fn ready_for_another(e: &mut Editor, left_before: f64) {
     e.draft.next_after_save(left_before);
     e.added += 1;
+    // The task's result is in; the next one is its own.
+    e.task = None;
 }
 
 pub use form::left_in;
+
+/// Ask where to save this term's grades as a spreadsheet (web
+/// `downloadGradeReport`, iOS's Term report card). `Ok(None)`: cancelled.
+pub fn save_report(
+    classes: &[ClassItem],
+    grades: &[GradeItem],
+    profile: &classping_domain::Profile,
+    today: chrono::NaiveDate,
+) -> Result<Option<std::path::PathBuf>, String> {
+    use classping_domain::grade_report::{build_grade_report, file_bytes};
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Export your grade report")
+        .set_file_name("classping-grades.csv")
+        .add_filter("Spreadsheet", &["csv"])
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    let csv = build_grade_report(
+        &active(classes),
+        &live(grades),
+        &classping_domain::gpa::resolve_scale(profile),
+        &classping_domain::profile_form::term_name(profile),
+        today,
+    );
+    std::fs::write(&path, file_bytes(&csv)).map_err(|e| format!("Could not save the report: {e}"))?;
+    Ok(Some(path))
+}
 
 /// This term's classes: not archived, not deleted (the web's `activeClasses`).
 pub fn active(classes: &[ClassItem]) -> Vec<ClassItem> {
@@ -292,6 +337,9 @@ pub fn data(
         out.panel_initials = p.initials.into();
         out.panel_color = p.color as i32;
         out.panel_sub = p.sub.into();
+        out.panel_average = p.average.into();
+        out.panel_bar = p.bar as f32;
+        out.panel_note = p.note.into();
         out.panel_letter = p.letter.into();
         out.panel_points = p.points.into();
         out.chips = model(

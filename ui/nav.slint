@@ -3,7 +3,15 @@
 // Rust owns these (crates/app/src/nav.rs decides what a key or a menu choice
 // does); the .slint files only read them to show the right thing.
 
+// Dev-only: snapshots open the disclosures a click would (crates/app/src/dev.rs).
+export global Dev {
+    in property <bool> open: false;
+    // Start a long screen or sheet scrolled to its end: macOS won't make a
+    // window taller than the display, so its foot couldn't be rendered.
+    in property <bool> bottom: false;
+}
+
 export enum Screen { today, notes, tasks, grades, settings, about, trash, week }
 
 // What floats above the screen. `none` means nothing does.
-export enum Sheet { none, new-menu, class-editor, task-editor, grade-editor, restore, study, class-detail, pings }
+export enum Sheet { none, new-menu, class-editor, task-editor, grade-editor, restore, study, class-detail, pings, task-detail, post-class, capture, term-setup, paste, tidy, quick-task, handout, study-note }

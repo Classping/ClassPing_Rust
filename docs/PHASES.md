@@ -481,6 +481,32 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-23: Release 0.2.3 on `release/0.2.3`: ships `feat/ios-feature-parity`
+  (both halves below) and the per-branch Mac `.dmg` CI job. Workspace version
+  0.2.2 → 0.2.3. Format, strict Clippy, all 716 workspace tests and a release
+  build passed. The installers come from the `v0.2.3` GitHub release, and the
+  website's download files were replaced with those verified assets.
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the design half. The
+  iOS app's look compared with the desktop screen by screen and the gaps built
+  ([audit](design/ios-design-audit.md)): accent typing wells in place of the
+  std fields, icons inside buttons, the class book, Tasks as widgets or a list
+  and Notes as widgets or covers (both remembered on this device), a notebook
+  page per class, week dots, class cards that open in place, Plan study on Up
+  first, the semester timeline, settings rows with icon tiles, a two-step
+  Recently Deleted, the grade dial as a ring of the score, and short springs
+  on sheets, the New menu and Undo (a fade with Reduce motion). New tokens are
+  all AA-tested. Lists are now updated in place, so the 30-second clock no
+  longer drops keyboard focus. No schema, sync, backup or server change.
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the iOS features the
+  desktop lacked, each row with its commit or its reason for being skipped in
+  [the audit](design/ios-feature-audit.md). Task detail, Quick add (Smart
+  Capture V3), post-class prompt and grade check-in, class details and the term
+  question, paste a timetable, calendar file and grade report, note tidy and
+  review outline, handout import, clear all data, email switches, review and
+  account deletion, tasks by class. Schema v9 (`grades.task_id`, on this device
+  only). No server or Supabase column changes. The account routes are tested
+  against a mock server, never the live one. Skipped: Brightspace (needs an
+  embedded web view) and reading scans (needs OCR).
 - 2026-11-21: Today and Notes rebuilt from the iOS app
   (`docs/design/ios-desktop-redesign.md` §4–§5). Today: a status card for the
   picked day, Up first (soonest open task; Later skips it for the session;

@@ -333,6 +333,16 @@ pub fn class_up_next<'a>(
     })
 }
 
+/// Whether the class is in session right now (Notes' "On now" pill).
+pub fn is_live(class: &ClassItem, profile: &Profile, now: NaiveDateTime) -> bool {
+    let all = meetings::expand(std::iter::once(class).filter(|c| c.is_active()));
+    let mins = (now.hour() * 60 + now.minute()) as u16;
+    is_within_term(profile.term_start, profile.term_end, now.date())
+        && meetings::meetings_on(&all, now.date())
+            .iter()
+            .any(|m| m.start <= mins && mins < m.end)
+}
+
 /// Today's note for a class, so "Start note" during class reopens it rather
 /// than filing a blank twin (iOS NotesView).
 pub fn todays_note<'a>(notes: &'a [Note], class_id: &str, today: NaiveDate) -> Option<&'a Note> {
@@ -563,5 +573,22 @@ mod tests {
             ..term()
         };
         assert!(exams_ahead(&[], &[], &done, now).is_empty());
+    }
+
+    #[test]
+    fn a_class_is_live_only_while_it_meets_in_term() {
+        let mut c = ClassItem::new("bio", "Biology");
+        c.days = vec![DayIndex::MONDAY];
+        c.start = 540;
+        c.end = 600;
+        let mut p = Profile::default();
+        assert!(is_live(&c, &p, at("2026-11-16 09:00")));
+        assert!(!is_live(&c, &p, at("2026-11-16 10:00")));
+        assert!(!is_live(&c, &p, at("2026-11-17 09:30")));
+        p.term_end = NaiveDate::from_ymd_opt(2026, 11, 1);
+        assert!(!is_live(&c, &p, at("2026-11-16 09:30")), "after the term");
+        p.term_end = None;
+        c.archived = true;
+        assert!(!is_live(&c, &p, at("2026-11-16 09:30")), "archived");
     }
 }

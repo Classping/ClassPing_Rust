@@ -17,6 +17,12 @@ serde_json.workspace = true
 # WHATWG URL parsing, the same rules as the browser's `new URL()`, so a
 # meeting link normalises exactly as it does on the web (lib/online-class.ts).
 url.workspace = true
+# Smart Capture reads sentences with word patterns. Already in the tree through
+# other crates; no new download.
+regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+# Ligatures and full-width letters in a PDF's text, folded before searching.
+# Already in the tree through pdf-extract.
+unicode-normalization = "0.1"
 zip = { version = "8.6", default-features = false }
 
 [lints]

@@ -28,6 +28,8 @@ tray-icon.workspace = true
 png.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 base64 = "0.22"
+# Text out of a handout's PDF, in a process of its own (crates/app/src/pdf.rs).
+pdf-extract = "=0.12.1"
 ureq.workspace = true
 semver.workspace = true
 

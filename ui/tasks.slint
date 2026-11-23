@@ -3,9 +3,12 @@
 // Layout only. Rust holds the draft (crates/domain/src/task_form.rs decides
 // what's valid); this file shows it and reports every change.
 
-import { ScrollView, TextEdit, LineEdit } from "std-widgets.slint";
+
+import { TodayData, UpFirstCard } from "today.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { GlassCard, Pressable, PillButton, PillKind, PillPicker, TickBox, Icon, IconName } from "components.slint";
+import { GlassCard, Pressable, PillButton, PillKind, PillPicker, TickBox, Icon, IconName, IconTile, LayoutSwitch } from "components.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError } from "forms.slint";
 
@@ -60,9 +63,10 @@ component Section inherits VerticalLayout {
 }
 
 // Chips that wrap onto more lines when there are many (classes).
-component ChoiceRow inherits Flickable {
+export component ChoiceRow inherits Flickable {
     in property <[Choice]> items;
     in property <string> selected;
+    in property <bool> inked: false;
     callback choose(string);
     height: 40px;
     content-width: row.preferred-width;
@@ -71,6 +75,7 @@ component ChoiceRow inherits Flickable {
         alignment: start;
         for c in root.items: Chip {
             text: c.label;
+            inked: root.inked;
             on: c.id == root.selected;
             clicked => { root.choose(c.id); }
         }
@@ -82,6 +87,8 @@ export component TaskEditor inherits Rectangle {
     // Its own property, not in `data`: Rust updates it as the due date is
     // typed, without rebinding (and so jumping the caret in) every field.
     in property <bool> can-repeat;
+    // "Due tomorrow · 5:00 PM", read back as you type (same reason).
+    in property <string> due-words;
     callback dismiss();
     callback field(string, string);
     callback pick(string, string);
@@ -117,6 +124,7 @@ export component TaskEditor inherits Rectangle {
                     }
                     if root.data.can-study: PillButton {
                         text: "Start studying";
+                        icon: IconName.timer;
                         kind: PillKind.soft;
                         clicked => { root.study(); }
                     }
@@ -161,7 +169,7 @@ export component TaskEditor inherits Rectangle {
                         VerticalLayout {
                             spacing: 6px;
                             Text { text: "Date"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                            due-field := LineEdit {
+                            due-field := TextBox {
                                 text: root.data.due;
                                 placeholder-text: "2026-11-20, today or tomorrow";
                                 accessible-label: "Due date";
@@ -172,7 +180,7 @@ export component TaskEditor inherits Rectangle {
                         VerticalLayout {
                             spacing: 6px;
                             Text { text: "Time (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                            time-field := LineEdit {
+                            time-field := TextBox {
                                 text: root.data.due-time;
                                 placeholder-text: "All day, or 23:30";
                                 accessible-label: "Due time";
@@ -182,6 +190,7 @@ export component TaskEditor inherits Rectangle {
                         }
                     }
                 }
+                if root.due-words != "": Text { text: root.due-words; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
                 if root.can-repeat: Section {
                     title: "Repeat";
                     ChoiceRow {
@@ -192,7 +201,7 @@ export component TaskEditor inherits Rectangle {
                     if root.data.repeat != "none": VerticalLayout {
                         spacing: 6px;
                         Text { text: "Repeat until (optional)"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
-                        LineEdit {
+                        TextBox {
                             text: root.data.repeat-until;
                             placeholder-text: "Runs on, or 2026-12-11";
                             accessible-label: "Repeat until";
@@ -211,11 +220,10 @@ export component TaskEditor inherits Rectangle {
                 }
                 Section {
                     title: "Notes";
-                    TextEdit {
+                    TextArea {
                         text: root.data.notes;
                         min-height: 90px;
                         font-size: 15px;
-                        wrap: word-wrap;
                         accessible-label: "Notes";
                         edited(t) => { root.field("notes", t); }
                     }
@@ -246,7 +254,7 @@ export component TaskEditor inherits Rectangle {
                             Text { text: "Remove"; font-size: 13.5px; font-weight: 600; color: Theme.brand-ink; }
                         }
                     }
-                    step := LineEdit {
+                    step := TextBox {
                         placeholder-text: "Add a step, then press Enter";
                         accessible-label: "New checklist item";
                         font-size: 15px;
@@ -258,12 +266,13 @@ export component TaskEditor inherits Rectangle {
                 }
             }
         }
-        FormError { message: root.data.error; }
+        if root.data.error != "": FormError { message: root.data.error; }
         HorizontalLayout {
             spacing: 10px;
             if root.data.editing: PillButton {
                 text: "Delete";
-                kind: PillKind.soft;
+                icon: IconName.trash;
+                kind: PillKind.danger;
                 clicked => { root.delete(); }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -288,13 +297,19 @@ export struct TaskListRow {
     kind: string,
     meta: string,
     due: string,
-    urgent: bool,
+    // "danger", "accent" or "quiet".
+    tone: string,
+    // The class's colour, or -1 for Inbox work.
     color: int,
+    place: string,
     done: bool,
 }
 
 export struct TaskGroupView {
     label: string,
+    overdue: bool,
+    // A class's group: its colour, or -1.
+    color: int,
     rows: [TaskListRow],
 }
 
@@ -306,16 +321,60 @@ export struct TaskListData {
     kind: string,
     kinds: [Choice],
     include-archived: bool,
+    by-class: bool,
+    widgets: bool,
     filter-count: int,
+    showing: string,
     empty: string,
+}
+
+// EXAM in amber, QUIZ in blue; other work has no badge (iOS `badge`).
+component KindBadge inherits Rectangle {
+    in property <string> kind;
+    height: 22px;
+    width: kind-label.preferred-width + 14px;
+    border-radius: 11px;
+    background: root.kind == "exam" ? Theme.warn-soft : Theme.info-soft;
+    kind-label := Text {
+        text: root.kind == "exam" ? "EXAM" : "QUIZ";
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        color: root.kind == "exam" ? Theme.warn-ink : Theme.info-ink;
+    }
+}
+
+// The square tick in the class's colour, shared by the rows and the cards.
+component TickSquare inherits Pressable {
+    in property <TaskListRow> item;
+    in property <bool> ticked;
+    label: (root.item.done ? "Mark not done: " : "Mark done: ") + root.item.title;
+    accessible-checkable: true;
+    accessible-checked: root.ticked;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    focus-radius: 12px;
+    Rectangle {
+        width: 28px; height: 28px; border-radius: 8px;
+        border-width: 2px; border-color: Theme.subject-dot(root.item.color);
+        background: root.ticked ? Theme.subject-dot(root.item.color) : (root.hovered ? Theme.subject-dot(root.item.color).with-alpha(0.22) : transparent);
+        animate background { duration: Theme.reduce-motion ? 0ms : 180ms; }
+        if root.ticked: Path {
+            width: 15px; height: 15px; viewbox-width: 14; viewbox-height: 14;
+            commands: "M3 7.4l2.6 2.6L11 4.4";
+            // Charcoal: white on these pastels is about 2:1.
+            stroke: Theme.on-subject-bar; stroke-width: 2.4px; stroke-line-cap: round; fill: transparent;
+        }
+    }
 }
 
 component TaskLine inherits Pressable {
     in property <TaskListRow> item;
     in property <bool> celebrating;
     callback tick();
-    label: "Edit " + item.title + ", " + item.due;
-    min-height: 76px;
+    label: "Open " + item.title + ", " + item.meta + ", " + item.due;
+    min-height: 72px;
     border-radius: 18px;
     background: self.hovered ? Theme.glass-bg-strong : transparent;
     opacity: celebrating ? 0.4 : 1.0;
@@ -324,25 +383,11 @@ component TaskLine inherits Pressable {
         padding-left: 6px;
         padding-right: 16px;
         spacing: 10px;
-        Pressable {
-            label: (root.item.done ? "Mark not done: " : "Mark done: ") + root.item.title;
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            focus-radius: 12px;
+        TickSquare {
             y: (parent.height - self.height) / 2;
+            item: root.item;
+            ticked: root.item.done || root.celebrating;
             clicked => { root.tick(); }
-            Rectangle {
-                width: 28px; height: 28px; border-radius: 8px;
-                border-width: 2px; border-color: Theme.subject-bar[root.item.color];
-                background: root.item.done || root.celebrating ? Theme.subject-bar[root.item.color] : transparent;
-                animate background { duration: Theme.reduce-motion ? 0ms : 180ms; }
-                if root.item.done || root.celebrating: Path {
-                    width: 15px; height: 15px; viewbox-width: 14; viewbox-height: 14;
-                    commands: "M3 7.4l2.6 2.6L11 4.4";
-                    stroke: Theme.on-brand; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent;
-                }
-            }
         }
         VerticalLayout {
             alignment: center;
@@ -350,39 +395,110 @@ component TaskLine inherits Pressable {
             padding-left: 6px;
             spacing: 4px;
             HorizontalLayout {
-                spacing: 7px;
-                if root.item.kind == "exam" || root.item.kind == "quiz": Rectangle {
-                    height: 22px;
-                    width: kind-label.preferred-width + 12px;
-                    border-radius: 11px;
-                    background: root.item.kind == "exam" ? Theme.warn-ink.with-alpha(0.16) : Theme.brand-soft;
-                    kind-label := Text {
-                        text: root.item.kind == "exam" ? "EXAM" : "QUIZ";
-                        font-size: 10px; font-weight: 700;
-                        color: root.item.kind == "exam" ? Theme.warn-ink : Theme.brand-ink;
-                    }
-                }
-                Text {
+                spacing: 8px;
+                if !root.item.done && (root.item.kind == "exam" || root.item.kind == "quiz"): KindBadge { kind: root.item.kind; }
+                title := Text {
                     text: root.item.title;
                     font-size: 17px;
                     font-weight: 600;
                     color: root.item.done ? Theme.muted : Theme.ink;
+                    vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
+                    // Slint's Text can't strike through, so finished work
+                    // gets its line drawn over the words.
+                    if root.item.done: Rectangle {
+                        x: 0;
+                        y: parent.height / 2 + 1px;
+                        width: min(parent.width, parent.preferred-width);
+                        height: 1.5px;
+                        background: Theme.muted;
+                    }
                 }
             }
             HorizontalLayout {
                 spacing: 7px;
-                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.subject-bar[root.item.color]; }
+                Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Theme.subject-dot(root.item.color); }
                 Text { text: root.item.meta; font-size: 14px; color: Theme.muted; overflow: elide; horizontal-stretch: 1; }
             }
         }
         Text {
             text: root.item.due;
-            font-size: 14px;
-            font-weight: root.item.urgent ? 700 : 500;
-            color: root.item.urgent ? Theme.danger-ink : Theme.muted;
+            font-size: 14.5px;
+            font-weight: root.item.tone == "quiet" ? 500 : 650;
+            color: root.item.tone == "danger" ? Theme.danger-ink : root.item.tone == "accent" ? Theme.brand-ink : Theme.muted;
             vertical-alignment: center;
+        }
+    }
+}
+
+// One task as a card (iOS `taskWidget`): badge and tick on top, the title,
+// its class, and when it's due as a pill.
+component TaskWidget inherits Pressable {
+    in property <TaskListRow> item;
+    in property <bool> celebrating;
+    callback tick();
+    label: "Open " + item.title + ", " + item.place + ", " + item.due;
+    border-radius: 20px;
+    focus-radius: 20px;
+    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    drop-shadow-blur: Theme.dark ? 0px : (self.hovered ? 24px : 14px);
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.glass-shadow;
+    opacity: root.celebrating ? 0.4 : (root.item.done ? 0.8 : 1.0);
+    animate opacity { duration: Theme.reduce-motion ? 0ms : 300ms; }
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: start;
+                    if !root.item.done && (root.item.kind == "exam" || root.item.kind == "quiz"): KindBadge { kind: root.item.kind; }
+                }
+            }
+            TickSquare {
+                item: root.item;
+                ticked: root.item.done || root.celebrating;
+                clicked => { root.tick(); }
+            }
+        }
+        Text {
+            text: root.item.title;
+            font-size: 16px;
+            font-weight: 650;
+            color: root.item.done ? Theme.muted : Theme.ink;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 58px;
+        }
+        HorizontalLayout {
+            spacing: 7px;
+            Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Theme.subject-dot(root.item.color); }
+            Text { text: root.item.place; font-size: 13.5px; color: Theme.muted; overflow: elide; horizontal-stretch: 1; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: start;
+            padding-bottom: 2px;
+            Rectangle {
+                height: 26px;
+                width: due-label.preferred-width + 20px;
+                border-radius: 13px;
+                background: root.item.tone == "danger" ? Theme.danger-soft : root.item.tone == "accent" ? Theme.brand-soft : Theme.surface-2;
+                due-label := Text {
+                    text: root.item.due;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: root.item.tone == "danger" ? Theme.danger-ink : root.item.tone == "accent" ? Theme.brand-ink : Theme.muted;
+                }
+            }
         }
     }
 }
@@ -397,7 +513,14 @@ export component TasksScreen inherits Rectangle {
     callback edit(string);
     callback add();
     callback open-trash();
-    property <bool> options-open: false;
+    callback later(string);
+    // For Up first, above the open list (iOS's compact card).
+    in property <TodayData> today;
+    in-out property <bool> options-open: false;
+    // Cards per row: as many ~220px ones as fit. From this screen's width,
+    // which the window sets, so it can't loop.
+    property <int> cols: max(2, floor((root.width - 96px + 14px) / 230px));
+    property <length> cell: (root.width - 96px - (root.cols - 1) * 14px) / root.cols;
     ScrollView {
         VerticalLayout {
             padding: 48px;
@@ -414,15 +537,15 @@ export component TasksScreen inherits Rectangle {
                     clicked => { root.options-open = !root.options-open; }
                     Icon { name: IconName.filter; size: 18px; tint: root.options-open || root.data.filter-count > 0 ? Theme.brand-ink : Theme.muted; }
                     if root.data.filter-count > 0: Rectangle {
-                        x: 28px; y: 4px; width: 14px; height: 14px; border-radius: 7px; background: Theme.brand-ink;
-                        Text { text: root.data.filter-count; font-size: 9px; font-weight: 700; color: Theme.on-brand; }
+                        x: 27px; y: 2px; width: 16px; height: 16px; border-radius: 8px; background: Theme.accent-fill;
+                        Text { text: root.data.filter-count; font-size: 10px; font-weight: 700; color: Theme.on-accent; }
                     }
                 }
-                PillButton { text: "Add task"; clicked => { root.add(); } }
+                PillButton { text: "Add task"; icon: IconName.plus; clicked => { root.add(); } }
             }
-            // Open or Completed: one choice, so a pill picker (iOS segmented).
+            // Open or Completed, and cards or rows (iOS's segmented pickers).
             HorizontalLayout {
-                alignment: start;
+                spacing: 16px;
                 PillPicker {
                     width: 340px;
                     label: "Show";
@@ -433,25 +556,48 @@ export component TasksScreen inherits Rectangle {
                     selected: root.data.tab == "done" ? 1 : 0;
                     choose(i) => { root.set-tab(i == 1 ? "done" : "open"); }
                 }
+                Rectangle { horizontal-stretch: 1; }
+                LayoutSwitch {
+                    label: "Task layout";
+                    widgets: root.data.widgets;
+                    choose(w) => { root.filter("layout", w ? "widgets" : "list"); }
+                }
             }
             if root.data.filter-count > 0: HorizontalLayout {
                 spacing: 10px;
-                Text { text: root.data.filter-count + (root.data.filter-count == 1 ? " active filter" : " active filters"); font-size: 13px; font-weight: 600; color: Theme.muted; }
+                padding-left: 4px;
+                Text { text: (root.data.tab == "done" ? "Completed \u{00B7} " : "") + root.data.showing; font-size: 14px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
                 Pressable {
                     label: "Clear task filters";
-                    height: 32px; border-radius: 16px; focus-radius: 16px;
+                    height: 32px; width: clear-text.preferred-width + 20px; border-radius: 16px; focus-radius: 16px;
+                    background: self.hovered ? Theme.brand-soft : transparent;
                     clicked => {
                         root.filter("subject", "");
                         root.filter("kind", "");
                         if !root.data.include-archived { root.filter("archived", ""); }
                     }
-                    Text { text: "Clear"; font-size: 13px; font-weight: 650; color: Theme.brand-ink; }
+                    clear-text := Text { text: "Clear"; font-size: 14px; font-weight: 650; color: Theme.brand-ink; }
                 }
+                Rectangle { horizontal-stretch: 1; }
             }
             if root.options-open: GlassCard {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 12px;
+                    Text { text: "GROUP BY"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
+                    HorizontalLayout {
+                        alignment: start;
+                        PillPicker {
+                            width: 340px;
+                            label: "Group by";
+                            options: [
+                                { title: "Due date", fill: Theme.input, ink: Theme.ink },
+                                { title: "Class", fill: Theme.input, ink: Theme.ink },
+                            ];
+                            selected: root.data.by-class ? 1 : 0;
+                            choose(i) => { root.filter("group", i == 1 ? "class" : "due"); }
+                        }
+                    }
                     Text { text: "CLASS"; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Theme.muted-2; }
                     ChoiceRow {
                         items: root.data.subjects;
@@ -472,18 +618,17 @@ export component TasksScreen inherits Rectangle {
                             clicked => { root.filter("archived", ""); }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        Pressable {
-                            label: "Open Recently Deleted";
-                            height: 36px; border-radius: 18px; focus-radius: 18px;
-                            clicked => { root.open-trash(); }
-                            HorizontalLayout {
-                                spacing: 7px;
-                                Icon { name: IconName.trash; size: 16px; tint: Theme.muted; }
-                                Text { text: "Recently Deleted"; font-size: 13px; font-weight: 600; color: Theme.muted; }
-                            }
-                        }
+                        PillButton { text: "Recently Deleted"; icon: IconName.trash; kind: PillKind.neutral; height: 36px; font-size: 14px; clicked => { root.open-trash(); } }
                     }
                 }
+            }
+            if root.data.tab != "done" && root.today.has-up-first: UpFirstCard {
+                compact: true;
+                data: root.today;
+                celebrating: root.celebrating-id != "" && root.celebrating-id == root.today.up-first-id;
+                done(id) => { root.tick(id); }
+                later(id) => { root.later(id); }
+                open(id) => { root.edit(id); }
             }
             if root.data.groups.length == 0: GlassCard {
                 min-height: 190px;
@@ -491,32 +636,70 @@ export component TasksScreen inherits Rectangle {
                     padding: 28px;
                     alignment: center;
                     spacing: 10px;
-                    Rectangle {
-                        width: 52px; height: 52px; border-radius: 26px; background: Theme.brand-soft;
-                        Path { width: 25px; height: 25px; viewbox-width: 24; viewbox-height: 24; commands: "M5 12.5l4 4L19 7"; stroke: Theme.brand-ink; stroke-width: 2.2px; stroke-line-cap: round; fill: transparent; }
+                    HorizontalLayout {
+                        alignment: center;
+                        IconTile { icon: root.data.filter-count > 0 ? IconName.filter : IconName.check; size: 52px; }
                     }
-                    Text { text: root.data.filter-count > 0 ? "Nothing matches" : (root.data.tab == "done" ? "Nothing completed yet" : "All caught up"); font-size: 20px; font-weight: 700; color: Theme.ink; }
+                    Text { text: root.data.filter-count > 0 ? "Nothing matches" : (root.data.tab == "done" ? "Nothing completed yet" : "All caught up"); font-size: 20px; font-weight: 700; color: Theme.ink; horizontal-alignment: center; }
                     Text { text: root.data.empty; font-size: 15px; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; }
-                    if root.data.filter-count == 0 && root.data.tab != "done": PillButton { text: "Add task"; kind: PillKind.soft; clicked => { root.add(); } }
+                    if root.data.filter-count == 0 && root.data.tab != "done": HorizontalLayout {
+                        alignment: center;
+                        PillButton { text: "Add task"; icon: IconName.plus; kind: PillKind.soft; clicked => { root.add(); } }
+                    }
                 }
             }
             for g in root.data.groups: VerticalLayout {
                 spacing: 10px;
                 HorizontalLayout {
-                    padding-left: 6px; padding-right: 6px;
-                    Text { text: g.label; font-size: 18px; font-weight: 700; color: g.label == "Overdue" ? Theme.danger-ink : Theme.ink; accessible-role: AccessibleRole.text; horizontal-stretch: 1; }
-                    Text { text: g.rows.length; font-size: 15px; font-weight: 600; color: Theme.muted; }
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    padding-top: 6px;
+                    spacing: 9px;
+                    if root.data.by-class: Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        y: (parent.height - self.height) / 2 + 3px;
+                        border-radius: 5px;
+                        background: Theme.subject-dot(g.color);
+                    }
+                    Text { text: g.label; font-size: 18px; font-weight: 700; color: g.overdue ? Theme.danger-ink : Theme.ink; accessible-role: AccessibleRole.text; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: g.rows.length; font-size: 15px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
                 }
-                GlassCard {
+                if !root.data.widgets: GlassCard {
+                    border-radius: 22px;
                     VerticalLayout {
                         padding: 6px;
-                        for r in g.rows: TaskLine {
-                            item: r;
-                            celebrating: r.id == root.celebrating-id;
-                            clicked => { root.edit(r.id); }
-                            tick => {
-                                if r.done { root.untick(r.id); } else { root.tick(r.id); }
+                        for r[i] in g.rows: VerticalLayout {
+                            if i > 0: HorizontalLayout {
+                                padding-left: 66px;
+                                padding-right: 14px;
+                                Rectangle { height: 1px; background: Theme.line; }
                             }
+                            TaskLine {
+                                item: r;
+                                celebrating: r.id == root.celebrating-id;
+                                clicked => { root.edit(r.id); }
+                                tick => {
+                                    if r.done { root.untick(r.id); } else { root.tick(r.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Placed by hand, not by a layout: cells in a stretched row
+                // come out uneven, and a layout can't read its own width.
+                if root.data.widgets: Rectangle {
+                    height: ceil(g.rows.length / root.cols) * 178px - 14px;
+                    for r[i] in g.rows: TaskWidget {
+                        x: mod(i, root.cols) * (root.cell + 14px);
+                        y: floor(i / root.cols) * 178px;
+                        width: root.cell;
+                        height: 164px;
+                        item: r;
+                        celebrating: r.id == root.celebrating-id;
+                        clicked => { root.edit(r.id); }
+                        tick => {
+                            if r.done { root.untick(r.id); } else { root.tick(r.id); }
                         }
                     }
                 }

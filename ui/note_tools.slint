@@ -1,0 +1,253 @@
+// The note's sheets: tidying it up (NoteTidySheet) and filing a reminder or
+// an assignment for its class (QuickTaskSheet). Layout only: Rust
+// (crates/app/src/note_tools.rs) fills the NoteTools global (notes.slint).
+
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
+import { Theme } from "theme.slint";
+import { Dev } from "nav.slint";
+import { Icon, IconName, PillButton, PillKind } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, Field, FormError } from "forms.slint";
+import { NoteTools, NoteToolsData, NoteBlock, NoteReaderView, StudyRow } from "notes.slint";
+
+// The original or the suggestion, as the reader draws it.
+component Side inherits VerticalLayout {
+    in property <string> label;
+    in property <[NoteBlock]> blocks;
+    in property <length> tall;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    Text { text: root.label; font-size: 14px; font-weight: 700; color: Theme.ink; }
+    Rectangle {
+        height: root.tall;
+        border-radius: 16px;
+        background: Theme.surface-2.with-alpha(0.55);
+        clip: true;
+        ScrollView {
+            VerticalLayout {
+                padding: 14px;
+                alignment: start;
+                NoteReaderView {
+                    blocks: root.blocks;
+                    live: false;
+                    link(u) => { NoteTools.open-link(u); }
+                }
+            }
+        }
+    }
+}
+
+export component TidySheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    property <bool> showing-diff: Dev.open;
+    property <length> half: max(140px, min(260px, (root.height - 380px) / (root.showing-diff ? 2 : 1)));
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Tidy this note";
+        sheet-width: 820px;
+        dismiss => { root.dismiss(); }
+        if !root.d.tidy-changed: Text { text: "This note already looks tidy. Nothing to change."; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
+        if root.d.tidy-changed: VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: root.d.tidy-summary + " Your original stays until you apply; check that nothing you wrote is missing.";
+                font-size: 14.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                Side { label: "Original"; blocks: root.d.tidy-before; tall: root.half; }
+                Side { label: "Suggested"; blocks: root.d.tidy-after; tall: root.half; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: root.showing-diff ? "Hide what changed" : "See exactly what changed";
+                    icon: root.showing-diff ? IconName.close : IconName.eye;
+                    kind: PillKind.soft;
+                    height: 36px;
+                    font-size: 14px;
+                    clicked => { root.showing-diff = !root.showing-diff; }
+                }
+            }
+            if root.showing-diff: Rectangle {
+                height: root.half;
+                border-radius: 16px;
+                background: Theme.surface-2.with-alpha(0.55);
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 12px;
+                        alignment: start;
+                        // − on red for a line that goes, + on green for one
+                        // the tidy adds, quiet for one that stays.
+                        for l in root.d.diff: Rectangle {
+                            min-height: row.preferred-height;
+                            border-radius: 6px;
+                            background: l.kind == "del" ? Theme.danger-soft : l.kind == "add" ? Theme.good-soft : transparent;
+                            accessible-role: text;
+                            accessible-label: (l.kind == "del" ? "Removed: " : l.kind == "add" ? "Added: " : "") + l.text;
+                            row := HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 3px;
+                                padding-bottom: 3px;
+                                spacing: 8px;
+                                Text { text: l.kind == "del" ? "\u{2212}" : l.kind == "add" ? "+" : " "; width: 12px; font-size: 13.5px; font-weight: 700; color: l.kind == "del" ? Theme.danger-ink : Theme.good-ink; }
+                                Text { text: l.text == "" ? " " : l.text; font-size: 13.5px; color: l.kind == "del" ? Theme.danger-ink : l.kind == "add" ? Theme.good-ink : Theme.muted; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: root.d.tidy-changed ? "Discard" : "Close"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            if root.d.tidy-changed: PillButton { text: "Apply"; icon: IconName.check; clicked => { NoteTools.apply-tidy(); } }
+        }
+    }
+}
+
+// One thing to learn, with its answer hidden until asked for.
+component StudyCard inherits Rectangle {
+    in property <StudyRow> item;
+    callback copy(string);
+    property <bool> revealed: Dev.open;
+    property <bool> copied: false;
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    min-height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Text { text: root.item.body; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
+        if root.item.answer != "" && root.revealed: Text { text: root.item.answer; font-size: 15px; font-weight: 700; color: Theme.good-ink; wrap: word-wrap; }
+        if !root.item.verified: Text { text: "Check this against the original."; font-size: 13px; font-weight: 600; color: Theme.warn-ink; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.item.page; font-size: 13px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
+            if root.item.answer != "": PillButton { text: root.revealed ? "Hide answer" : "Show answer"; kind: PillKind.soft; height: 34px; font-size: 13px; clicked => { root.revealed = !root.revealed; } }
+            PillButton {
+                text: root.copied ? "Copied" : "Copy";
+                label: "Copy with its source";
+                kind: PillKind.neutral;
+                height: 34px;
+                font-size: 13px;
+                clicked => {
+                    root.copy(root.item.citation);
+                    root.copied = true;
+                }
+            }
+        }
+    }
+}
+
+export component StudyNoteSheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    callback dismiss();
+    // Slint copies from a text input, so a hidden one holds the words.
+    clipboard := TextInput { x: -2000px; width: 10px; height: 10px; visible: false; read-only: true; }
+    function put(t: string) {
+        clipboard.text = t;
+        clipboard.select-all();
+        clipboard.copy();
+    }
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: "Study this note";
+        sheet-width: 720px;
+        dismiss => { root.dismiss(); }
+        Rectangle {
+            height: 42px;
+            TextBox {
+                width: parent.width;
+                height: parent.height;
+                lead: 38px;
+                text: root.d.query;
+                placeholder-text: "Search this note";
+                accessible-label: "Search this note";
+                edited(t) => { NoteTools.study-search(t); }
+            }
+            Icon { x: 13px; name: IconName.search; size: 16px; tint: Theme.muted; }
+        }
+        if root.d.query == "": Text {
+            text: "Copied from your note, nothing is made up. Test yourself with the questions.";
+            font-size: 14px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            preferred-height: max(160px, min(list.preferred-height, root.height - 320px));
+            list := VerticalLayout {
+                padding-right: 14px;
+                spacing: 10px;
+                alignment: start;
+                if root.d.query != "" && root.d.hits.length == 0: Text { text: "No matching text found."; font-size: 15px; color: Theme.ink; }
+                if root.d.query == "" && root.d.sections.length == 0: Text {
+                    text: "No definitions or examples were found in this note. Lines like \"Osmosis is the movement of water…\" become review questions.";
+                    font-size: 15px;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+                for s in (root.d.query == "" ? root.d.sections : root.d.hits): VerticalLayout {
+                    spacing: 8px;
+                    if s.heading != "": Text { text: s.heading; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted-2; }
+                    StudyCard { item: s; copy(t) => { root.put(t); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Done"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+        }
+    }
+}
+
+export component QuickTaskSheet inherits Rectangle {
+    property <NoteToolsData> d: NoteTools.data;
+    callback dismiss();
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.d.reminder ? "Quick reminder" : "Quick assignment";
+        sheet-width: 520px;
+        dismiss => { root.dismiss(); }
+        Text { text: root.d.quick-class; font-size: 15px; font-weight: 600; color: Theme.muted; overflow: elide; }
+        Field {
+            label: "Title";
+            placeholder: root.d.reminder ? "Reminder, e.g. Bring goggles" : "Title (optional)";
+            text: root.d.quick-title;
+            edited(t) => { NoteTools.quick-field("title", t); }
+        }
+        if !root.d.reminder: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for k in [{ id: "assignment", label: "Assignment" }, { id: "quiz", label: "Quiz" }, { id: "exam", label: "Exam" }]: Chip {
+                text: k.label;
+                on: root.d.quick-kind == k.id;
+                clicked => { NoteTools.quick-field("kind", k.id); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field { label: "Due date"; placeholder: "YYYY-MM-DD"; text: root.d.quick-day; edited(t) => { NoteTools.quick-field("day", t); } }
+            Field { label: "Time (optional)"; placeholder: "e.g. 5:00 PM"; text: root.d.quick-time; edited(t) => { NoteTools.quick-field("time", t); } }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.dismiss(); } }
+            PillButton { text: "Add"; enabled: root.d.quick-ready; clicked => { NoteTools.quick-add(); } }
+        }
+    }
+}

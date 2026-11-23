@@ -5,9 +5,12 @@
 // what's valid); this file shows it and reports every change.
 
 import { ScrollView } from "std-widgets.slint";
+import { TextArea, TextBox } from "fields.slint";
 import { Theme } from "theme.slint";
-import { ClassBadge, GlassCard, Pressable, PillButton, PillKind } from "components.slint";
+import { Dev } from "nav.slint";
+import { IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { SheetFrame } from "sheets.slint";
+import { Choice } from "tasks.slint";
 import { Chip, Field, FormError, Swatches, Toggle } from "forms.slint";
 
 export struct MeetingRow {
@@ -37,6 +40,16 @@ export struct ClassEditorData {
     remind: int,
     remind-choices: [int],
     archived: bool,
+    alarm: bool,
+    instructor: string,
+    credits: string,
+    notes: string,
+    formats: [Choice],
+    modality: string,
+    checkins: [Choice],
+    checkin: string,
+    checkin-time: string,
+    added: string,
     error: string,
 }
 
@@ -143,7 +156,11 @@ export component ClassEditor inherits Rectangle {
     callback remove-meeting(int);
     callback pick-color(int);
     callback remind(int);
-    callback save();
+    callback pick(string, string);
+    // true: save, then start the next class.
+    callback save(bool);
+    // A new class can come from a pasted or imported timetable instead.
+    callback paste();
     callback delete();
 
     SheetFrame {
@@ -154,11 +171,17 @@ export component ClassEditor inherits Rectangle {
     dismiss => { root.dismiss(); }
 
     ScrollView {
+        content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
         preferred-height: min(form.preferred-height, root.height - 220px);
         min-height: 200px;
         form := VerticalLayout {
             padding-right: 14px;
             spacing: 18px;
+            if root.data.added != "": Text { text: root.data.added; font-size: 14.5px; font-weight: 600; color: Theme.good-ink; wrap: word-wrap; }
+            if !root.data.editing: HorizontalLayout {
+                alignment: start;
+                PillButton { text: "Have your timetable? Paste it"; icon: IconName.import; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { root.paste(); } }
+            }
             HorizontalLayout {
                 spacing: 12px;
                 Field {
@@ -195,6 +218,32 @@ export component ClassEditor inherits Rectangle {
                     clicked => { root.toggle("async-online"); }
                 }
             }
+            if root.data.async-online: Section {
+                title: "Remind me to check in";
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for c in root.data.checkins: Chip {
+                        text: c.label;
+                        on: c.id == root.data.checkin;
+                        clicked => { root.pick("checkin", c.id); }
+                    }
+                }
+                if root.data.checkin != "0": HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text { text: "At"; font-size: 14px; color: Theme.muted; vertical-alignment: center; }
+                    TextBox {
+                        width: 130px;
+                        text: root.data.checkin-time;
+                        placeholder-text: "18:00";
+                        accessible-label: "Check-in time";
+                        font-size: 15px;
+                        edited(t) => { root.field("checkin-time", t); }
+                    }
+                    Text { text: "A nudge to look over its assignments. Quiet hours are respected."; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+                }
+            }
             if !root.data.async-online: Toggle {
                 text: "Schedule not known yet";
                 hint: "Save the class now and add its times later.";
@@ -214,12 +263,19 @@ export component ClassEditor inherits Rectangle {
                     alignment: start;
                     PillButton {
                         text: "Add another meeting time";
+                        icon: IconName.plus;
                         kind: PillKind.soft;
                         clicked => { root.add-meeting(); }
                     }
                 }
             }
-            if !root.data.async-online: Section {
+            if !root.data.async-online: Toggle {
+                text: "Pre-class reminder";
+                hint: root.data.alarm ? "It rings even in quiet hours: you set this class for that morning." : "Pre-class reminders are off for this class.";
+                on: root.data.alarm;
+                clicked => { root.toggle("alarm"); }
+            }
+            if !root.data.async-online && root.data.alarm: Section {
                 title: "Remind me before class";
                 HorizontalLayout {
                     spacing: 8px;
@@ -231,6 +287,51 @@ export component ClassEditor inherits Rectangle {
                     }
                 }
             }
+            Section {
+                title: "More details · optional";
+                HorizontalLayout {
+                    spacing: 12px;
+                    Field {
+                        horizontal-stretch: 3;
+                        label: "Teacher";
+                        placeholder: "e.g. Dr. Okafor";
+                        text: root.data.instructor;
+                        edited(t) => { root.field("instructor", t); }
+                    }
+                    Field {
+                        horizontal-stretch: 1;
+                        label: "Credit hours";
+                        placeholder: "e.g. 3";
+                        text: root.data.credits;
+                        edited(t) => { root.field("credits", t); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "Class format"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for f in root.data.formats: Chip {
+                            text: f.label;
+                            on: f.id == root.data.modality;
+                            clicked => { root.pick("modality", f.id); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Notes"; font-size: 13.5px; font-weight: 600; color: Theme.muted; }
+                    TextArea {
+                        text: root.data.notes;
+                        accessible-label: "Class notes: office hours, what to bring";
+                        placeholder-text: "Office hours, what to bring…";
+                        font-size: 15px;
+                        min-height: 80px;
+                        edited(t) => { root.field("notes", t); }
+                    }
+                }
+            }
             if root.data.editing: Toggle {
                 text: "Archived";
                 hint: "Off Today and the week, but its record stays.";
@@ -239,12 +340,13 @@ export component ClassEditor inherits Rectangle {
             }
         }
     }
-    FormError { message: root.data.error; }
+    if root.data.error != "": FormError { message: root.data.error; }
     HorizontalLayout {
         spacing: 10px;
         if root.data.editing: PillButton {
             text: "Delete class";
-            kind: PillKind.soft;
+            icon: IconName.trash;
+            kind: PillKind.danger;
             clicked => { root.delete(); }
         }
         Rectangle { horizontal-stretch: 1; }
@@ -253,78 +355,15 @@ export component ClassEditor inherits Rectangle {
             kind: PillKind.soft;
             clicked => { root.dismiss(); }
         }
+        if !root.data.editing: PillButton {
+            text: "Save & add another";
+            kind: PillKind.soft;
+            clicked => { root.save(true); }
+        }
         PillButton {
             text: root.data.editing ? "Save changes" : "Add class";
-            clicked => { root.save(); }
+            clicked => { root.save(false); }
         }
     }
-    }
-}
-
-component ClassTile inherits Pressable {
-    in property <ClassCard> card;
-    label: "Edit " + card.name + ", " + card.summary;
-    min-height: 76px;
-    border-radius: Theme.radius-card;
-    focus-radius: Theme.radius-card;
-    background: self.hovered ? Theme.glass-bg-strong : Theme.glass-bg;
-    border-width: 1px;
-    border-color: Theme.glass-border;
-    opacity: card.archived ? 0.7 : 1.0;
-    HorizontalLayout {
-        padding: 14px;
-        spacing: 14px;
-        ClassBadge { initials: root.card.initials; color-index: root.card.color; size: 48px; y: (parent.height - self.height) / 2; }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            spacing: 2px;
-            Text { text: root.card.name; font-size: 17px; font-weight: 650; color: Theme.ink; overflow: elide; }
-            Text { text: root.card.summary; font-size: 14px; color: Theme.muted; overflow: elide; }
-        }
-    }
-}
-
-// Notes, for now: the class list, ready for phase 2's notes under each class.
-export component ClassListScreen inherits Rectangle {
-    in property <[ClassCard]> active;
-    in property <[ClassCard]> archived;
-    callback edit(string);
-    callback add();
-    callback open-trash();
-    ScrollView {
-        VerticalLayout {
-            padding: 48px;
-            spacing: 16px;
-            alignment: start;
-            HorizontalLayout {
-                spacing: 12px;
-                Text { text: "Classes"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; horizontal-stretch: 1; }
-                PillButton { text: "Recently Deleted"; kind: PillKind.soft; clicked => { root.open-trash(); } }
-                PillButton { text: "Add class"; clicked => { root.add(); } }
-            }
-            Text {
-                text: "Notes for each class arrive in phase 2. Click a class to edit its times, colour or reminder.";
-                font-size: 15px;
-                color: Theme.muted;
-                wrap: word-wrap;
-            }
-            if root.active.length == 0 && root.archived.length == 0: GlassCard {
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 6px;
-                    Text { text: "No classes yet"; font-size: 17px; font-weight: 600; color: Theme.ink; }
-                    Text { text: "Add your first class, or press ⇧⌘N (Shift+Ctrl+N on Windows) from anywhere."; font-size: 15px; color: Theme.muted; wrap: word-wrap; }
-                }
-            }
-            for c in root.active: ClassTile { card: c; clicked => { root.edit(c.id); } }
-            if root.archived.length > 0: Text {
-                text: "Archived";
-                font-size: 20px;
-                font-weight: 700;
-                color: Theme.ink;
-            }
-            for c in root.archived: ClassTile { card: c; clicked => { root.edit(c.id); } }
-        }
     }
 }

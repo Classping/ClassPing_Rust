@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 
 use classping_domain::backup::profile_with;
+use classping_domain::device_fields::{keep_grade_link, keep_task_fields};
 use classping_domain::notes::Note;
 use classping_domain::pings::merge_pings_read_at;
 use classping_domain::study::StudySession;
@@ -128,6 +129,18 @@ fn merged_or_conflict<T>(
             table,
             count: conflicts.len(),
         })
+    }
+}
+
+/// Put back the details the server has no column for, so taking its copy of a
+/// row never wipes them (iOS `fc011cd`). They aren't in any row, so this can't
+/// change what the merge decided or what a push would send.
+fn keep_device_fields<T: Syncable>(merged: &mut [T], local: &[T], keep: fn(&mut T, &T)) {
+    let mine: BTreeMap<&str, &T> = local.iter().map(|t| (t.sync_id(), t)).collect();
+    for item in merged {
+        if let Some(l) = mine.get(item.sync_id()) {
+            keep(item, l);
+        }
     }
 }
 
@@ -245,6 +258,7 @@ pub fn pull_scoped(
                 &mut conflicts,
             ),
         )?;
+        keep_device_fields(&mut out.tasks, &local.tasks, keep_task_fields);
         out.grades = merged_or_conflict(
             "grades",
             merge_table(
@@ -257,6 +271,7 @@ pub fn pull_scoped(
                 &mut conflicts,
             ),
         )?;
+        keep_device_fields(&mut out.grades, &local.grades, keep_grade_link);
         let (merged_notes, note_conflicts) = merge_table(
             "notes",
             &local.notes,
@@ -367,6 +382,15 @@ pub fn pending_count_scoped(planner: &Planner, snap: &Snapshot, user: &str, incl
             )),
     );
     tables + profile + game
+}
+
+/// Whether something was deleted for good here that the server still has.
+/// A pull can't tell that from a row another device just made, and would
+/// bring it back, so the app pushes these before its next refresh.
+pub fn has_purges(planner: &Planner, snap: &Snapshot, user: &str) -> bool {
+    push_plans(planner, snap, user)
+        .iter()
+        .any(|(_, plan, _)| !plan.purges.is_empty())
 }
 
 type TablePlan = (&'static str, PushPlan, Vec<(String, Row)>);
@@ -617,6 +641,45 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_keeps_the_details_the_server_has_no_column_for() {
+        use classping_domain::device_fields::{COMPLETED_AT, PLANNING_OVERRIDE, TASK_DEVICE_KEYS, set_done};
+        let server = Fake::default();
+        let (mut phone, mut desktop) = (Device::new(), Device::new());
+        let mut t = task("t1", "Essay");
+        set_done(&mut t, true, 1_793_188_800_000);
+        t.extra.insert(PLANNING_OVERRIDE.into(), json!(90));
+        desktop.planner.tasks.push(t);
+        let mut g = GradeItem::new("g1", "c1", "Quiz");
+        (g.score, g.weight, g.date) = (8.0, 5.0, "2026-11-02".into());
+        g.task_id = Some("t1".into());
+        desktop.planner.grades.push(g);
+        desktop.sync(&server);
+        // None of it is on the server: the web's schema has no such columns.
+        for (table, id, keys) in [
+            ("tasks", "t1", &TASK_DEVICE_KEYS[..]),
+            ("grades", "g1", &["taskId", "task_id"][..]),
+        ] {
+            let row = server.tables.borrow()[table][id].clone();
+            for key in keys {
+                assert!(!row.contains_key(*key), "{table}.{key} was pushed");
+            }
+        }
+        // Another device renames both, so this one takes the server's rows.
+        phone.sync(&server);
+        assert!(!phone.planner.tasks[0].extra.contains_key(COMPLETED_AT));
+        phone.planner.tasks[0].title = "Essay, renamed".into();
+        phone.planner.grades[0].title = "Quiz 1".into();
+        phone.sync(&server);
+        desktop.sync(&server);
+        let t = &desktop.planner.tasks[0];
+        assert_eq!(t.title, "Essay, renamed");
+        assert_eq!(t.extra[COMPLETED_AT], json!("2026-10-28T12:00:00Z"));
+        assert_eq!(t.extra[PLANNING_OVERRIDE], json!(90));
+        assert_eq!(desktop.planner.grades[0].title, "Quiz 1");
+        assert_eq!(desktop.planner.grades[0].task_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
     fn a_concurrent_task_edit_stops_the_pull_before_either_copy_is_discarded() {
         let server = Fake::default();
         let mut device = Device::new();
@@ -690,7 +753,12 @@ mod tests {
         a.sync(&server);
         b.sync(&server);
         // Emptied from Recently Deleted on A, which pushes straight away.
+        assert!(!has_purges(&a.planner, &a.snap, "u"));
         a.planner.tasks.retain(|t| t.id != "t1");
+        assert!(
+            has_purges(&a.planner, &a.snap, "u"),
+            "pushed before the next pull"
+        );
         a.push(&server);
         b.sync(&server);
         assert_eq!(
@@ -698,6 +766,35 @@ mod tests {
             ["t2"]
         );
         assert!(!server.tables.borrow()["tasks"].contains_key("t1"));
+    }
+
+    #[test]
+    fn clearing_one_account_reaches_the_server_and_its_other_devices() {
+        use classping_domain::web_account::{cleared_profile, cleared_progress};
+        let server = Fake::default();
+        let (mut a, mut b) = (Device::new(), Device::new());
+        a.planner.tasks = vec![task("t1", "Old quiz")];
+        a.planner.notes.push(note("n1", "lecture"));
+        a.planner.progress.insert("xp".into(), json!({"xp": 900}));
+        a.planner.progress.insert("pet".into(), json!({"bestTier": 3}));
+        a.sync(&server);
+        b.sync(&server);
+        // What Clear all data leaves, pushed before the next pull.
+        a.planner.tasks.clear();
+        a.planner.notes.clear();
+        a.planner.profile = cleared_profile(&a.planner.profile);
+        for (key, empty) in cleared_progress() {
+            a.planner.progress.insert(key.into(), empty);
+        }
+        a.push(&server);
+        assert!(server.tables.borrow()["tasks"].is_empty() && server.tables.borrow()["notes"].is_empty());
+        b.sync(&server);
+        assert!(b.planner.tasks.is_empty() && b.planner.notes.is_empty());
+        assert_eq!(b.planner.progress["xp"]["xp"], json!(0));
+        assert_eq!(b.planner.progress["pet"], json!({"bestTier": 3}));
+        // And the device that cleared it doesn't get it back.
+        a.sync(&server);
+        assert!(a.planner.tasks.is_empty() && a.planner.notes.is_empty());
     }
 
     #[test]

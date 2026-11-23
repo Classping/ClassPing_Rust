@@ -54,6 +54,13 @@ pub const PORTABLE_PROFILE_KEYS: [&str; 13] = [
 
 /// Collections kept whole until the desktop has screens for them.
 pub const KEPT_COLLECTIONS: [&str; 4] = ["grades", "notes", "taskPlans", "studySessions"];
+/// Personal planning (iOS `Logic/Backup.swift`), with the key each entry is
+/// matched by. Not in the web's file format; the web ignores them and iOS
+/// reads them, so they're written only when there's something to carry.
+pub const PLANNING_COLLECTIONS: [(&str, &str); 2] = [
+    ("planningTrainingExamples", "assignmentId"),
+    ("plannedStudyBlocks", "id"),
+];
 /// Progress, opaque here, restored at the value it was saved at.
 pub const KEPT_PROGRESS: [&str; 4] = ["trophies", "xp", "pet", "boss"];
 
@@ -355,6 +362,12 @@ pub fn build_backup(
     for key in KEPT_COLLECTIONS {
         data.insert(key.into(), kept.get(key).cloned().unwrap_or_else(|| json!([])));
     }
+    for (key, _) in PLANNING_COLLECTIONS {
+        let list = kept_list(kept, key);
+        if !list.is_empty() {
+            data.insert(key.into(), Value::Array(list));
+        }
+    }
     data.insert("profile".into(), Value::Object(profile_to_json(profile)));
     for key in KEPT_PROGRESS {
         if let Some(v) = kept.get(key) {
@@ -480,6 +493,16 @@ pub fn validate_backup(raw: &str) -> Result<Validated, String> {
             .map(|o| Value::Object(o.clone()))
             .collect();
         kept.insert(key.into(), Value::Array(items));
+    }
+    for (key, id) in PLANNING_COLLECTIONS {
+        let items: Vec<Value> = objects(data.get(key))
+            .into_iter()
+            .filter(|o| o.get(id).is_some_and(Value::is_string))
+            .map(|o| Value::Object(o.clone()))
+            .collect();
+        if !items.is_empty() {
+            kept.insert(key.into(), Value::Array(items));
+        }
     }
     for key in KEPT_PROGRESS {
         if let Some(v) = data.get(key).filter(|v| !v.is_null()) {
@@ -694,6 +717,21 @@ pub fn apply_restore(file: &Validated, profile: &Profile, kept: &Kept, mode: Mod
         };
         out_kept.insert(key.into(), Value::Array(merged));
     }
+    for (key, id) in PLANNING_COLLECTIONS {
+        // A merge keeps this device's planning history first (iOS restore).
+        let mut seen = std::collections::BTreeSet::new();
+        let list: Vec<Value> = match mode {
+            Mode::Replace => Vec::new(),
+            Mode::Merge => kept_list(kept, key),
+        }
+        .into_iter()
+        .chain(kept_list(&file.kept, key))
+        .filter(|v| seen.insert(v.get(id).and_then(Value::as_str).unwrap_or_default().to_owned()))
+        .collect();
+        if !list.is_empty() {
+            out_kept.insert(key.into(), Value::Array(list));
+        }
+    }
     for key in KEPT_PROGRESS {
         if let Some(v) = file.kept.get(key) {
             out_kept.insert(key.into(), v.clone());
@@ -894,5 +932,43 @@ mod tests {
             backup_filename(parse_date("2026-11-19").unwrap()),
             "classping-backup-2026-11-19.json"
         );
+    }
+
+    #[test]
+    fn planning_and_device_only_details_travel_like_ios_writes_them() {
+        let mut t = TaskItem::new("t1", "Essay");
+        crate::device_fields::set_done(&mut t, true, 1_793_188_800_000);
+        let kept = Kept::from([
+            (
+                "grades".into(),
+                json!([{"id": "g1", "classId": "c", "title": "Quiz", "score": 8, "max": 10, "weight": 5, "date": "2026-11-02", "taskId": "t1"}]),
+            ),
+            (
+                "plannedStudyBlocks".into(),
+                json!([{"id": "b1", "assignmentId": "t1"}]),
+            ),
+        ]);
+        let file = build_backup(
+            &[],
+            &[t],
+            &Profile::default(),
+            &kept,
+            "2026-11-22T00:00:00.000Z",
+            "0",
+        );
+        let v = validate_backup(&file.to_string()).unwrap();
+        assert_eq!(v.tasks[0].extra["completedAt"], "2026-10-28T12:00:00Z");
+        assert_eq!(v.kept["grades"][0]["taskId"], "t1");
+        assert_eq!(v.kept["plannedStudyBlocks"][0]["id"], "b1");
+        // Merge: this device's block wins on a shared id; Replace takes the file's.
+        let here = Kept::from([(
+            "plannedStudyBlocks".into(),
+            json!([{"id": "b1", "assignmentId": "mine"}, {"id": "b2", "assignmentId": "t2"}]),
+        )]);
+        let merged = apply_restore(&v, &Profile::default(), &here, Mode::Merge).kept;
+        assert_eq!(merged["plannedStudyBlocks"].as_array().unwrap().len(), 2);
+        assert_eq!(merged["plannedStudyBlocks"][0]["assignmentId"], "mine");
+        let replaced = apply_restore(&v, &Profile::default(), &here, Mode::Replace).kept;
+        assert_eq!(replaced["plannedStudyBlocks"].as_array().unwrap().len(), 1);
     }
 }

@@ -10,7 +10,8 @@
 
 use chrono::NaiveDate;
 
-use crate::deadline::month_short;
+use crate::deadline::{format_minutes, month_short};
+use crate::reminders::QuietHours;
 use crate::term::{Phase, term_progress};
 use chrono::Datelike;
 
@@ -116,17 +117,68 @@ pub fn finals_tile(finals: Option<NaiveDate>, today: NaiveDate) -> TileText {
 }
 
 /// The Reminders tile: whether task nudges hold overnight.
-pub fn reminders_tile(quiet_hours: bool) -> TileText {
-    if quiet_hours {
-        TileText {
+pub fn reminders_tile(quiet: Option<QuietHours>) -> TileText {
+    match quiet {
+        Some(q) => TileText {
             value: "Quiet".into(),
-            caption: "10 PM \u{2013} 7 AM".into(),
-        }
-    } else {
-        TileText {
+            caption: format!(
+                "{} \u{2013} {}",
+                format_minutes(u32::from(q.start)),
+                format_minutes(u32::from(q.end))
+            ),
+        },
+        None => TileText {
             value: "Always".into(),
             caption: "No quiet hours".into(),
-        }
+        },
+    }
+}
+
+/// The semester timeline under Term & finals (iOS `SemesterOverviewCard`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemesterText {
+    /// "Sep 8", or "Start date" before one is set.
+    pub start: String,
+    /// "Finals Dec 14", or "Finals date".
+    pub finals: String,
+    /// "Dec 18", or "End date".
+    pub end: String,
+    /// "26 days left · finals in 22 days".
+    pub summary: String,
+}
+
+pub fn semester(
+    start: Option<NaiveDate>,
+    finals: Option<NaiveDate>,
+    end: Option<NaiveDate>,
+    today: NaiveDate,
+) -> SemesterText {
+    let short = |d: NaiveDate| format!("{} {}", month_short(d), d.day());
+    let mut parts = Vec::new();
+    if let Some(d) = end {
+        let n = (d - today).num_days();
+        parts.push(match n {
+            n if n < 0 => "Semester ended".to_owned(),
+            n => format!("{} left", days(n)),
+        });
+    }
+    if let Some(d) = finals {
+        let n = (d - today).num_days();
+        parts.push(match n {
+            n if n < 0 => "finals started".to_owned(),
+            0 => "finals start today".to_owned(),
+            n => format!("finals in {}", days(n)),
+        });
+    }
+    SemesterText {
+        start: start.map_or_else(|| "Start date".into(), short),
+        finals: finals.map_or_else(|| "Finals date".into(), |d| format!("Finals {}", short(d))),
+        end: end.map_or_else(|| "End date".into(), short),
+        summary: if parts.is_empty() {
+            "Add dates to see your semester timeline".into()
+        } else {
+            parts.join(" · ")
+        },
     }
 }
 
@@ -219,9 +271,36 @@ mod tests {
 
     #[test]
     fn reminder_and_gpa_tiles() {
-        assert_eq!(reminders_tile(true).value, "Quiet");
-        assert_eq!(reminders_tile(false).caption, "No quiet hours");
+        assert_eq!(
+            reminders_tile(Some(crate::reminders::DEFAULT_QUIET_HOURS)).value,
+            "Quiet"
+        );
+        assert_eq!(reminders_tile(None).caption, "No quiet hours");
         assert_eq!(gpa_tile(Some("3.62")).value, "3.62");
         assert_eq!(gpa_tile(None).caption, "No grades yet");
+    }
+
+    #[test]
+    fn the_semester_timeline_counts_down_and_asks_for_what_is_missing() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+        let s = semester(
+            d("2026-09-08"),
+            d("2026-12-14"),
+            d("2026-12-18"),
+            d("2026-11-22").unwrap(),
+        );
+        assert_eq!(s.start, "Sep 8");
+        assert_eq!(s.finals, "Finals Dec 14");
+        assert_eq!(s.end, "Dec 18");
+        assert_eq!(s.summary, "26 days left · finals in 22 days");
+        let late = semester(None, d("2026-12-14"), d("2026-12-18"), d("2026-12-20").unwrap());
+        assert_eq!(late.start, "Start date");
+        assert_eq!(late.summary, "Semester ended · finals started");
+        let none = semester(None, None, None, d("2026-11-22").unwrap());
+        assert_eq!(none.summary, "Add dates to see your semester timeline");
+        assert_eq!(
+            (none.finals.as_str(), none.end.as_str()),
+            ("Finals date", "End date")
+        );
     }
 }

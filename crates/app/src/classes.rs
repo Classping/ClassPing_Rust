@@ -5,10 +5,17 @@
 //! on screen and applies one change from the sheet to it. `main.rs` copies
 //! the views into Slint's generated types.
 
-use classping_domain::class_form::{ClassDraft, default_short, remind_choices};
+use classping_domain::class_form::{CHECKINS, ClassDraft, FORMATS, default_short, remind_choices};
 use classping_domain::initials::class_initials;
 use classping_domain::meetings::{MAX_MEETINGS, meeting_summary};
 use classping_domain::{ClassItem, SubjectColor};
+
+fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+    items
+        .iter()
+        .map(|(id, l)| ((*id).to_owned(), (*l).to_owned()))
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeetingView {
@@ -37,6 +44,17 @@ pub struct EditorView {
     pub remind: u16,
     pub remind_choices: Vec<u16>,
     pub archived: bool,
+    pub alarm: bool,
+    pub instructor: String,
+    pub credits: String,
+    pub notes: String,
+    pub formats: Vec<(String, String)>,
+    pub modality: String,
+    pub checkins: Vec<(String, String)>,
+    pub checkin: String,
+    pub checkin_time: String,
+    /// "Biology added. Ready for the next class."
+    pub added: String,
     pub error: String,
 }
 
@@ -46,6 +64,8 @@ pub struct EditorView {
 pub struct Editor {
     pub draft: ClassDraft,
     pub editing: Option<String>,
+    /// The last class "Save & add another" saved.
+    pub added: Option<String>,
     pub error: String,
 }
 
@@ -60,6 +80,7 @@ impl Editor {
         Self {
             draft: ClassDraft::blank(),
             editing: None,
+            added: None,
             error: String::new(),
         }
     }
@@ -68,8 +89,20 @@ impl Editor {
         Self {
             draft: ClassDraft::from_class(c),
             editing: Some(c.id.clone()),
+            added: None,
             error: String::new(),
         }
+    }
+
+    /// After "Save & add another": a timetable is typed one class after
+    /// another, so only the reminder choice carries over.
+    pub fn next(&mut self) {
+        let mut draft = ClassDraft::blank();
+        draft.remind_before = self.draft.remind_before;
+        draft.alarm = self.draft.alarm;
+        self.added = Some(self.draft.name.trim().to_owned());
+        self.draft = draft;
+        self.error.clear();
     }
 
     pub fn view(&self) -> EditorView {
@@ -120,6 +153,23 @@ impl Editor {
             remind: d.remind_before,
             remind_choices: remind_choices(d.remind_before),
             archived: d.archived,
+            alarm: d.alarm,
+            instructor: d.instructor.clone(),
+            credits: d.credits.clone(),
+            notes: d.notes.clone(),
+            formats: pairs(&FORMATS),
+            modality: d.modality.clone(),
+            checkins: CHECKINS
+                .iter()
+                .map(|(n, l)| (n.to_string(), (*l).to_owned()))
+                .collect(),
+            checkin: d.checkin_every.to_string(),
+            checkin_time: d.checkin_time.clone(),
+            added: self
+                .added
+                .as_ref()
+                .map(|n| format!("{n} added. Ready for the next class."))
+                .unwrap_or_default(),
             error: self.error.clone(),
         }
     }
@@ -131,6 +181,10 @@ impl Editor {
             "name" => d.name = value.into(),
             "short" => d.short = value.into(),
             "meeting-url" => d.meeting_url = value.into(),
+            "instructor" => d.instructor = value.into(),
+            "credits" => d.credits = value.into(),
+            "notes" => d.notes = value.chars().take(1000).collect(),
+            "checkin-time" => d.checkin_time = value.into(),
             _ => {}
         }
     }
@@ -154,6 +208,16 @@ impl Editor {
             "unscheduled" => d.unscheduled = !d.unscheduled,
             "async-online" => d.async_online = !d.async_online,
             "archived" => d.archived = !d.archived,
+            "alarm" => d.alarm = !d.alarm,
+            _ => {}
+        }
+    }
+
+    /// A chip tap: the class format or the check-in rhythm.
+    pub fn pick(&mut self, field: &str, id: &str) {
+        match field {
+            "modality" => self.draft.modality = id.into(),
+            "checkin" => self.draft.checkin_every = id.parse().unwrap_or(0),
             _ => {}
         }
     }
