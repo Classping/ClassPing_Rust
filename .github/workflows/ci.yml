@@ -6,6 +6,8 @@ on:
   push:
     branches-ignore: [main]
   pull_request:
+  # A "Run workflow" button on the Actions tab, to rebuild any branch on demand.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,7 +28,24 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - run: cargo build --release -p classping-app
+      # On the Mac the packaging script does the release build itself (Apple
+      # Silicon + Intel), so building once more here would only burn the
+      # Mac runner's minutes, which GitHub bills at 10x Linux's rate.
+      - if: matrix.os == 'windows-latest'
+        run: cargo build --release -p classping-app
+      # A Mac preview: the same ad-hoc signed .dmg a release makes, from the
+      # same script, so packaging is proven before a tag is ever pushed.
+      # First launch needs right-click → Open (it isn't notarised).
+      - if: matrix.os == 'macos-latest'
+        run: |
+          VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          packaging/macos/package.sh "$VERSION"
+      - if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-preview
+          path: dist/*.dmg
+          retention-days: 14
       # A Windows preview to download from the run's Summary page, so a branch
       # can be tried on a PC before it's released. The exe runs without the
       # installer; it uses the same planner database as the installed app.
