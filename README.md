@@ -1,65 +1,73 @@
+[README.md](https://github.com/user-attachments/files/35271432/README.md)
 # ClassPing for desktop
 
-Your classes and deadlines, right on time, as a desktop app for macOS and
-Windows. Written in Rust with a [Slint](https://slint.dev) interface. Notes
-uses an accessible native multiline editor with a formatting toolbar. A cached planner
-remains usable offline; signed-in accounts sync when online.
+Your classes and deadlines, right on time: the native macOS and Windows
+version of ClassPing, written in Rust with a [Slint](https://slint.dev)
+interface.
 
-It's the desktop sibling of the ClassPing web app, iOS app and Android app, and
-follows the same design (Baby Pink or Ocean accent, warm light mode, true-black
-dark mode, Archivo font). The plan it follows is [docs/PHASES.md](docs/PHASES.md).
+ClassPing is a free student planner. It reminds students before class, asks
+about new homework when a class ends, tracks grades and keeps nagging until
+work is done. This app brings it to a laptop: it works fully offline, fires
+reminders from the menu bar or tray with the window closed, and syncs a
+signed-in student's planner with the same account as the web, iOS and Android
+apps.
 
-## Where it stands
+![The Today screen with the sample week: status card, week strip, Tonight's tasks, Up first, Exams ahead and Coming up](images/today-sample.png)
 
-**The desktop planner, account sync, reminders, and local release builds are
-implemented.** The [online-first plan](docs/ONLINE_FIRST_PLAN.md) describes
-the remaining cross-device reliability work before a broad release.
+## Features
 
-- Today, ported from the web: greeting, the week strip, the day's classes,
-  Needs attention, Tonight, Next class with a live countdown, Coming up and
-  Days to finals.
-- Navigation with the + New menu and shortcuts: ⌘/Ctrl+N new task,
-  ⇧⌘/Ctrl+N new class, ⌘/Ctrl+1–4 screens, ⌘/Ctrl+, settings, Esc closes.
-- Add and edit classes (any number of meetings, colour, meeting link,
-  reminder, archive) and tasks (due shortcuts, time, estimate, notes,
-  checklist). Notes has class filters, search, a visual formatting toolbar,
-  keyboard shortcuts, printing, and Microsoft Word `.docx` export.
-- Tasks: Overdue, Today, Next 7 days, Later and No deadline, with tabs and
-  filters. Ticking off offers Undo.
-- Deleting goes to Recently Deleted for 30 days, with Undo and Restore.
-- Grades: GPA for the current term (credit-weighted), a goal per class with
-  "what do I still need?", past terms with their own GPA, and adding,
-  editing and deleting grades with a weight budget.
-- Settings: name, profile photo, term dates, finals, attention window,
-  grading scale (A / A−, A / B / C, or your own bands), look, and backups in
-  the web's format (export, and restore with a preview).
-- Changes save to an on-device SQLite database. Signed-in accounts sync their
-  planner and profile, including photos, through the existing cloud account;
-  anonymous planners stay on this device. The planned durable outbox and
-  revision-based server acknowledgments are still in progress.
+- **Today and Week:** the day's status, the week strip, Up first, Tonight,
+  Exams ahead, Coming up, a full week grid and Join for online classes.
+- **Classes and tasks:** any number of meetings, task details with checklists,
+  reminders, exam prep and study blocks, repeats, and Quick add from one
+  sentence (⌘/Ctrl+K).
+- **Notes:** a visual editor that saves as you type, with print and Word
+  `.docx` export.
+- **Grades:** credit-weighted GPA, goals, past terms and custom scales.
+- **Bring work in and out:** calendar files and feeds, CSV, a pasted timetable,
+  handouts (PDF or text), calendar and grade exports, and backups in the
+  web's format.
+- **Desktop services:** OS reminders, tray icon, Open at login, deep links
+  and signed update checks.
+
+## Stack
+
+Rust 2024 edition · Slint 1.19 · SQLite (compiled in) · Clerk sign-in through
+the system browser · Supabase sync · macOS (Apple Silicon and Intel) and
+Windows 10/11 x64.
 
 ## Run it
 
-You need Rust (stable, 1.88 or newer).
+You need Rust stable, 1.88 or newer. From the repository root:
 
 ```sh
-cargo run -p classping-app             # your planner
-cargo run -p classping-app -- --sample # fill an empty planner with a sample week
+# A scratch planner with a sample week, safe for trying things
+CLASSPING_DB=/tmp/classping-try.sqlite cargo run -p classping-app -- --sample
+
+# Your own planner
+cargo run -p classping-app
 ```
 
-Your data lives in `~/Library/Application Support/space.classping.ClassPing/`
-on macOS and `%APPDATA%\classping\ClassPing\data\` on Windows.
+The first build takes several minutes. You should then see the ClassPing
+window on Today. Without sign-in keys built in, account features say they are
+not set up and the planner works offline.
 
-Developer switches:
+## Configuration
 
-| Variable | Does |
+There is no `.env.example`. These public values are read at compile time,
+and all are optional:
+
+| Name | Needed for |
 |---|---|
-| `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
-| `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
-| `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
-| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade` |
-| `CLASSPING_NOTE=read` | Open the newest note in the reader (`read`) or visual editor (`edit`) |
-| `CLASSPING_SNAPSHOT=/path/shot.bmp` | Render the window to an image and quit |
+| `CLASSPING_CLERK_PUBLISHABLE_KEY` | Sign-in |
+| `CLASSPING_SUPABASE_URL` | Sync |
+| `CLASSPING_SUPABASE_ANON_KEY` | Sync |
+| `CLASSPING_UPDATE_PUBLIC_KEY` | Update checks |
+
+`CLASSPING_DB` points the app at another database file. The other developer
+switches (`CLASSPING_THEME`, `CLASSPING_SCREEN`, `CLASSPING_SNAPSHOT` and
+more) are listed in the full documentation and in the
+[root README](../README.md).
 
 ## Checks
 
@@ -70,38 +78,27 @@ cargo test --workspace
 cargo build --release -p classping-app
 ```
 
-CI is configured to run these checks on macOS and Windows when GitHub Actions
-is available. Local release checks are recorded in [docs/PHASES.md](docs/PHASES.md).
+CI ([`ci.yml`](../.github/workflows/ci.yml)) is set up to run these on macOS and Windows.
+Tagged releases are built by [`release.yml`](../.github/workflows/release.yml);
+[`scripts/release-local.sh`](../scripts/release-local.sh) builds unsigned
+installers on a Mac.
 
-## Building the installers on a Mac
+## Documentation
 
-`scripts/release-local.sh` builds both installers without GitHub Actions:
-the Mac `.dmg` (Apple Silicon + Intel) and the Windows installer,
-cross-compiled with `cargo-xwin` and packed with NSIS
-(`packaging/windows/ClassPing.nsi`, the twin of the CI's `ClassPing.iss`).
-Both are unsigned, so the first launch shows a warning. The one-time setup
-is at the top of the script. Sign-in and sync keys are read from `.env.local`
-(public values only; the script refuses secret ones).
+- [Full project documentation (Word)](ClassPing-Desktop-Documentation.docx):
+  features, architecture, data, sign-in and sync, security, configuration,
+  release, design, decisions and known issues.
+- Diagrams: [architecture](diagrams/architecture.png),
+  [sign-in and sync](diagrams/sign-in-and-sync.png),
+  [data model](diagrams/data-model.png) (SVG sources beside them).
+- [Phase plan and log](PHASES.md) · [Architecture notes](ARCHITECTURE.md) ·
+  [Sign-in contract](DESKTOP_AUTH.md) · [Online-first plan](ONLINE_FIRST_PLAN.md)
 
-```sh
-scripts/release-local.sh                       # → dist/
-scripts/release-local.sh --web ../classpingweb/ClassPing   # also copy into the site
-```
+## Licences
 
-## Layout
-
-| Path | What's in it |
-|---|---|
-| `crates/domain` | The planner rules, ported from the web's `lib/`. Pure: no disk, network or clock |
-| `crates/storage` | The SQLite database: schema in `migrations/`, typed reads and writes |
-| `crates/sync` | Clerk and Supabase account sync, merge rules, and honest saved/synced status |
-| `crates/integrations` | Traits for OS services (notifications, secret storage) |
-| `crates/app` | The window and Slint callbacks |
-| `ui/` | The Slint interface; `theme.slint` holds every colour token |
-| `docs/` | PHASES (the plan and log), architecture and sign-in notes |
-
-Made with Slint, under its Royalty-free License 2.0. The required Slint badge
-is on classping.space/download (see decision R-1 in `docs/ARCHITECTURE.md`). Archivo is under the SIL Open Font
-Licence (`ui/fonts/OFL.txt`).
+No open-source licence is granted (`license = "UNLICENSED"` in `Cargo.toml`). Slint is
+used under its Royalty-free License 2.0, with the required badge on
+classping.space/download. Archivo is under the SIL Open Font Licence
+([`ui/fonts/OFL.txt`](../ui/fonts/OFL.txt)).
 
 Built by Kelvin Wilch.
