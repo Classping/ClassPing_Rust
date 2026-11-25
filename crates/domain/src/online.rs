@@ -27,7 +27,15 @@ pub fn normalize_meeting_url(raw: &str) -> Option<String> {
     } else {
         format!("https://{text}")
     };
-    let url = Url::parse(&text).ok()?;
+    let mut url = Url::parse(&text).ok()?;
+    // The `url` crate leaves `^` raw in the path, but browsers (and so the
+    // web app), iOS and Android all store it as `%5E`. Encoding it here keeps
+    // every app writing the same link (parity contract `meeting-links`,
+    // case `caret-in-path`). Only the path: the web keeps `^` in the query.
+    if url.path().contains('^') {
+        let path = url.path().replace('^', "%5E");
+        url.set_path(&path);
+    }
     if url.scheme() != "https" && url.scheme() != "http" {
         return None;
     }
@@ -112,6 +120,22 @@ mod tests {
     use super::*;
     use crate::meetings::expand;
     use crate::model::ClassItem;
+
+    // Parity contract `meeting-links`, case `caret-in-path`: iOS, Android and
+    // the web store `^` in the path as `%5E`; desktop used to keep it raw, so
+    // the same class could sync two different links.
+    #[test]
+    fn encodes_a_caret_in_the_path_like_the_other_apps() {
+        assert_eq!(
+            normalize_meeting_url("https://example.edu/my/room^1").as_deref(),
+            Some("https://example.edu/my/room%5E1")
+        );
+        // An escape that's already there is kept, not encoded twice.
+        assert_eq!(
+            normalize_meeting_url("https://example.edu/my/room%5E1").as_deref(),
+            Some("https://example.edu/my/room%5E1")
+        );
+    }
 
     #[test]
     fn names_the_provider_on_the_button() {
