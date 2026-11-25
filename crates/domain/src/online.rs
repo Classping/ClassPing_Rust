@@ -2,10 +2,15 @@
 //!
 //! Port of the web's `lib/online-class.ts`: `normalizeMeetingUrl`,
 //! `meetingUrlError`, `meetingProvider`, `joinLabel` and the join window
-//! (`isJoinOpen`, `joinableNow`). The `url` crate implements the same WHATWG
-//! rules as the browser's `new URL()`, so a pasted link normalises to the
-//! same text. Check-in reminders for self-paced classes belong with the
-//! reminder scheduler (phase 4a).
+//! (`isJoinOpen`, `joinableNow`). Check-in reminders for self-paced classes
+//! belong with the reminder scheduler (phase 4a).
+//!
+//! The link is stored as typed (decision C-11). The `url` crate's WHATWG
+//! rules lowercase the scheme and host, add "/" to an empty path and leave
+//! `| { }` and a stray "%" raw, while iOS and Android keep the link as typed
+//! and only encode what a link can't hold. So the link is split and encoded
+//! by hand, the same way as Android's `OnlineClass.kt`, and every app stores
+//! the same text (parity-agent contract `meeting-links`).
 
 use url::Url;
 
@@ -14,10 +19,127 @@ use crate::model::DayIndex;
 
 pub const MAX_MEETING_URL: usize = 2048;
 
-/// A link that's safe to put behind a Join button, normalised, or `None`.
+/// RFC 3986 characters allowed raw in the path (the query and fragment also
+/// allow `?`).
+fn allowed_raw(c: char, in_query: bool) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(c, '-' | '.' | '_' | '~')
+        || matches!(
+            c,
+            '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '='
+        )
+        || matches!(c, ':' | '@' | '/')
+        || (in_query && c == '?')
+}
+
+/// A link split into its pieces, with the host already in ASCII.
+struct LinkParts<'a> {
+    scheme: &'a str,
+    has_user_info: bool,
+    host: String,
+    port: Option<&'a str>,
+    rest: &'a str,
+}
+
+/// A non-ASCII host ("zoöm.us") in its ASCII (punycode) form; others as typed.
+fn ascii_host(host: &str) -> Option<String> {
+    if host.is_ascii() {
+        return Some(host.to_owned());
+    }
+    Url::parse(&format!("http://{host}"))
+        .ok()?
+        .host_str()
+        .map(str::to_owned)
+}
+
+/// Splits "scheme://authority/rest", or `None` when it isn't shaped like a
+/// web address.
+fn split_link(text: &str) -> Option<LinkParts<'_>> {
+    let (scheme, after) = text.split_once("://")?;
+    if scheme.is_empty() {
+        return None;
+    }
+    let authority_end = after.find(['/', '?', '#']).unwrap_or(after.len());
+    let (authority, rest) = after.split_at(authority_end);
+    let (has_user_info, host_and_port) = match authority.rfind('@') {
+        Some(at) => (true, &authority[at + 1..]),
+        None => (false, authority),
+    };
+    // "host" or "host:port", with an optional empty port.
+    let (raw_host, port) = match host_and_port.split_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h, Some(p)),
+        Some(_) => return None,
+        None => (host_and_port, None),
+    };
+    if raw_host.is_empty() {
+        return None;
+    }
+    let host = ascii_host(raw_host)?;
+    // An ASCII host name, so "my_school.zoom.us" counts as a host.
+    let host_ok = host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._~!$&'()*+,;=-".contains(c));
+    host_ok.then_some(LinkParts {
+        scheme,
+        has_user_info,
+        host,
+        port,
+        rest,
+    })
+}
+
+/// True when `chars[i..]` starts with a "%XX" escape.
+fn is_escape_at(chars: &[char], i: usize) -> bool {
+    chars[i] == '%'
+        && chars.get(i + 1).is_some_and(char::is_ascii_hexdigit)
+        && chars.get(i + 2).is_some_and(char::is_ascii_hexdigit)
+}
+
+/// Percent-encodes what the path, query and fragment can't hold: "a|b"
+/// becomes "a%7Cb", "é" becomes "%C3%A9", and a "%" that doesn't start an
+/// escape becomes "%25". Escapes already there are kept, so encoding twice
+/// changes nothing (a stored link reads back as the same link).
+fn encode_rest(rest: &str) -> String {
+    let chars: Vec<char> = rest.chars().collect();
+    let mut out = String::with_capacity(rest.len());
+    let (mut in_query, mut in_fragment) = (false, false);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        // The first "?" starts the query and the first "#" the fragment; a
+        // later "#" isn't allowed anywhere, so it falls through and is encoded.
+        if c == '?' && !in_query && !in_fragment {
+            in_query = true;
+            out.push(c);
+        } else if c == '#' && !in_fragment {
+            in_fragment = true;
+            out.push(c);
+        } else if is_escape_at(&chars, i) {
+            out.extend(&chars[i..i + 3]);
+            i += 2;
+        } else if allowed_raw(c, in_query || in_fragment) {
+            out.push(c);
+        } else {
+            let mut buf = [0u8; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A link that's safe to put behind a Join button, kept as typed apart from
+/// encoding (C-11), or `None`.
 pub fn normalize_meeting_url(raw: &str) -> Option<String> {
     let text = raw.trim();
-    if text.is_empty() || text.len() > MAX_MEETING_URL || text.chars().any(char::is_whitespace) {
+    // The length counts UTF-16 units, as the web, iOS and Android do, not
+    // bytes, so a link with accents has the same limit everywhere.
+    if text.is_empty()
+        || text.encode_utf16().count() > MAX_MEETING_URL
+        || text.chars().any(char::is_whitespace)
+    {
         return None;
     }
     // A scheme-less paste ("zoom.us/j/1") gets https; any other scheme is kept
@@ -27,26 +149,24 @@ pub fn normalize_meeting_url(raw: &str) -> Option<String> {
     } else {
         format!("https://{text}")
     };
-    let mut url = Url::parse(&text).ok()?;
-    // The `url` crate leaves `^` raw in the path, but browsers (and so the
-    // web app), iOS and Android all store it as `%5E`. Encoding it here keeps
-    // every app writing the same link (parity contract `meeting-links`,
-    // case `caret-in-path`). Only the path: the web keeps `^` in the query.
-    if url.path().contains('^') {
-        let path = url.path().replace('^', "%5E");
-        url.set_path(&path);
-    }
-    if url.scheme() != "https" && url.scheme() != "http" {
+    let parts = split_link(&text)?;
+    let scheme = parts.scheme.to_ascii_lowercase();
+    if scheme != "https" && scheme != "http" {
         return None;
     }
-    let host = url.host_str()?;
+    let host = &parts.host;
     if !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
         return None;
     }
-    if !url.username().is_empty() || url.password().is_some() {
+    if parts.has_user_info {
         return None;
     }
-    Some(url.into())
+    let port = parts.port.map(|p| format!(":{p}")).unwrap_or_default();
+    Some(format!(
+        "{}://{host}{port}{}",
+        parts.scheme,
+        encode_rest(parts.rest)
+    ))
 }
 
 /// The web's `/^[a-z][a-z0-9+.-]*:/i`.
@@ -135,6 +255,53 @@ mod tests {
             normalize_meeting_url("https://example.edu/my/room%5E1").as_deref(),
             Some("https://example.edu/my/room%5E1")
         );
+    }
+
+    // C-11: stored as typed, like iOS's URLComponents, so every app syncs the
+    // same string (parity-agent contract `meeting-links`).
+    #[test]
+    fn stores_links_as_typed_encoding_only_what_a_link_cant_hold() {
+        let cases = [
+            ("HTTPS://Zoom.US/j/1", "HTTPS://Zoom.US/j/1"),
+            ("https://zoom.us", "https://zoom.us"),
+            ("https://zoom.us/j/1?pwd=a|b", "https://zoom.us/j/1?pwd=a%7Cb"),
+            ("https://zoom.us/j/1?pwd=%zz", "https://zoom.us/j/1?pwd=%25zz"),
+            (
+                r#"https://teams.microsoft.com/l/meetup-join/19%3ameeting/0?context={"Tid":"x"}"#,
+                "https://teams.microsoft.com/l/meetup-join/19%3ameeting/0?context=%7B%22Tid%22:%22x%22%7D",
+            ),
+            (
+                "https://example.edu/live?x=é",
+                "https://example.edu/live?x=%C3%A9",
+            ),
+            ("https://zoöm.us/j/1", "https://xn--zom-tna.us/j/1"),
+            ("https://my_school.zoom.us/j/1", "https://my_school.zoom.us/j/1"),
+            ("https://zoom.us:8443/j/1#pwd", "https://zoom.us:8443/j/1#pwd"),
+        ];
+        for (raw, stored) in cases {
+            assert_eq!(normalize_meeting_url(raw).as_deref(), Some(stored), "{raw}");
+        }
+        for bad in ["https://zoom.us:x/j/1", "javascript://zoom.us/x", "https://:1/j"] {
+            assert_eq!(normalize_meeting_url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn gives_the_same_link_when_a_stored_link_is_read_back() {
+        // The sync reads every stored link back through this function, so a
+        // second pass must not change it, or old rows would look edited.
+        for raw in [
+            "https://zoom.us/",
+            "https://zoom.us/j/1?pwd=a|b",
+            "https://a.co/%E2%9C%93?q=%zz#x#y",
+        ] {
+            let once = normalize_meeting_url(raw).expect(raw);
+            assert_eq!(
+                normalize_meeting_url(&once).as_deref(),
+                Some(once.as_str()),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
