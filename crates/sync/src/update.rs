@@ -243,6 +243,17 @@ pub fn download(release: &Release, dir: &Path) -> Result<PathBuf, UpdateError> {
     if !allowed_download(&release.download.url) {
         return Err(UpdateError::BadManifest("unexpected download host".into()));
     }
+    std::fs::create_dir_all(dir).map_err(|e| UpdateError::Disk(e.to_string()))?;
+    let dest = dir.join(file_name(&release.download.url, &release.version));
+    // Recheck cached bytes before reuse: the file may have changed since the
+    // previous process verified it. This also avoids a large download on
+    // every launch when an update is waiting to be installed.
+    if cached_file_matches(&dest, &release.download) {
+        return Ok(dest);
+    }
+    if dest.exists() {
+        std::fs::remove_file(&dest).map_err(|e| UpdateError::Disk(e.to_string()))?;
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15 * 60)))
         .build()
@@ -256,9 +267,29 @@ pub fn download(release: &Release, dir: &Path) -> Result<PathBuf, UpdateError> {
         .into_with_config()
         .limit(release.download.size + 1)
         .reader();
-    std::fs::create_dir_all(dir).map_err(|e| UpdateError::Disk(e.to_string()))?;
-    let dest = dir.join(file_name(&release.download.url, &release.version));
     save_verified(reader, &dest, &release.download)
+}
+
+fn cached_file_matches(path: &Path, expected: &Download) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|m| m.len() == expected.size) {
+        return false;
+    }
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let Ok(n) = reader.read(&mut buf) else {
+            return false;
+        };
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    format!("{:x}", hasher.finalize()) == expected.sha256
 }
 
 #[cfg(test)]
@@ -376,6 +407,9 @@ mod tests {
         let dest = dir.join("ClassPing.dmg");
         assert_eq!(save_verified(&body[..], &dest, &good).unwrap(), dest);
         assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(cached_file_matches(&dest, &good));
+        std::fs::write(&dest, b"installer bytez").unwrap();
+        assert!(!cached_file_matches(&dest, &good));
         let other = dir.join("Other.dmg");
         let wrong = Download {
             sha256: "0".repeat(64),

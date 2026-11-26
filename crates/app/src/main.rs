@@ -761,6 +761,7 @@ fn update_source() -> (String, Option<String>) {
 fn show_update(w: &AppWindow, s: &State) {
     w.set_update_status(s.update.status.clone().into());
     w.set_update_ready(s.update.release.is_some());
+    w.set_update_staged(s.update.staged.is_some());
     w.set_update_busy(s.update.busy);
 }
 
@@ -789,11 +790,30 @@ fn start_update_check(w: &AppWindow, s: &mut State, asked: bool) {
     });
 }
 
-/// Where downloaded installers go: Downloads, or the temp folder.
+/// Keep automatic downloads in this user's cache, away from planner data.
 fn download_dir() -> PathBuf {
-    directories::UserDirs::new()
-        .and_then(|d| d.download_dir().map(PathBuf::from))
+    directories::ProjectDirs::from("space", "classping", "ClassPing")
+        .map(|d| d.cache_dir().join("updates"))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+fn start_update_download(w: &AppWindow, s: &mut State) {
+    let Some(release) = s.update.release.clone() else {
+        return;
+    };
+    if s.update.busy || s.update.staged.is_some() {
+        return;
+    }
+    s.update.busy = true;
+    s.update.status = format!("Downloading ClassPing {}…", release.version);
+    show_update(w, s);
+    let inbox = Arc::clone(&s.update.inbox);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let result = classping_sync::update::download(&release, &download_dir());
+        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Downloaded(result));
+        let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
+    });
 }
 
 fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -810,22 +830,15 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_download_update(move || {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let Some(release) = s.update.release.clone() else {
-                return;
-            };
             if s.update.busy {
                 return;
             }
-            s.update.busy = true;
-            s.update.status = format!("Downloading ClassPing {}…", release.version);
-            show_update(&w, &s);
-            let inbox = Arc::clone(&s.update.inbox);
-            let weak = w.as_weak();
-            std::thread::spawn(move || {
-                let result = classping_sync::update::download(&release, &download_dir());
-                *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Downloaded(result));
-                let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
-            });
+            if let Some(file) = s.update.staged.as_deref() {
+                s.update.status = open_update_installer(file);
+                show_update(&w, &s);
+            } else {
+                start_update_download(&w, &mut s);
+            }
         });
     }
     {
@@ -848,29 +861,22 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 Some(update::Outcome::Checked(result)) => {
                     // The worker already wrote the line; keep it.
                     s.update.status = w.get_update_status().into();
-                    s.update.release = result.ok().flatten();
-                    if let Some(release) = &s.update.release {
-                        notify_update_once(&s, release);
+                    if let Ok(release) = result {
+                        if s.update.release.as_ref() != release.as_ref() {
+                            s.update.staged = None;
+                        }
+                        s.update.release = release;
+                        if s.update.release.is_some() {
+                            start_update_download(&w, &mut s);
+                        }
                     }
                 }
                 Some(update::Outcome::Downloaded(Ok(file))) => {
-                    // Verified against the signed manifest; the student asked
-                    // for it, so open it for them to install.
-                    s.update.status = match SystemLinkOpener.open(&file.display().to_string()) {
-                        Ok(()) => {
-                            #[cfg(target_os = "windows")]
-                            Timer::single_shot(Duration::ZERO, || {
-                                // The installer cannot replace a running
-                                // ClassPing.exe. Leave through Slint's normal
-                                // event-loop path once this callback returns.
-                                let _ = slint::quit_event_loop();
-                            });
-                            update::opened_message(&file)
-                        }
-                        Err(error) => {
-                            format!("Downloaded to {}, but couldn't open it: {error}", file.display())
-                        }
-                    };
+                    s.update.staged = Some(file);
+                    s.update.status = "Update ready to install.".into();
+                    if let Some(release) = &s.update.release {
+                        notify_update_once(&s, release);
+                    }
                 }
                 Some(update::Outcome::Downloaded(Err(error))) => {
                     s.update.status = format!("The update didn't download: {error}.");
@@ -879,6 +885,19 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
             show_update(&w, &s);
         });
+    }
+}
+
+fn open_update_installer(file: &std::path::Path) -> String {
+    match SystemLinkOpener.open(&file.display().to_string()) {
+        Ok(()) => {
+            #[cfg(target_os = "windows")]
+            Timer::single_shot(Duration::ZERO, || {
+                let _ = slint::quit_event_loop();
+            });
+            update::opened_message(file)
+        }
+        Err(error) => format!("Couldn't open {}: {error}", file.display()),
     }
 }
 
@@ -895,7 +914,7 @@ fn notify_update_once(s: &State, release: &classping_sync::update::Release) {
     let notifier = Arc::clone(&s.notifier);
     let notice = classping_integrations::Notice {
         title: format!("ClassPing {version} is available"),
-        body: "Open About ClassPing to download it.".into(),
+        body: "Open About ClassPing when you're ready to install it.".into(),
     };
     std::thread::spawn(move || {
         let _ = notifier.notify(notice);

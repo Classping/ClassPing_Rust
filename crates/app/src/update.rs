@@ -2,9 +2,8 @@
 //!
 //! Checked a few seconds after launch, every six hours while running, and
 //! whenever the student asks.
-//! Nothing downloads until they press Download, and nothing installs itself:
-//! the verified installer is opened for them to run. Offline, the launch
-//! check just says it couldn't check.
+//! A verified release downloads in the background. The student chooses when
+//! to open the installer. Offline, the launch check stays quiet.
 
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +26,7 @@ pub struct State {
     pub busy: bool,
     pub status: String,
     pub release: Option<Release>,
+    pub staged: Option<std::path::PathBuf>,
     pub inbox: Arc<Mutex<Option<Outcome>>>,
 }
 

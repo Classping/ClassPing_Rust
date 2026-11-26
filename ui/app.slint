@@ -84,6 +84,7 @@ component AboutScreen inherits Rectangle {
     in property <string> version;
     in property <string> update-status;
     in property <bool> update-ready;
+    in property <bool> update-staged;
     in property <bool> update-busy;
     callback check-update();
     callback download-update();
@@ -125,7 +126,7 @@ component AboutScreen inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     if root.update-ready: PillButton {
-                        text: root.update-busy ? "Downloading…" : "Download and open";
+                        text: root.update-busy ? "Downloading…" : root.update-staged ? "Install update" : "Retry download";
                         enabled: !root.update-busy;
                         clicked => { root.download-update(); }
                     }
@@ -164,6 +165,7 @@ export component AppWindow inherits Window {
     in property <string> app-version;
     in property <string> update-status;
     in property <bool> update-ready;
+    in property <bool> update-staged;
     in property <bool> update-busy;
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
@@ -671,6 +673,7 @@ export component AppWindow inherits Window {
                     version: root.app-version;
                     update-status: root.update-status;
                     update-ready: root.update-ready;
+                    update-staged: root.update-staged;
                     update-busy: root.update-busy;
                     check-update => { root.check-update(); }
                     download-update => { root.download-update(); }

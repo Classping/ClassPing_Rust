@@ -3,6 +3,10 @@
 How the desktop app is put together, and why. The plan and phases are in
 [PHASES.md](PHASES.md).
 
+The desktop updater's current design and next implementation steps are in
+[AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md). It extends the existing signed
+manifest updater to automatic background downloads with explicit install.
+
 ## Crates and the direction of dependencies
 
 ```
