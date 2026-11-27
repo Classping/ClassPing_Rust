@@ -481,6 +481,16 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-27: On `fix/update-gaps` (not merged): finishes the local half of
+  `docs/AUTO_UPDATE_PLAN.md` step 2-3 after the 2026-11-26 automatic-download
+  commit (which went straight to `main`). The update lifecycle is now a pure
+  state machine in `crates/app/src/update.rs` with 12 tests; `main.rs` only
+  runs workers. Adds download percentage, keeps "ready" after a same-version
+  re-check, "Restart to install" on Windows, re-download when the cache was
+  cleared, a size-scaled download time limit, and cache cleanup (old
+  installers after a good download, `.part` files at each check, everything
+  once up to date). Format, strict Clippy, all workspace tests and a release
+  build passed locally; no CI run. Live updates still need Dashboard §7 and §2.
 - 2026-11-23: Release 0.2.3 on `release/0.2.3`: ships `feat/ios-feature-parity`
   (both halves below) and the per-branch Mac `.dmg` CI job. Workspace version
   0.2.2 → 0.2.3. Format, strict Clippy, all 716 workspace tests and a release

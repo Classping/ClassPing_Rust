@@ -24,10 +24,17 @@ download without a button press; installation stays explicit.
   for the live update channel; `docs/PHASES.md` records that they are not yet
   configured/verified.
 
-The implementation starts a background download
-after a verified check, stages it in the user's cache, and shows a ready state
-in Profile/About. The remaining release gate is production configuration and
-an end-to-end upgrade on both platforms.
+Built so far (steps 2 and 3 below): the lifecycle is a pure state machine in
+`crates/app/src/update.rs` (tested; `main.rs` only runs the workers). A
+verified check starts a background download with a percentage, stages it in
+the user's cache (`…/ClassPing/updates`), and shows a ready state in About.
+Cleanup keeps only the ready installer, removes `.part` files at each check,
+and empties the folder once the app is up to date. Windows says “Restart to
+install”; a cleared cache downloads again. The time limit grows with the
+installer size (at least 15 minutes, enough for about 32 KB/s).
+
+Still to do: step 1 (production key and Blob store), step 4's local manifest
+integration test, and a real end-to-end upgrade on both platforms.
 
 ## Proposed architecture
 
