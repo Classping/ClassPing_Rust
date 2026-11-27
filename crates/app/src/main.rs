@@ -373,7 +373,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         notifier,
         login,
         tray: None,
-        update: update::State::default(),
+        update: update::State::new(cfg!(target_os = "windows")),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -759,61 +759,90 @@ fn update_source() -> (String, Option<String>) {
 }
 
 fn show_update(w: &AppWindow, s: &State) {
-    w.set_update_status(s.update.status.clone().into());
-    w.set_update_ready(s.update.release.is_some());
-    w.set_update_staged(s.update.staged.is_some());
-    w.set_update_busy(s.update.busy);
+    let view = s.update.view();
+    w.set_update_status(view.status.into());
+    w.set_update_ready(view.action.is_some());
+    w.set_update_action(view.action.unwrap_or_default().into());
+    w.set_update_busy(view.busy);
+}
+
+/// Hand a worker's result to the UI thread. Called from worker threads.
+fn push_update(inbox: &update::Inbox, weak: &slint::Weak<AppWindow>, outcome: update::Outcome) {
+    inbox.lock().unwrap_or_else(|e| e.into_inner()).push_back(outcome);
+    let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
 }
 
 /// Check for a newer release off the UI thread. `asked` is a button press;
 /// the launch check passes false and stays quiet when offline.
 fn start_update_check(w: &AppWindow, s: &mut State, asked: bool) {
-    if s.update.busy {
+    if !s.update.begin_check(asked) {
         return;
-    }
-    s.update.busy = true;
-    if asked {
-        s.update.status = "Checking…".into();
     }
     show_update(w, s);
     let inbox = Arc::clone(&s.update.inbox);
     let weak = w.as_weak();
     std::thread::spawn(move || {
+        let dir = download_dir();
+        // Checks and downloads never overlap, so any `.part` here is left
+        // over from a crash or a quit mid-download.
+        classping_sync::update::remove_partials(&dir);
         let (url, key) = update_source();
         let result = classping_sync::update::check(&url, key.as_deref(), env!("CARGO_PKG_VERSION"));
-        let message = update::checked_message(&result, env!("CARGO_PKG_VERSION"), asked);
-        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Checked(result));
-        let _ = weak.upgrade_in_event_loop(move |w| {
-            w.set_update_status(message.into());
-            w.invoke_update_arrived();
-        });
+        if matches!(result, Ok(None)) {
+            // Up to date (often: just installed): no staged installer is
+            // needed any more.
+            classping_sync::update::prune(&dir, None);
+        }
+        push_update(&inbox, &weak, update::Outcome::Checked { result, asked });
     });
 }
 
 /// Keep automatic downloads in this user's cache, away from planner data.
+/// The folder is ClassPing's alone, because cleanup empties it.
 fn download_dir() -> PathBuf {
     directories::ProjectDirs::from("space", "classping", "ClassPing")
         .map(|d| d.cache_dir().join("updates"))
-        .unwrap_or_else(std::env::temp_dir)
+        .unwrap_or_else(|| std::env::temp_dir().join("ClassPing-updates"))
 }
 
-fn start_update_download(w: &AppWindow, s: &mut State) {
-    let Some(release) = s.update.release.clone() else {
-        return;
-    };
-    if s.update.busy || s.update.staged.is_some() {
-        return;
-    }
-    s.update.busy = true;
-    s.update.status = format!("Downloading ClassPing {}…", release.version);
-    show_update(w, s);
+fn spawn_update_download(w: &AppWindow, s: &State, release: classping_sync::update::Release) {
     let inbox = Arc::clone(&s.update.inbox);
     let weak = w.as_weak();
     std::thread::spawn(move || {
-        let result = classping_sync::update::download(&release, &download_dir());
-        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Downloaded(result));
-        let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
+        let size = release.download.size;
+        // Only wake the UI thread when the whole percent changes.
+        let mut shown = None;
+        let mut progress = |done: u64| {
+            let pct = update::percent(done, size);
+            if shown != Some(pct) {
+                shown = Some(pct);
+                push_update(&inbox, &weak, update::Outcome::Progress(done));
+            }
+        };
+        let result = classping_sync::update::download(&release, &download_dir(), &mut progress);
+        push_update(&inbox, &weak, update::Outcome::Downloaded(result));
     });
+}
+
+/// Do what the updater asked for, then refresh About.
+fn run_update_next(w: &AppWindow, s: &mut State, next: update::Next) {
+    match next {
+        update::Next::Nothing => {}
+        update::Next::Download(release) => spawn_update_download(w, s, release),
+        update::Next::Notify(release) => notify_update_once(s, &release),
+        update::Next::Open(file) => {
+            let result = SystemLinkOpener.open(&file.display().to_string());
+            if s.update.opened(&file, result) {
+                // The installer cannot replace a running ClassPing.exe.
+                // Leave through Slint's normal event-loop path once this
+                // callback returns.
+                Timer::single_shot(Duration::ZERO, || {
+                    let _ = slint::quit_event_loop();
+                });
+            }
+        }
+    }
+    show_update(w, s);
 }
 
 fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -830,15 +859,9 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_download_update(move || {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            if s.update.busy {
-                return;
-            }
-            if let Some(file) = s.update.staged.as_deref() {
-                s.update.status = open_update_installer(file);
-                show_update(&w, &s);
-            } else {
-                start_update_download(&w, &mut s);
-            }
+            let exists = s.update.staged().is_some_and(std::path::Path::is_file);
+            let next = s.update.install(exists);
+            run_update_next(&w, &mut s, next);
         });
     }
     {
@@ -855,49 +878,19 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 return;
             }
             let mut s = st.borrow_mut();
-            let outcome = s.update.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
-            s.update.busy = false;
-            match outcome {
-                Some(update::Outcome::Checked(result)) => {
-                    // The worker already wrote the line; keep it.
-                    s.update.status = w.get_update_status().into();
-                    if let Ok(release) = result {
-                        if s.update.release.as_ref() != release.as_ref() {
-                            s.update.staged = None;
-                        }
-                        s.update.release = release;
-                        if s.update.release.is_some() {
-                            start_update_download(&w, &mut s);
-                        }
-                    }
-                }
-                Some(update::Outcome::Downloaded(Ok(file))) => {
-                    s.update.staged = Some(file);
-                    s.update.status = "Update ready to install.".into();
-                    if let Some(release) = &s.update.release {
-                        notify_update_once(&s, release);
-                    }
-                }
-                Some(update::Outcome::Downloaded(Err(error))) => {
-                    s.update.status = format!("The update didn't download: {error}.");
-                }
-                None => {}
+            let outcomes: Vec<_> = s
+                .update
+                .inbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .drain(..)
+                .collect();
+            for outcome in outcomes {
+                let next = s.update.receive(outcome, env!("CARGO_PKG_VERSION"));
+                run_update_next(&w, &mut s, next);
             }
             show_update(&w, &s);
         });
-    }
-}
-
-fn open_update_installer(file: &std::path::Path) -> String {
-    match SystemLinkOpener.open(&file.display().to_string()) {
-        Ok(()) => {
-            #[cfg(target_os = "windows")]
-            Timer::single_shot(Duration::ZERO, || {
-                let _ = slint::quit_event_loop();
-            });
-            update::opened_message(file)
-        }
-        Err(error) => format!("Couldn't open {}: {error}", file.display()),
     }
 }
 
@@ -913,7 +906,7 @@ fn notify_update_once(s: &State, release: &classping_sync::update::Release) {
     }
     let notifier = Arc::clone(&s.notifier);
     let notice = classping_integrations::Notice {
-        title: format!("ClassPing {version} is available"),
+        title: format!("ClassPing {version} is ready to install"),
         body: "Open About ClassPing when you're ready to install it.".into(),
     };
     std::thread::spawn(move || {
