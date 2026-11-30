@@ -481,6 +481,10 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-11-30: Release 0.2.4 on `release/0.2.4`: ships automatic signed
+  updates (`be63dd5`) and the updater state machine (PR #16). Workspace
+  version 0.2.3 → 0.2.4. Tag `v0.2.4` starts `release.yml` for the Mac and
+  Windows builds and the signed `native-latest.json` manifest.
 - 2026-11-27: On `fix/update-gaps` (not merged): finishes the local half of
   `docs/AUTO_UPDATE_PLAN.md` step 2-3 after the 2026-11-26 automatic-download
   commit (which went straight to `main`). The update lifecycle is now a pure

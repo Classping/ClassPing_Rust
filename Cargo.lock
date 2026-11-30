@@ -913,7 +913,7 @@ dependencies = [
 
 [[package]]
 name = "classping-app"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "classping-domain"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "regex",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "classping-integrations"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "auto-launch",
  "getrandom 0.3.4",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "classping-storage"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "classping-domain",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "classping-sync"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "classping-domain",
@@ -5926,7 +5926,7 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "update-sign"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "classping-sync",
  "minisign",
