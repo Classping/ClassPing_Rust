@@ -84,7 +84,7 @@ component AboutScreen inherits Rectangle {
     in property <string> version;
     in property <string> update-status;
     in property <bool> update-ready;
-    in property <bool> update-staged;
+    in property <string> update-action;
     in property <bool> update-busy;
     callback check-update();
     callback download-update();
@@ -116,7 +116,7 @@ component AboutScreen inherits Rectangle {
                 spacing: 10px;
                 Text { text: "Updates"; font-size: 17px; font-weight: 600; color: Theme.ink; }
                 Text {
-                    text: "ClassPing checks when it opens and every few hours. Updates are signed; nothing downloads or installs until you choose.";
+                    text: "ClassPing checks when it opens and every few hours. Updates are signed and download in the background. Nothing installs until you choose.";
                     font-size: 13.5px;
                     color: Theme.muted-2;
                     wrap: word-wrap;
@@ -126,7 +126,7 @@ component AboutScreen inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     if root.update-ready: PillButton {
-                        text: root.update-busy ? "Downloading…" : root.update-staged ? "Install update" : "Retry download";
+                        text: root.update-action;
                         enabled: !root.update-busy;
                         clicked => { root.download-update(); }
                     }
@@ -165,7 +165,7 @@ export component AppWindow inherits Window {
     in property <string> app-version;
     in property <string> update-status;
     in property <bool> update-ready;
-    in property <bool> update-staged;
+    in property <string> update-action;
     in property <bool> update-busy;
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
@@ -673,7 +673,7 @@ export component AppWindow inherits Window {
                     version: root.app-version;
                     update-status: root.update-status;
                     update-ready: root.update-ready;
-                    update-staged: root.update-staged;
+                    update-action: root.update-action;
                     update-busy: root.update-busy;
                     check-update => { root.check-update(); }
                     download-update => { root.download-update(); }
