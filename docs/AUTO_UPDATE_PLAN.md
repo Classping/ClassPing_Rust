@@ -1,6 +1,6 @@
 # Desktop auto-update plan
 
-Updated 2026-11-26.
+Updated 2026-12-01.
 
 ## Goal
 
@@ -19,10 +19,11 @@ download without a button press; installation stays explicit.
   hours, off the UI thread. It remembers one notification per available
   version. Profile/About can also check on demand and download/open the
   installer on demand.
-- `.github/workflows/release.yml` builds platform installers and can publish
-  the manifest last. The release key, public key, and Blob token are required
-  for the live update channel; `docs/PHASES.md` records that they are not yet
-  configured/verified.
+- `.github/workflows/release.yml` builds platform installers, uploads them to
+  the public GitHub Release, and publishes the signed manifest last at the
+  existing classping.space URL. The Blob store holds only the manifest and
+  signature; installer bytes come directly from GitHub. The release key,
+  public key, and Blob token are still required for that manifest channel.
 
 Built so far (steps 2 and 3 below): the lifecycle is a pure state machine in
 `crates/app/src/update.rs` (tested; `main.rs` only runs the workers). A
@@ -33,8 +34,10 @@ and empties the folder once the app is up to date. Windows says “Restart to
 install”; a cleared cache downloads again. The time limit grows with the
 installer size (at least 15 minutes, enough for about 32 KB/s).
 
-Still to do: step 1 (production key and Blob store), step 4's local manifest
-integration test, and a real end-to-end upgrade on both platforms.
+The production key and Blob-backed manifest are live as of 0.2.5. The Rust
+repository is now public, so future manifests point directly to its GitHub
+Release installers. Still to do: step 4's local manifest integration test and
+a real end-to-end upgrade on both platforms.
 
 ## Proposed architecture
 

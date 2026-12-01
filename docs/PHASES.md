@@ -369,16 +369,19 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Checked: a debug build against a locally served manifest signed with a
     throwaway key offered 9.9.9; a one-byte edit was refused. Not checked: a
     real download, a real release, Windows.
-  - Needs Dashboard §7 (the key) and §2 (the Blob store + rewrite).
+  - The signed manifest remains at the Blob-backed classping.space URL for
+    existing installations. Since the Rust repo became public, new manifests
+    point to the public GitHub Release installers directly.
 - ◐ **4e. Signing and notarisation** in `release.yml`, used only when the
   Dashboard §3/§4 secrets exist (skip cleanly otherwise).
   - ☑ Mac: imports the Developer ID into a job-only keychain, `package.sh`
     signs app and DMG with the hardened runtime, `notarytool` + `stapler`.
   - ☑ Windows: Azure Trusted Signing signs `ClassPing.exe` and the installer.
   - ☑ Release: with the update key, writes and signs `native-latest.json`,
-    attaches it to the release and publishes it to the Blob store last.
-  - ⛔ Runs only once the Dashboard §3/§4/§7 secrets exist; never run yet.
-    Without them every step is skipped and releases build as before.
+    attaches it to the release and publishes the small manifest to Blob last.
+    Installers are served by the public GitHub Release.
+  - The 0.2.5 release published a signed manifest. Mac and Windows code
+    signing remain optional until the Dashboard §3/§4 credentials exist.
 
 ## Phase 5: migration release
 
@@ -481,6 +484,13 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-01: On `feat/blob-update-downloads` (PR #20, not merged): after the
+  Rust repo became public, future signed manifests use GitHub Release
+  installer URLs while the manifest stays at classping.space for installed
+  clients. CI runs once per PR update and omits test debug symbols; release
+  builds use eight codegen units without cross-crate LTO. Local checks: fmt,
+  strict Clippy, workspace tests, release build, publisher tests and YAML.
+  A real Actions run and an installed-app upgrade remain to be checked.
 - 2026-11-30: Release 0.2.4 on `release/0.2.4`: ships automatic signed
   updates (`be63dd5`) and the updater state machine (PR #16). Workspace
   version 0.2.3 → 0.2.4. Tag `v0.2.4` starts `release.yml` for the Mac and

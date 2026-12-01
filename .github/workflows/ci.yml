@@ -3,14 +3,20 @@
 name: CI
 
 on:
-  push:
-    branches-ignore: [main]
+  # An open PR already runs this matrix for every branch update. Running it
+  # again for the same push doubles the Mac/Windows builds and preview uploads.
   pull_request:
-  # A "Run workflow" button on the Actions tab, to rebuild any branch on demand.
+  # Run a branch before opening a PR, or rebuild it on demand.
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer commit supersedes an older PR run. Do not spend another pair of
+# runner jobs finishing previews for code that has already changed.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -27,7 +33,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The Windows runner has exhausted memory in LLVM while generating
+      # debug info for the large Slint app test binary. Tests still run with
+      # debug assertions; only the symbols omitted from CI are affected.
       - run: cargo test --workspace
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+      # The update publisher's checks (scripts/publish-update.mjs).
+      - run: node --test scripts/publish-update.test.mjs
       # On the Mac the packaging script does the release build itself (Apple
       # Silicon + Intel), so building once more here would only burn the
       # Mac runner's minutes, which GitHub bills at 10x Linux's rate.
