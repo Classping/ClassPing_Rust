@@ -14,7 +14,9 @@
 #                           AZURE_TRUSTED_SIGNING_PROFILE
 #   Updates (Dashboard §7): CLASSPING_UPDATE_SECRET_KEY,
 #                           CLASSPING_UPDATE_KEY_PASSWORD, BLOB_READ_WRITE_TOKEN
-#                           and the variable CLASSPING_UPDATE_PUBLIC_KEY
+#                           and the variable CLASSPING_UPDATE_PUBLIC_KEY.
+#   The token publishes only the small signed manifest. Installers are served
+#   directly by this public repository's GitHub Releases.
 name: Release
 
 on:
@@ -164,6 +166,9 @@ jobs:
   release:
     needs: [macos, windows]
     runs-on: ubuntu-latest
+    # Share the lock with the manual republisher. Two manifest writes must
+    # never race, even when a tag is being rebuilt during a rollback.
+    concurrency: publish-update
     env:
       HAS_UPDATE_KEY: ${{ secrets.CLASSPING_UPDATE_SECRET_KEY != '' && vars.CLASSPING_UPDATE_PUBLIC_KEY != '' }}
       HAS_BLOB: ${{ secrets.BLOB_READ_WRITE_TOKEN != '' }}
@@ -194,14 +199,13 @@ jobs:
               --title "ClassPing $GITHUB_REF_NAME" \
               --notes "Native ClassPing for macOS (Apple Silicon and Intel) and Windows 10/11 (64-bit). If this build isn't code-signed yet: on a Mac right-click the app and choose Open the first time; on Windows choose More info → Run anyway."
           fi
-      # The repo is private, so installed apps can't download from GitHub.
-      # This uploads the installers to the Blob store behind
-      # classping.space/desktop, checks them there, and publishes the manifest
-      # last (scripts/publish-update.mjs).
+      # Keep the existing app's manifest URL live. The publisher verifies that
+      # GitHub has both public assets, then uploads only the signed metadata.
       - name: Publish the update
         if: env.HAS_UPDATE_KEY == 'true' && env.HAS_BLOB == 'true'
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm install --no-save --no-package-lock @vercel/blob@2.7.0
           node scripts/publish-update.mjs dist

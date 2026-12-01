@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Write and sign the update manifest for a release, pointing installed apps at
-# classping.space/desktop (the Blob store), not at the private GitHub repo.
+# Write and sign the update manifest for a release. The manifest stays at
+# classping.space/desktop for installed apps; installers are public GitHub
+# Release assets and do not need a second upload to the Blob store.
 #
 # Usage: scripts/write-update-manifest.sh <version> <dir>
 #   <dir> holds ClassPing-<version>-macOS.dmg and
@@ -8,12 +9,12 @@
 #   and <dir>/native-latest.json.minisig.
 # Needs CLASSPING_UPDATE_SECRET_KEY and CLASSPING_UPDATE_KEY_PASSWORD.
 # Used by release.yml and publish-update.yml; scripts/publish-update.mjs
-# uploads the result.
+# publishes only the signed manifest and signature.
 set -euo pipefail
 
 VERSION="${1:?usage: write-update-manifest.sh <version> <dir>}"
 DIR="${2:?usage: write-update-manifest.sh <version> <dir>}"
-BASE="https://classping.space/desktop"
+BASE="https://github.com/Classping/ClassPing_Rust/releases/download/v$VERSION"
 MAC="ClassPing-$VERSION-macOS.dmg"
 WIN="ClassPing-$VERSION-Windows-x64-Setup.exe"
 

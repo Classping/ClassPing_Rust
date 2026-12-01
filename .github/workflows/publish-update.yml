@@ -2,8 +2,8 @@
 # building again: Actions → Publish update → Run workflow → tag (e.g. v0.2.5).
 #
 # Takes the installers from that tag's GitHub Release, writes and signs the
-# manifest with classping.space/desktop links, puts the same manifest back on
-# the release, then uploads everything to the Blob store
+# manifest with public GitHub Release links, puts the same manifest back on
+# the release, then publishes only the signed metadata to the Blob store
 # (scripts/publish-update.mjs). release.yml does the same for every new tag;
 # this is for a release made before that, or to roll back to an older one.
 name: Publish update
@@ -55,6 +55,7 @@ jobs:
       - name: Publish the update
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm install --no-save --no-package-lock @vercel/blob@2.7.0
           node scripts/publish-update.mjs dist

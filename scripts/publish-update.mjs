@@ -1,50 +1,41 @@
 #!/usr/bin/env node
-// Publish a signed update to the Blob store behind classping.space/desktop.
+// Publish the small signed update manifest for installed ClassPing apps.
+// Installers live on this public repository's GitHub Releases. Existing
+// apps still check classping.space/desktop for the manifest and signature.
 //
 //   node scripts/publish-update.mjs <dir>
 //
-// <dir> holds native-latest.json, native-latest.json.minisig and every
-// installer the manifest names. Needs BLOB_READ_WRITE_TOKEN and
-// `npm install --no-save @vercel/blob@2.7.0`.
-//
-// Why not GitHub Releases: the repo is private, so its download links are a
-// 404 for installed apps (they fetch without a GitHub login). classping.space
-// rewrites /desktop/* to this Blob store (the web's lib/desktop-release.ts)
-// and is already a host the app accepts (crates/sync/src/update.rs).
-//
-// Order matters, because installed apps act on whatever manifest is live:
-//   1. upload the installers,
-//   2. download each one back through classping.space and check its hash,
-//   3. only then upload the signature and, last, the manifest.
-// A failure before step 3 leaves the old manifest in place, so no app is ever
-// told about a file that isn't there.
+// <dir> holds native-latest.json, its .minisig and the named installers.
+// Needs BLOB_READ_WRITE_TOKEN and @vercel/blob@2.7.0. GH_TOKEN is optional
+// for the GitHub metadata check, and is supplied by Actions.
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** Where installed apps download from; must stay an allowed host in the app. */
-export const PUBLIC_BASE = "https://classping.space/desktop";
-/** The folder in the Blob store that /desktop/* is rewritten to. */
+export const PUBLIC_BASE = "https://github.com/Classping/ClassPing_Rust/releases/download";
+export const MANIFEST_BASE = "https://classping.space/desktop";
 export const BLOB_DIR = "desktop";
 export const MANIFEST = "native-latest.json";
 export const SIGNATURE = `${MANIFEST}.minisig`;
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 
-/**
- * The installers a manifest names, checked so a bad manifest can't upload
- * outside the release folder or point apps somewhere unexpected.
- * Pure: takes the parsed manifest, returns [{ name, url, sha256, size }].
- */
-export function plannedUploads(manifest, base = PUBLIC_BASE) {
+/** Validate the files the signed manifest names, including release tag. */
+export function plannedUploads(manifest) {
+  const version = manifest?.version;
+  if (typeof version !== "string" || !VERSION.test(version)) {
+    throw new Error("the manifest has no release version");
+  }
   const downloads = manifest?.downloads;
   if (!downloads || typeof downloads !== "object" || Object.keys(downloads).length === 0) {
     throw new Error("the manifest names no downloads");
   }
+  const base = `${PUBLIC_BASE}/v${version}`;
   return Object.entries(downloads).map(([platform, entry]) => {
     const { url, sha256, size } = entry ?? {};
     if (typeof url !== "string" || !url.startsWith(`${base}/`)) {
@@ -58,7 +49,19 @@ export function plannedUploads(manifest, base = PUBLIC_BASE) {
   });
 }
 
-/** Size and hex SHA-256 of a stream of bytes. */
+/** GitHub's asset metadata must match the bytes used to sign the manifest. */
+export function checkReleaseAssets(files, assets) {
+  for (const file of files) {
+    const asset = assets.find((item) => item.name === file.name && item.state === "uploaded");
+    if (!asset || asset.size !== file.size || asset.browser_download_url !== file.url) {
+      throw new Error(`${file.name} is not an uploaded asset with the expected URL and size`);
+    }
+    if (asset.digest && asset.digest !== `sha256:${file.sha256}`) {
+      throw new Error(`${file.name} on GitHub has a different SHA-256`);
+    }
+  }
+}
+
 async function digest(stream) {
   const hash = createHash("sha256");
   let size = 0;
@@ -69,8 +72,7 @@ async function digest(stream) {
   return { size, sha256: hash.digest("hex") };
 }
 
-/** Retries `check` a few times: a fresh upload can take a moment to show up. */
-async function eventually(what, check, tries = 6, waitMs = 15_000) {
+async function eventually(what, check, tries = 4, waitMs = 5_000) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await check();
@@ -82,54 +84,43 @@ async function eventually(what, check, tries = 6, waitMs = 15_000) {
   }
 }
 
-async function fetchOk(url) {
-  // A query string skips any cached copy of an earlier upload.
-  const response = await fetch(`${url}?check=${Date.now()}`, { redirect: "follow" });
-  if (!response.ok) throw new Error(`${response.status} from ${url}`);
-  return response;
+async function verifyGithubRelease(version, files) {
+  const url = `https://api.github.com/repos/Classping/ClassPing_Rust/releases/tags/v${version}`;
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "classping-update-publisher" };
+  if (process.env.GH_TOKEN) headers.Authorization = `Bearer ${process.env.GH_TOKEN}`;
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`GitHub release metadata: ${response.status}`);
+  const release = await response.json();
+  if (release.draft || release.prerelease) throw new Error(`v${version} is not a published stable release`);
+  checkReleaseAssets(files, release.assets ?? []);
+
+  // No credentials: prove installed apps can reach the asset URLs.
+  for (const file of files) {
+    const publicResponse = await fetch(file.url, {
+      method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(15_000),
+    });
+    if (!publicResponse.ok) throw new Error(`${file.name} is not publicly downloadable: ${publicResponse.status}`);
+    console.log(`public ${file.url}`);
+  }
 }
 
 async function publish(dir) {
   const { put } = await import("@vercel/blob");
   const manifestBytes = await readFile(join(dir, MANIFEST));
   const signatureBytes = await readFile(join(dir, SIGNATURE));
-  const uploads = plannedUploads(JSON.parse(manifestBytes.toString("utf8")));
+  const manifest = JSON.parse(manifestBytes.toString("utf8"));
+  const files = plannedUploads(manifest);
 
-  // The manifest must describe the files beside it, byte for byte.
-  for (const file of uploads) {
+  for (const file of files) {
     const local = await digest(createReadStream(join(dir, file.name)));
     if (local.sha256 !== file.sha256 || local.size !== file.size) {
       throw new Error(`${file.name} on disk doesn't match the manifest`);
     }
   }
+  await eventually("GitHub release assets", () => verifyGithubRelease(manifest.version, files));
 
-  for (const file of uploads) {
-    const { size } = await stat(join(dir, file.name));
-    console.log(`upload ${file.name} (${size} bytes)`);
-    await put(`${BLOB_DIR}/${file.name}`, createReadStream(join(dir, file.name)), {
-      access: "public",
-      addRandomSuffix: false,
-      allowOverwrite: true, // a rerun uploads the same bytes again
-      multipart: true, // installers are tens of MB
-      contentType: "application/octet-stream",
-    });
-  }
-
-  for (const file of uploads) {
-    await eventually(`check ${file.url}`, async () => {
-      const response = await fetchOk(file.url);
-      const remote = await digest(response.body);
-      if (remote.sha256 !== file.sha256 || remote.size !== file.size) {
-        throw new Error("served bytes don't match the manifest");
-      }
-    });
-    console.log(`ok ${file.url}`);
-  }
-
-  // Two uploads can't be atomic: for up to a minute an app may see the new
-  // signature with the old manifest. It refuses that pair and finds the
-  // update on its next check. (This file is not inside shell quotes, so
-  // apostrophes here are fine.)
+  // Replace the signature first and the manifest last. An app that catches
+  // the brief mismatch rejects it and finds the update on its next check.
   for (const [name, bytes] of [[SIGNATURE, signatureBytes], [MANIFEST, manifestBytes]]) {
     const { url } = await put(`${BLOB_DIR}/${name}`, bytes, {
       access: "public",
@@ -141,14 +132,17 @@ async function publish(dir) {
     console.log(`upload ${url}`);
   }
 
-  await eventually(`check ${PUBLIC_BASE}/${MANIFEST}`, async () => {
-    const live = Buffer.from(await (await fetchOk(`${PUBLIC_BASE}/${MANIFEST}`)).arrayBuffer());
+  await eventually(`check ${MANIFEST_BASE}/${MANIFEST}`, async () => {
+    const response = await fetch(`${MANIFEST_BASE}/${MANIFEST}?check=${Date.now()}`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`${response.status} from classping.space`);
+    const live = Buffer.from(await response.arrayBuffer());
     if (!live.equals(manifestBytes)) throw new Error("still serving an older manifest");
-  });
-  console.log(`live ${PUBLIC_BASE}/${MANIFEST}`);
+  }, 6, 15_000);
+  console.log(`live ${MANIFEST_BASE}/${MANIFEST}`);
 }
 
-// Run only when called as a script, so the tests can import plannedUploads.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const dir = process.argv[2];
   if (!dir) {
