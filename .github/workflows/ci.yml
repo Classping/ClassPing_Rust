@@ -29,7 +29,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # The update publisher's checks (scripts/publish-update.mjs).
-      - run: node --test scripts/
+      - run: node --test scripts/publish-update.test.mjs
       # On the Mac the packaging script does the release build itself (Apple
       # Silicon + Intel), so building once more here would only burn the
       # Mac runner's minutes, which GitHub bills at 10x Linux's rate.
