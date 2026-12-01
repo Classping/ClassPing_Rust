@@ -32,7 +32,7 @@ permissions:
 # anything that looks like a private credential before a build starts.
 env:
   CLASSPING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLASSPING_CLERK_PUBLISHABLE_KEY || secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
-  CLASSPING_SUPABASE_URL: ${{ vars.CLASSPING_SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+  CLASSPING_SUPABASE_URL: ${{ vars.CLASSPING_SUPABASE_URL || secrets.CLASSPING_SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
   CLASSPING_SUPABASE_ANON_KEY: ${{ vars.CLASSPING_SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
   CLASSPING_UPDATE_PUBLIC_KEY: ${{ vars.CLASSPING_UPDATE_PUBLIC_KEY }}
 
@@ -52,6 +52,14 @@ jobs:
       # These values end up inside the binary, readable by anyone who has it.
       - name: Built-in config is public, never a credential
         run: scripts/check-public-config.sh
+      # An empty value builds an app without sign-in or sync, and the updater
+      # would push that app to everyone. 0.2.4 shipped that way, so a release
+      # now refuses to start without all three.
+      - name: Sign-in and sync are configured
+        run: |
+          for name in CLASSPING_CLERK_PUBLISHABLE_KEY CLASSPING_SUPABASE_URL CLASSPING_SUPABASE_ANON_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::$name is empty"; exit 1; fi
+          done
 
   macos:
     needs: version
@@ -201,9 +209,11 @@ jobs:
             import { put } from "@vercel/blob";
             import { readFile } from "node:fs/promises";
             const options = { access: "public", addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
-            // Two uploads can't be atomic: for up to a minute an app may see a
+            // Two uploads are not atomic: for up to a minute an app may see a
             // new signature with the old manifest. It refuses that pair and
             // simply finds the update on its next check.
+            // No apostrophes in this script: it sits inside a single-quoted
+            // shell string, and one would end the string early.
             for (const file of ["native-latest.json.minisig", "native-latest.json"]) {
               const { url } = await put(`desktop/${file}`, await readFile(`dist/${file}`), options);
               console.log(url);
