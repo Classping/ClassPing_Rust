@@ -1,0 +1,60 @@
+# Republish an existing release as the update installed apps download, without
+# building again: Actions → Publish update → Run workflow → tag (e.g. v0.2.5).
+#
+# Takes the installers from that tag's GitHub Release, writes and signs the
+# manifest with classping.space/desktop links, puts the same manifest back on
+# the release, then uploads everything to the Blob store
+# (scripts/publish-update.mjs). release.yml does the same for every new tag;
+# this is for a release made before that, or to roll back to an older one.
+name: Publish update
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, like v0.2.5"
+        required: true
+
+permissions:
+  contents: write
+
+# Only one publish at a time, so two runs can't race on the live manifest.
+concurrency: publish-update
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag is a release version
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+      - name: Download the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${TAG#v}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern "ClassPing-$VERSION-macOS.dmg" \
+            --pattern "ClassPing-$VERSION-Windows-x64-Setup.exe"
+          ls -l dist
+      - name: Write and sign the update manifest
+        env:
+          CLASSPING_UPDATE_SECRET_KEY: ${{ secrets.CLASSPING_UPDATE_SECRET_KEY }}
+          CLASSPING_UPDATE_KEY_PASSWORD: ${{ secrets.CLASSPING_UPDATE_KEY_PASSWORD }}
+        run: scripts/write-update-manifest.sh "${TAG#v}" dist
+      - name: Keep the release's copy of the manifest the same
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release upload "$TAG" dist/native-latest.json dist/native-latest.json.minisig dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Publish the update
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+        run: |
+          npm install --no-save --no-package-lock @vercel/blob@2.7.0
+          node scripts/publish-update.mjs dist

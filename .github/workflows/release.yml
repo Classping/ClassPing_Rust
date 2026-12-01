@@ -178,44 +178,30 @@ jobs:
         env:
           CLASSPING_UPDATE_SECRET_KEY: ${{ secrets.CLASSPING_UPDATE_SECRET_KEY }}
           CLASSPING_UPDATE_KEY_PASSWORD: ${{ secrets.CLASSPING_UPDATE_KEY_PASSWORD }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          MAC="ClassPing-$VERSION-macOS.dmg"
-          WIN="ClassPing-$VERSION-Windows-x64-Setup.exe"
-          cargo run --release -p update-sign -- manifest dist/native-latest.json "$VERSION" \
-            "Improvements and fixes for ClassPing." \
-            "macos=dist/$MAC=$BASE/$MAC" "windows-x64=dist/$WIN=$BASE/$WIN"
-          cargo run --release -p update-sign -- sign dist/native-latest.json
+        run: scripts/write-update-manifest.sh "${GITHUB_REF_NAME#v}" dist
+      # A rerun of this job finds the release already made, so it replaces
+      # the files instead of failing.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "ClassPing $GITHUB_REF_NAME" \
-            --notes "Native ClassPing for macOS (Apple Silicon and Intel) and Windows 10/11 (64-bit). If this build isn't code-signed yet: on a Mac right-click the app and choose Open the first time; on Windows choose More info → Run anyway."
-      # Published last, after the files it names exist: installed apps read
-      # classping.space/desktop/native-latest.json (the web rewrites /desktop/*
-      # to this Blob store, lib/desktop-release.ts).
-      - name: Publish the update manifest
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "ClassPing $GITHUB_REF_NAME" \
+              --notes "Native ClassPing for macOS (Apple Silicon and Intel) and Windows 10/11 (64-bit). If this build isn't code-signed yet: on a Mac right-click the app and choose Open the first time; on Windows choose More info → Run anyway."
+          fi
+      # The repo is private, so installed apps can't download from GitHub.
+      # This uploads the installers to the Blob store behind
+      # classping.space/desktop, checks them there, and publishes the manifest
+      # last (scripts/publish-update.mjs).
+      - name: Publish the update
         if: env.HAS_UPDATE_KEY == 'true' && env.HAS_BLOB == 'true'
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
         run: |
           npm install --no-save --no-package-lock @vercel/blob@2.7.0
-          node --input-type=module -e '
-            import { put } from "@vercel/blob";
-            import { readFile } from "node:fs/promises";
-            const options = { access: "public", addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60 };
-            // Two uploads are not atomic: for up to a minute an app may see a
-            // new signature with the old manifest. It refuses that pair and
-            // simply finds the update on its next check.
-            // No apostrophes in this script: it sits inside a single-quoted
-            // shell string, and one would end the string early.
-            for (const file of ["native-latest.json.minisig", "native-latest.json"]) {
-              const { url } = await put(`desktop/${file}`, await readFile(`dist/${file}`), options);
-              console.log(url);
-            }
-          '
+          node scripts/publish-update.mjs dist
