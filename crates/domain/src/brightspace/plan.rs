@@ -654,7 +654,7 @@ mod tests {
         let t = &out.tasks[0];
         assert_eq!(t.due.unwrap().to_string(), "2026-12-10");
         assert_eq!(t.due_time.unwrap().to_string(), "23:59:00");
-        assert_eq!(t.extra["sourceUid"], "brightspace:ums:user:42:dropbox:7:1");
+        assert_eq!(t.extra["sourceUid"], "brightspace:ums:user:42:course:7:dropbox:1");
         // Again: nothing new.
         let again = run(&courses, &w, &[], &classes, &out.tasks, &[]).unwrap();
         assert!(again.tasks.is_empty());

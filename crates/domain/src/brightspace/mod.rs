@@ -162,13 +162,17 @@ pub struct RemoteWork {
 }
 
 impl RemoteWork {
-    pub fn key(&self) -> String {
-        format!("{}:{}:{}", self.source.tag(), self.org_unit, self.id)
-    }
-
-    /// Stored as the task's `sourceUid`, so a second import never adds it twice.
+    /// Stored as the task's `sourceUid`, so a second import never adds it
+    /// twice. The shape is the one the UMS sync plan fixes for every
+    /// platform (`brightspace:ums:user:{user}:course:{ou}:dropbox:{folder}`),
+    /// so the same assignment imported on a phone later is the same task.
     pub fn source_key(&self, user_id: &str) -> String {
-        format!("brightspace:ums:user:{user_id}:{}", self.key())
+        format!(
+            "brightspace:ums:user:{user_id}:course:{}:{}:{}",
+            self.org_unit,
+            self.source.tag(),
+            self.id
+        )
     }
 }
 

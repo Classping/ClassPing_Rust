@@ -480,7 +480,10 @@ mod tests {
         assert_eq!(w[0].due.unwrap().to_string(), "2026-10-10 22:59:00");
         assert_eq!(w[0].grade_object, Some(1));
         assert_eq!(w[1].due, None);
-        assert_eq!(w[0].source_key("42"), "brightspace:ums:user:42:dropbox:77:11");
+        assert_eq!(
+            w[0].source_key("42"),
+            "brightspace:ums:user:42:course:77:dropbox:11"
+        );
     }
 
     #[test]
