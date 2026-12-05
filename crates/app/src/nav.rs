@@ -84,6 +84,8 @@ pub enum Sheet {
     Handout,
     /// The open note's review outline and search.
     StudyNote,
+    /// Importing a semester from UMS Brightspace.
+    Brightspace,
 }
 
 /// Something the student asked for, by key or by menu.

@@ -12,6 +12,8 @@
 
 mod auth;
 mod avatar;
+mod brightspace;
+mod brightspace_web;
 mod capture;
 mod classes;
 mod clock;
@@ -115,6 +117,8 @@ struct State {
     handout: Option<handout::Open>,
     handout_inbox: handout::Inbox,
     handout_turn: u64,
+    /// The UMS Brightspace import, while its sheet is open.
+    brightspace: Option<brightspace::Open>,
     /// The quick-add sheet, while it's open.
     capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
@@ -346,6 +350,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handout: None,
         handout_inbox: handout::Inbox::default(),
         handout_turn: 0,
+        brightspace: None,
         undo: None,
         task_choices: Default::default(),
         notes_layout: Default::default(),
@@ -441,6 +446,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Both imports' first step, before anything is read.
             "paste-first" => setup::open_paste(&window, &mut s),
             "handout-first" => handout::open(&window, &mut s),
+            // The Brightspace import with a made-up semester (no sign-in).
+            "brightspace-first" => brightspace::open(&window, &mut s),
+            "brightspace-signin" => brightspace::demo_sign_in(&window, &mut s),
+            "brightspace" => brightspace::demo(&window, &mut s, false),
+            "brightspace-items" => brightspace::demo(&window, &mut s, true),
             // Profile's signed-in cards (with CLASSPING_SECTION).
             "account-demo" if scripted => {
                 profile_more::demo(&mut s);
@@ -1036,6 +1046,7 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     today_extras::wire(window, state);
     capture::wire(window, state);
     setup::wire(window, state);
+    brightspace::wire(window, state);
     profile_more::wire(window, state);
     note_tools::wire(window, state);
     handout::wire(window, state);
@@ -1188,6 +1199,10 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
 }
 
 fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
+    // The sign-in web view sits over the sheet, so it goes with it.
+    if cmd == nav::Command::Close && s.sheet == nav::Sheet::Brightspace {
+        brightspace::close(s);
+    }
     if cmd == nav::Command::Close && s.sheet == nav::Sheet::Study {
         close_study(w, s);
         return;
@@ -2215,6 +2230,7 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::QuickTask => Sheet::QuickTask,
         nav::Sheet::Handout => Sheet::Handout,
         nav::Sheet::StudyNote => Sheet::StudyNote,
+        nav::Sheet::Brightspace => Sheet::Brightspace,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()

@@ -10,6 +10,7 @@ import { Dev } from "nav.slint";
 import { GlassCard, PillButton, PillKind, PillPicker, Pressable, Icon, IconButton, IconName, IconTile } from "components.slint";
 import { Paste } from "setup.slint";
 import { Handout } from "handout.slint";
+import { Brightspace } from "brightspace.slint";
 import { ProfileMore, QuietTimes, CalendarBody, UndoRestore, ClearBody, EmailBody, ReviewBody, DeleteBody } from "profile_more.slint";
 import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
@@ -931,6 +932,15 @@ export component SettingsScreen inherits Rectangle {
                         }
                         if root.data.import-error != "": FormError { message: root.data.import-error; }
                         if root.data.import-status != "": SavedNote { text: root.data.import-status; }
+                    }
+                    if root.shown == "import": Card {
+                        title: "UMS Brightspace";
+                        icon: IconName.cap;
+                        hint: "University of Maine System students: sign in once and bring in a whole semester (classes, assignments, quizzes, exams and grades), reviewed before anything is added.";
+                        HorizontalLayout {
+                            alignment: start;
+                            PillButton { text: "Import from Brightspace"; icon: IconName.import; clicked => { Brightspace.open(); } }
+                        }
                     }
                     if root.shown == "import": Card {
                         title: "Import a handout";
