@@ -12,9 +12,10 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use classping_domain::brightspace::{
-    CoursePlan, Destination, HOST, ImportChoice, PlannerNow, RemoteCourse, RemoteEvent, RemoteGrade,
-    RemoteWork, SemesterData, WorkSource, apply_pasted_schedule, course_rows, default_semester, exam_events,
-    infer_meetings, meetings_in_text, plan_import, read_course_title, suggested_destination, untimed,
+    ClassReview, CoursePlan, Destination, HOST, ImportChoice, PlannerNow, RemoteCourse, RemoteEvent,
+    RemoteGrade, RemoteWork, ReviewRow, RowOutcome, SemesterData, WorkSource, apply_pasted_schedule,
+    course_rows, default_semester, exam_events, infer_meetings, meetings_in_text, plan_import,
+    read_course_title, review_tables, suggested_destination, tick_graded_work, untimed,
 };
 use classping_domain::imports::{TermDateSuggestion, apply_term};
 use classping_domain::model::TaskKind;
@@ -26,8 +27,9 @@ use slint::ComponentHandle;
 
 use crate::brightspace_web::{self as web, Bridge};
 use crate::{
-    AppWindow, Brightspace, BrightspaceData, BsCourse, BsGroup, BsItem, BsMeeting, BsSemester, Choice, State,
-    active_classes, model, nav, new_id, now, now_ms, refresh, report, rows, show_place, when_free,
+    AppWindow, Brightspace, BrightspaceData, BsClassRow, BsCourse, BsMeeting, BsRow, BsSemester, BsTable,
+    Choice, State, active_classes, model, nav, new_id, now, now_ms, refresh, report, rows, show_place,
+    when_free,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -118,14 +120,6 @@ fn date_label(d: NaiveDate) -> String {
     d.format("%b %-d, %Y").to_string()
 }
 
-fn due_label(due: Option<NaiveDateTime>) -> String {
-    match due {
-        None => "No due date".into(),
-        Some(d) if d.time() == chrono::NaiveTime::MIN => format!("Due {}", d.format("%a, %b %-d")),
-        Some(d) => format!("Due {} at {}", d.format("%a, %b %-d"), d.format("%-I:%M %p")),
-    }
-}
-
 fn kind_label(kind: TaskKind) -> &'static str {
     match kind {
         TaskKind::Exam => "Exam",
@@ -171,64 +165,20 @@ fn class_label(s: &State, o: &Open, org_unit: i64) -> String {
     }
 }
 
-fn skipped(o: &Open, org_unit: i64) -> bool {
-    o.courses
-        .iter()
-        .find(|p| p.course.id == org_unit)
-        .is_none_or(|p| p.destination == Destination::Skip)
+/// The work-and-grades tables, one per class, exactly as importing now
+/// would treat each row (`domain::brightspace::review`).
+fn tables(s: &State, o: &Open) -> Vec<ClassReview> {
+    let user_id = o.session.as_ref().map(|x| x.user_id.as_str()).unwrap_or_default();
+    let planner = PlannerNow {
+        classes: &s.classes,
+        tasks: &s.tasks,
+        grades: &s.grades,
+        completed_at: "",
+    };
+    review_tables(&o.courses, &o.work, &o.grades, &planner, user_id, &grade_id)
 }
 
-/// Which list each item is in: (key, title, hint, work indexes or grade indexes).
-struct Group {
-    key: &'static str,
-    title: String,
-    hint: &'static str,
-    work: Vec<usize>,
-    grades: Vec<usize>,
-}
-
-fn groups(o: &Open, today: NaiveDate) -> Vec<Group> {
-    let live: Vec<usize> = (0..o.work.len())
-        .filter(|i| !skipped(o, o.work[*i].0.org_unit))
-        .collect();
-    let (upcoming, earlier): (Vec<usize>, Vec<usize>) = live
-        .into_iter()
-        .partition(|i| o.work[*i].0.due.is_some_and(|d| d.date() >= today));
-    let grades: Vec<usize> = (0..o.grades.len())
-        .filter(|i| !skipped(o, o.grades[*i].0.org_unit))
-        .collect();
-    let mut out = Vec::new();
-    if !upcoming.is_empty() {
-        out.push(Group {
-            key: "upcoming",
-            title: format!("COMING UP ({})", upcoming.len()),
-            hint: "",
-            work: upcoming,
-            grades: vec![],
-        });
-    }
-    if !earlier.is_empty() {
-        out.push(Group {
-            key: "earlier",
-            title: format!("ALREADY DUE OR UNDATED ({})", earlier.len()),
-            hint: "Left unticked. Anything graded is added as finished with its grade below.",
-            work: earlier,
-            grades: vec![],
-        });
-    }
-    if !grades.is_empty() {
-        out.push(Group {
-            key: "grades",
-            title: format!("RELEASED GRADES ({})", grades.len()),
-            hint: "Numeric grades only. Weights come from Brightspace when the course is weighted, otherwise 1; your GPA may differ from Brightspace's own total.",
-            work: vec![],
-            grades,
-        });
-    }
-    out
-}
-
-/// "Add 4 classes, 12 tasks and 9 grades", from what's ticked now.
+/// "Add 4 classes, 12 tasks and 9 grades": only what's new, as the tables say.
 fn import_counts(s: &State, o: &Open) -> (usize, usize, usize) {
     let made = |p: &CoursePlan| {
         let key = p.course.source_key();
@@ -241,16 +191,9 @@ fn import_counts(s: &State, o: &Open) -> (usize, usize, usize) {
         .iter()
         .filter(|p| p.destination == Destination::New && !made(p))
         .count();
-    let tasks = o
-        .work
-        .iter()
-        .filter(|(w, on)| *on && !skipped(o, w.org_unit))
-        .count();
-    let grades = o
-        .grades
-        .iter()
-        .filter(|(g, on)| *on && !skipped(o, g.org_unit))
-        .count();
+    let reviewed = tables(s, o);
+    let tasks = reviewed.iter().map(|t| t.tasks_added).sum();
+    let grades = reviewed.iter().map(|t| t.grades_added).sum();
     (classes, tasks, grades)
 }
 
@@ -301,9 +244,190 @@ fn course_detail(o: &Open, p: &CoursePlan) -> String {
     parts.join(" · ")
 }
 
+/// "COS 125 · Section 0001", or "" when Brightspace gave neither.
+fn code_label(p: &CoursePlan) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(code) = &p.title.code {
+        parts.push(code.clone());
+    }
+    if let Some(section) = &p.title.section {
+        parts.push(format!("Section {section}"));
+    }
+    parts.join(" · ")
+}
+
+/// Where a course goes, in the words of the classes table.
+fn goes_label(s: &State, o: &Open, p: &CoursePlan) -> String {
+    match &p.destination {
+        Destination::New => "New class".into(),
+        Destination::Skip => "Skipped".into(),
+        Destination::Existing(_) => class_label(s, o, p.course.id),
+    }
+}
+
+/// The ticked meeting rows of a new class, "MoWeFr 10:00AM–10:50AM".
+fn times_label(p: &CoursePlan) -> String {
+    match p.destination {
+        Destination::Skip => return "—".into(),
+        Destination::Existing(_) => return "Keeps its own times".into(),
+        Destination::New => {}
+    }
+    let times: Vec<String> = p
+        .rows
+        .iter()
+        .filter(|r| r.selected && !untimed(r))
+        .map(|r| {
+            let span = [r.get(Column::Start).trim(), r.get(Column::End).trim()]
+                .iter()
+                .filter(|t| !t.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join("–");
+            format!("{} {span}", r.get(Column::Days).trim()).trim().to_owned()
+        })
+        .collect();
+    if times.is_empty() {
+        "No times yet".into()
+    } else {
+        times.join("\n")
+    }
+}
+
+fn class_rows(s: &State, o: &Open) -> Vec<BsClassRow> {
+    o.courses
+        .iter()
+        .map(|p| {
+            let id = p.course.id;
+            let work = o.work.iter().filter(|(w, _)| w.org_unit == id).count();
+            let grades = o.grades.iter().filter(|(g, _)| g.org_unit == id).count();
+            BsClassRow {
+                course: p.course.name.clone().into(),
+                code: code_label(p).into(),
+                goes: goes_label(s, o, p).into(),
+                times: times_label(p).into(),
+                work: work.to_string().into(),
+                grades: grades.to_string().into(),
+                skip: p.destination == Destination::Skip,
+            }
+        })
+        .collect()
+}
+
+/// "Sep 10", with the time on a second line when there is one.
+fn short_due(due: Option<NaiveDateTime>) -> String {
+    match due {
+        None => "No date".into(),
+        Some(d) if d.time() == chrono::NaiveTime::MIN => d.format("%a, %b %-d").to_string(),
+        Some(d) => format!("{}\n{}", d.format("%a, %b %-d"), d.format("%-I:%M %p")),
+    }
+}
+
+fn outcome_tone(outcome: RowOutcome) -> &'static str {
+    match outcome {
+        RowOutcome::NewTask => "add",
+        RowOutcome::NewTaskWithGrade | RowOutcome::GradeForExistingTask => "grade",
+        RowOutcome::AlreadyThere => "same",
+        RowOutcome::LeftOut => "off",
+        RowOutcome::NoDate => "warn",
+    }
+}
+
+fn table_row(o: &Open, row: &ReviewRow) -> BsRow {
+    let work = row.work.map(|i| &o.work[i].0);
+    let grade = row.grade.map(|i| &o.grades[i].0);
+    let title = work
+        .map(|w| w.title.clone())
+        .or_else(|| grade.map(|g| g.title.clone()))
+        .unwrap_or_default();
+    let kind = work
+        .map(|w| w.kind)
+        .unwrap_or_else(|| classping_domain::brightspace::kinds(&title).0);
+    let due = match work {
+        Some(w) => short_due(w.due),
+        None => short_due(
+            grade
+                .and_then(|g| g.date)
+                .map(|d| d.and_time(chrono::NaiveTime::MIN)),
+        ),
+    };
+    BsRow {
+        title: title.into(),
+        kind: kind_label(kind).into(),
+        due: due.into(),
+        grade: grade
+            .map(|g| format!("{} / {}", trim_number(g.points), trim_number(g.possible)))
+            .unwrap_or_default()
+            .into(),
+        percent: grade
+            .filter(|g| g.possible > 0.0)
+            .map(|g| format!("{:.0}%", g.points / g.possible * 100.0))
+            .unwrap_or_default()
+            .into(),
+        weight: grade
+            .map(|g| trim_number(g.weight.unwrap_or(1.0)))
+            .unwrap_or_default()
+            .into(),
+        outcome: row.outcome.label().into(),
+        tone: outcome_tone(row.outcome).into(),
+        on: row.on,
+    }
+}
+
+/// "Adds 3 tasks and 2 grades", or that nothing in it is new.
+fn table_counts(t: &ClassReview) -> String {
+    let parts: Vec<String> = [
+        (t.tasks_added, "task", "tasks"),
+        (t.grades_added, "grade", "grades"),
+    ]
+    .iter()
+    .filter(|(n, ..)| *n > 0)
+    .map(|(n, one, many)| plural(*n, one, many))
+    .collect();
+    if parts.is_empty() {
+        "Nothing new to add from this class".into()
+    } else {
+        format!("Adds {}", parts.join(" and "))
+    }
+}
+
+fn work_tables(s: &State, o: &Open) -> Vec<BsTable> {
+    tables(s, o)
+        .iter()
+        .filter_map(|t| {
+            let plan = o.courses.iter().find(|p| p.course.id == t.org_unit)?;
+            let mut detail = vec![plan.course.name.clone()];
+            let code = code_label(plan);
+            if !code.is_empty() {
+                detail.push(code);
+            }
+            detail.push(match plan.destination {
+                Destination::New => "new class".into(),
+                _ => "into your existing class".into(),
+            });
+            Some(BsTable {
+                key: t.org_unit.to_string().into(),
+                title: class_label(s, o, t.org_unit).into(),
+                detail: detail.join(" · ").into(),
+                counts: table_counts(t).into(),
+                rows: model(t.rows.iter().map(|r| table_row(o, r)).collect()),
+            })
+        })
+        .collect()
+}
+
+/// Tick or untick one table row: its work and its grade together. An
+/// undated grade can't be imported, so it never turns on.
+fn set_row(o: &mut Open, row: &ReviewRow, on: bool) {
+    if let Some(i) = row.work {
+        o.work[i].1 = on;
+    }
+    if let Some(i) = row.grade {
+        o.grades[i].1 = on && o.grades[i].0.date.is_some();
+    }
+}
+
 pub fn show(w: &AppWindow, s: &State) {
     let Some(o) = &s.brightspace else { return };
-    let today = now().date();
     let old = w.global::<Brightspace>().get_data();
     let semesters = o
         .catalog
@@ -361,53 +485,8 @@ pub fn show(w: &AppWindow, s: &State) {
             ),
         })
         .collect();
-    let item_groups = groups(o, today)
-        .into_iter()
-        .map(|g| BsGroup {
-            key: g.key.into(),
-            title: g.title.into(),
-            hint: g.hint.into(),
-            items: model(
-                g.work
-                    .iter()
-                    .map(|i| {
-                        let (wk, on) = &o.work[*i];
-                        BsItem {
-                            title: wk.title.clone().into(),
-                            kind: kind_label(wk.kind).into(),
-                            detail: format!("{} · {}", class_label(s, o, wk.org_unit), due_label(wk.due))
-                                .into(),
-                            on: *on,
-                        }
-                    })
-                    .chain(g.grades.iter().map(|i| {
-                        let (gr, on) = &o.grades[*i];
-                        let mut detail = format!(
-                            "{} · {}/{}",
-                            class_label(s, o, gr.org_unit),
-                            trim_number(gr.points),
-                            trim_number(gr.possible)
-                        );
-                        if let Some(d) = gr.date {
-                            detail.push_str(&format!(" · {}", d.format("%b %-d")));
-                        }
-                        if let Some(wt) = gr.weight {
-                            detail.push_str(&format!(" · weight {}", trim_number(wt)));
-                        }
-                        if gr.date.is_none() {
-                            detail.push_str(" · no date, can't be imported");
-                        }
-                        BsItem {
-                            title: gr.title.clone().into(),
-                            kind: kind_label(classping_domain::brightspace::kinds(&gr.title).0).into(),
-                            detail: detail.into(),
-                            on: *on,
-                        }
-                    }))
-                    .collect(),
-            ),
-        })
-        .collect();
+    let tables = work_tables(s, o);
+    let class_rows = class_rows(s, o);
     let counts = import_counts(s, o);
     let classes = active_classes(s)
         .into_iter()
@@ -433,7 +512,8 @@ pub fn show(w: &AppWindow, s: &State) {
             .unwrap_or_default()
             .into(),
         use_term: o.use_term,
-        groups: rows::keep(&old.groups, item_groups),
+        class_rows: rows::keep(&old.class_rows, class_rows),
+        tables: rows::keep(&old.tables, tables),
         import_label: import_label(counts, o.use_term && o.term.is_some()).into(),
         can_import: counts != (0, 0, 0) || (o.use_term && o.term.is_some()),
         result: o.result.clone().into(),
@@ -689,6 +769,8 @@ fn review(s: &mut State, data: SemesterData, today: NaiveDate) {
     let Some(o) = s.brightspace.as_mut() else { return };
     o.courses = plans;
     o.times_notes = notes;
+    // A ticked grade turns its row on, so its work is ticked with it.
+    tick_graded_work(&mut work, &grades);
     o.work = work;
     o.grades = grades;
     o.use_term = use_term && o.term.is_some();
@@ -991,16 +1073,15 @@ pub fn wire(window: &AppWindow, state: &Rc<RefCell<State>>) {
         g.on_toggle_item(move |key, i| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let today = now().date();
-            if let Some(o) = s.brightspace.as_mut()
-                && let Ok(i) = usize::try_from(i)
-                && let Some(g) = groups(o, today).into_iter().find(|g| g.key == key.as_str())
-            {
-                if let Some(at) = g.work.get(i) {
-                    o.work[*at].1 = !o.work[*at].1;
-                } else if let Some(at) = g.grades.get(i) {
-                    o.grades[*at].1 = !o.grades[*at].1;
-                }
+            let reviewed = s.brightspace.as_ref().map(|o| tables(&s, o)).unwrap_or_default();
+            let row = key
+                .parse::<i64>()
+                .ok()
+                .and_then(|org_unit| reviewed.into_iter().find(|t| t.org_unit == org_unit))
+                .zip(usize::try_from(i).ok())
+                .and_then(|(t, i)| t.rows.get(i).cloned());
+            if let (Some(o), Some(row)) = (s.brightspace.as_mut(), row) {
+                set_row(o, &row, !row.on);
             }
             show(&w, &s);
         });
@@ -1010,16 +1091,14 @@ pub fn wire(window: &AppWindow, state: &Rc<RefCell<State>>) {
         g.on_all_items(move |key, on| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let today = now().date();
-            if let Some(o) = s.brightspace.as_mut()
-                && let Some(g) = groups(o, today).into_iter().find(|g| g.key == key.as_str())
-            {
-                for at in g.work {
-                    o.work[at].1 = on;
-                }
-                for at in g.grades {
-                    // An undated grade can't be imported, so it stays unticked.
-                    o.grades[at].1 = on && o.grades[at].0.date.is_some();
+            let reviewed = s.brightspace.as_ref().map(|o| tables(&s, o)).unwrap_or_default();
+            let table = key
+                .parse::<i64>()
+                .ok()
+                .and_then(|org_unit| reviewed.into_iter().find(|t| t.org_unit == org_unit));
+            if let (Some(o), Some(table)) = (s.brightspace.as_mut(), table) {
+                for row in &table.rows {
+                    set_row(o, row, on);
                 }
             }
             show(&w, &s);
@@ -1112,7 +1191,8 @@ pub fn demo(w: &AppWindow, s: &mut State, items: bool) {
         title: title.into(),
         due,
         kind,
-        grade_object: None,
+        // Lab 5 is linked to its grade item, as Brightspace links folders.
+        grade_object: (id == 4).then_some(4),
     };
     let grade = |org: i64, id: i64, title: &str, p: f64| RemoteGrade {
         user_id: "demo".into(),
@@ -1145,7 +1225,12 @@ pub fn demo(w: &AppWindow, s: &mut State, items: bool) {
             work(3, 3, "Midterm Exam", Some(at(9, 0, 0)), TaskKind::Exam),
             work(1, 4, "Lab 5: Strings", Some(at(-4, 23, 59)), TaskKind::Assignment),
         ],
-        grades: vec![grade(1, 4, "Lab 5: Strings", 9.0), grade(2, 5, "Quiz 3", 8.5)],
+        grades: vec![
+            grade(1, 4, "Lab 5 (graded)", 9.0),
+            grade(2, 5, "Quiz 3", 8.5),
+            // No work of its own: a row by itself.
+            grade(3, 6, "Participation", 10.0),
+        ],
         skipped_grades: 1,
         unreadable_courses: 0,
     };
@@ -1192,10 +1277,77 @@ mod tests {
     }
 
     #[test]
-    fn due_labels_show_time_only_when_there_is_one() {
+    fn due_cells_show_time_only_when_there_is_one() {
         let d = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
-        assert_eq!(due_label(d.and_hms_opt(23, 59, 0)), "Due Thu, Dec 10 at 11:59 PM");
-        assert_eq!(due_label(d.and_hms_opt(0, 0, 0)), "Due Thu, Dec 10");
-        assert_eq!(due_label(None), "No due date");
+        assert_eq!(short_due(d.and_hms_opt(23, 59, 0)), "Thu, Dec 10\n11:59 PM");
+        assert_eq!(short_due(d.and_hms_opt(0, 0, 0)), "Thu, Dec 10");
+        assert_eq!(short_due(None), "No date");
+    }
+
+    fn review(tasks: usize, grades: usize) -> ClassReview {
+        ClassReview {
+            org_unit: 1,
+            rows: vec![],
+            tasks_added: tasks,
+            grades_added: grades,
+        }
+    }
+
+    #[test]
+    fn table_counts_say_what_is_new() {
+        assert_eq!(table_counts(&review(3, 2)), "Adds 3 tasks and 2 grades");
+        assert_eq!(table_counts(&review(1, 0)), "Adds 1 task");
+        assert_eq!(table_counts(&review(0, 0)), "Nothing new to add from this class");
+    }
+
+    #[test]
+    fn a_row_ticks_its_work_and_grade_together_but_never_an_undated_grade() {
+        let work = RemoteWork {
+            org_unit: 1,
+            source: WorkSource::Dropbox,
+            id: 10,
+            title: "Lab".into(),
+            due: None,
+            kind: TaskKind::Assignment,
+            grade_object: Some(5),
+        };
+        let grade = |date: Option<NaiveDate>| RemoteGrade {
+            user_id: "u".into(),
+            org_unit: 1,
+            object_id: 5,
+            title: "Lab".into(),
+            points: 9.0,
+            possible: 10.0,
+            weight: None,
+            date,
+        };
+        let mut o = Open {
+            work: vec![(work, false)],
+            grades: vec![
+                (grade(NaiveDate::from_ymd_opt(2026, 9, 1)), false),
+                (grade(None), false),
+            ],
+            ..Open::default()
+        };
+        let row = |g| ReviewRow {
+            work: Some(0),
+            grade: Some(g),
+            on: false,
+            outcome: RowOutcome::LeftOut,
+        };
+        set_row(&mut o, &row(0), true);
+        assert!(o.work[0].1 && o.grades[0].1);
+        set_row(&mut o, &row(1), true);
+        assert!(!o.grades[1].1, "an undated grade stays off");
+        set_row(&mut o, &row(0), false);
+        assert!(!o.work[0].1 && !o.grades[0].1);
+    }
+
+    #[test]
+    fn outcomes_have_their_own_colours() {
+        assert_eq!(outcome_tone(RowOutcome::NewTask), "add");
+        assert_eq!(outcome_tone(RowOutcome::GradeForExistingTask), "grade");
+        assert_eq!(outcome_tone(RowOutcome::NoDate), "warn");
+        assert_eq!(outcome_tone(RowOutcome::LeftOut), "off");
     }
 }

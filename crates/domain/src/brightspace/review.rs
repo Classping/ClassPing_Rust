@@ -136,6 +136,24 @@ pub fn review_tables(
         .collect()
 }
 
+/// Tick the work beside every ticked grade. Past work starts unticked, but
+/// when its grade is ticked the row is on; without this the import would
+/// add the grade's own title in place of the work's, with no due date.
+pub fn tick_graded_work(work: &mut [(RemoteWork, bool)], grades: &[(RemoteGrade, bool)]) {
+    let mut units: Vec<i64> = grades.iter().map(|(g, _)| g.org_unit).collect();
+    units.sort_unstable();
+    units.dedup();
+    for org_unit in units {
+        for (w, g) in pair_rows(org_unit, work, grades) {
+            if let (Some(w), Some(g)) = (w, g)
+                && grades[g].1
+            {
+                work[w].1 = true;
+            }
+        }
+    }
+}
+
 /// The planner class a course's rows land in, when it exists already.
 fn class_of(plan: &CoursePlan, planner: &PlannerNow<'_>) -> Option<String> {
     match &plan.destination {
@@ -460,6 +478,22 @@ mod tests {
         let tables = review(&courses, &[], &[(g, true)], &[], &[existing]);
         assert_eq!(tables[0].rows[0].outcome, RowOutcome::AlreadyThere);
         assert!(!tables[0].rows[0].outcome.adds());
+    }
+
+    #[test]
+    fn past_work_with_a_ticked_grade_is_ticked_too() {
+        let mut items = [
+            (work(1, 10, "Lab 1", Some("2026-09-10"), Some(500)), false),
+            (work(1, 11, "Lab 2", Some("2026-09-17"), Some(501)), false),
+            (work(1, 12, "Lab 3", Some("2026-09-24"), None), false),
+        ];
+        let grades = [
+            (grade(1, 500, "Lab one (graded)", Some("2026-09-15")), true),
+            // Unticked grade: its work stays as it was.
+            (grade(1, 501, "Lab 2", Some("2026-09-20")), false),
+        ];
+        tick_graded_work(&mut items, &grades);
+        assert_eq!(items.map(|(_, on)| on), [true, false, false]);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // UMS Brightspace: sign in, pick a semester, review its classes (with the
-// meeting times ClassPing recognised), then its work and grades.
+// meeting times ClassPing recognised), then its work and grades as one
+// table per class, each grade on the row of the work it marks.
 //
 // iOS BrightspaceImportView (D-014), extended to whole semesters. Layout
 // only: Rust (crates/app/src/brightspace.rs) fills the global. During
@@ -39,18 +40,40 @@ export struct BsCourse {
     meetings: [BsMeeting],
 }
 
-export struct BsItem {
+// One line of the "Classes to import" table.
+export struct BsClassRow {
+    course: string,
+    code: string,
+    // "New class", an existing class's name, or "Skipped".
+    goes: string,
+    times: string,
+    work: string,
+    grades: string,
+    skip: bool,
+}
+
+// One row of a class's work-and-grades table: work, its grade, or both.
+export struct BsRow {
     title: string,
     kind: string,
-    detail: string,
+    due: string,
+    // "18 / 20", with the percentage beside it.
+    grade: string,
+    percent: string,
+    weight: string,
+    outcome: string,
+    // "add", "grade", "same", "off" or "warn": the outcome's colour.
+    tone: string,
     on: bool,
 }
 
-export struct BsGroup {
+// One class (subject) and its rows.
+export struct BsTable {
     key: string,
     title: string,
-    hint: string,
-    items: [BsItem],
+    detail: string,
+    counts: string,
+    rows: [BsRow],
 }
 
 export struct BrightspaceData {
@@ -66,7 +89,8 @@ export struct BrightspaceData {
     paste-note: string,
     term: string,
     use-term: bool,
-    groups: [BsGroup],
+    class-rows: [BsClassRow],
+    tables: [BsTable],
     import-label: string,
     can-import: bool,
     result: string,
@@ -203,44 +227,175 @@ component CourseCard inherits Rectangle {
     }
 }
 
-component ItemLine inherits Rectangle {
-    in property <BsItem> item;
-    in property <string> group;
-    in property <int> index;
-    border-radius: 14px;
-    background: Theme.surface-2.with-alpha(0.55);
-    min-height: line.preferred-height;
-    line := HorizontalLayout {
-        padding: 10px;
-        spacing: 10px;
-        VerticalLayout {
-            alignment: center;
-            TickBox {
-                label: (root.item.on ? "Leave out " : "Include ") + root.item.title;
-                checked: root.item.on;
-                clicked => { Brightspace.toggle-item(root.group, root.index); }
+// Column widths shared by a table's header and its rows.
+global Cols {
+    out property <length> tick: 44px;
+    out property <length> kind: 92px;
+    out property <length> due: 112px;
+    out property <length> grade: 104px;
+    out property <length> weight: 64px;
+    out property <length> outcome: 178px;
+    out property <length> code: 112px;
+    out property <length> goes: 150px;
+    out property <length> times: 170px;
+    out property <length> count: 64px;
+}
+
+component Head inherits Text {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: Theme.muted-2;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Kind inherits HorizontalLayout {
+    in property <string> kind;
+    alignment: start;
+    Rectangle {
+        height: 24px;
+        width: kind-text.preferred-width + 18px;
+        border-radius: 12px;
+        background: root.kind == "Exam" ? Theme.warn-soft : root.kind == "Quiz" ? Theme.info-soft : Theme.surface-2;
+        kind-text := Text { text: root.kind; font-size: 12.5px; font-weight: 700; color: root.kind == "Exam" ? Theme.warn-ink : root.kind == "Quiz" ? Theme.info-ink : Theme.muted; }
+    }
+}
+
+// "Classes to import": what each Brightspace course becomes, at a glance.
+component ClassTable inherits Rectangle {
+    in property <[BsClassRow]> rows;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+    min-height: table.preferred-height;
+    table := VerticalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            height: 34px;
+            spacing: 10px;
+            Head { text: "COURSE"; horizontal-stretch: 1; }
+            Head { text: "CODE"; width: Cols.code; }
+            Head { text: "GOES TO"; width: Cols.goes; }
+            Head { text: "MEETING TIMES"; width: Cols.times; }
+            Head { text: "TO DO"; width: Cols.count; horizontal-alignment: right; }
+            Head { text: "GRADES"; width: Cols.count; horizontal-alignment: right; }
+        }
+        for r in root.rows: VerticalLayout {
+            Rectangle { height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                opacity: r.skip ? 0.55 : 1;
+                Text { text: r.course; horizontal-stretch: 1; font-size: 14px; font-weight: 650; color: Theme.ink; wrap: word-wrap; vertical-alignment: center; }
+                Text { text: r.code; width: Cols.code; font-size: 13.5px; color: Theme.muted; wrap: word-wrap; vertical-alignment: center; }
+                Text { text: r.goes; width: Cols.goes; font-size: 13.5px; font-weight: 600; color: r.skip ? Theme.muted-2 : r.goes == "New class" ? Theme.good-ink : Theme.brand-ink; wrap: word-wrap; vertical-alignment: center; }
+                Text { text: r.times; width: Cols.times; font-size: 13.5px; color: r.times == "No times yet" ? Theme.muted-2 : Theme.ink; wrap: word-wrap; vertical-alignment: center; }
+                Text { text: r.work; width: Cols.count; font-size: 13.5px; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
+                Text { text: r.grades; width: Cols.count; font-size: 13.5px; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
             }
         }
-        VerticalLayout {
-            width: 96px;
-            alignment: center;
-            HorizontalLayout {
+    }
+}
+
+component RowLine inherits HorizontalLayout {
+    in property <BsRow> item;
+    in property <string> table;
+    in property <int> index;
+    padding-left: 4px;
+    padding-right: 14px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    spacing: 8px;
+    VerticalLayout {
+        width: Cols.tick;
+        alignment: center;
+        TickBox {
+            label: (root.item.on ? "Leave out " : "Include ") + root.item.title;
+            checked: root.item.on;
+            clicked => { Brightspace.toggle-item(root.table, root.index); }
+        }
+    }
+    Text { text: root.item.title; horizontal-stretch: 1; font-size: 14px; font-weight: 600; color: Theme.ink; wrap: word-wrap; vertical-alignment: center; opacity: root.item.on ? 1 : 0.6; }
+    VerticalLayout { width: Cols.kind; alignment: center; Kind { kind: root.item.kind; } }
+    Text { text: root.item.due; width: Cols.due; font-size: 13.5px; color: root.item.due == "No date" ? Theme.muted-2 : Theme.ink; wrap: word-wrap; vertical-alignment: center; }
+    VerticalLayout {
+        width: Cols.grade;
+        alignment: center;
+        Text { text: root.item.grade == "" ? "—" : root.item.grade; font-size: 14px; font-weight: 650; color: root.item.grade == "" ? Theme.muted-2 : Theme.ink; }
+        if root.item.percent != "": Text { text: root.item.percent; font-size: 12.5px; color: Theme.muted; }
+    }
+    Text { text: root.item.weight; width: Cols.weight; font-size: 13.5px; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+    Text {
+        text: root.item.outcome;
+        width: Cols.outcome;
+        font-size: 13px;
+        font-weight: 600;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        color: root.item.tone == "add" ? Theme.good-ink : root.item.tone == "grade" ? Theme.brand-ink : root.item.tone == "warn" ? Theme.warn-ink : Theme.muted-2;
+    }
+}
+
+// One class's work and grades.
+component WorkTable inherits Rectangle {
+    in property <BsTable> item;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+    min-height: col.preferred-height;
+    col := VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 4px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: root.item.title; font-size: 16px; font-weight: 700; color: Theme.ink; wrap: word-wrap; }
+                Text { text: root.item.detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+                Text { text: root.item.counts; font-size: 13px; font-weight: 600; color: Theme.good-ink; wrap: word-wrap; }
+            }
+            VerticalLayout {
                 alignment: start;
-                Rectangle {
-                    height: 24px;
-                    width: kind-text.preferred-width + 18px;
-                    border-radius: 12px;
-                    background: root.item.kind == "Exam" ? Theme.warn-soft : root.item.kind == "Quiz" ? Theme.info-soft : Theme.surface-2;
-                    kind-text := Text { text: root.item.kind; font-size: 12.5px; font-weight: 700; color: root.item.kind == "Exam" ? Theme.warn-ink : root.item.kind == "Quiz" ? Theme.info-ink : Theme.muted; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Chip { text: "All"; on: false; clicked => { Brightspace.all-items(root.item.key, true); } }
+                    Chip { text: "None"; on: false; clicked => { Brightspace.all-items(root.item.key, false); } }
                 }
             }
         }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            opacity: root.item.on ? 1 : 0.65;
-            Text { text: root.item.title; font-size: 14.5px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
-            Text { text: root.item.detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        if root.item.rows.length == 0: Text {
+            text: "Nothing to do or graded in this course yet.";
+            font-size: 13.5px;
+            color: Theme.muted-2;
+            x: 14px;
+            height: 40px;
+            vertical-alignment: center;
+        }
+        if root.item.rows.length > 0: HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 14px;
+            height: 34px;
+            spacing: 8px;
+            Rectangle { width: Cols.tick; }
+            Head { text: "ITEM"; horizontal-stretch: 1; }
+            Head { text: "TYPE"; width: Cols.kind; }
+            Head { text: "DUE"; width: Cols.due; }
+            Head { text: "GRADE"; width: Cols.grade; }
+            Head { text: "WEIGHT"; width: Cols.weight; horizontal-alignment: center; }
+            Head { text: "WHAT HAPPENS"; width: Cols.outcome; }
+        }
+        for r[j] in root.item.rows: VerticalLayout {
+            Rectangle { height: 1px; background: Theme.line; }
+            RowLine { item: r; table: root.item.key; index: j; }
         }
     }
 }
@@ -326,7 +481,9 @@ export component BrightspaceSheet inherits Rectangle {
                 padding-right: 14px;
                 spacing: 12px;
                 alignment: start;
-                Hint { text: "Check each class. Times come from the course calendar or description when Brightspace has them; add any that are missing, or leave them blank and add them later."; }
+                Caps { text: "CLASSES TO IMPORT (" + root.d.class-rows.length + ")"; }
+                ClassTable { rows: root.d.class-rows; }
+                Hint { text: "Change where a course goes, its name or its times below. Times come from the course calendar or description when Brightspace has them; add any that are missing, or leave them blank and add them later."; }
                 Caps { text: "FILL TIMES FROM YOUR SCHEDULE"; }
                 Hint { text: "Optional: copy your class schedule from MaineStreet (or any timetable) and paste it here. ClassPing matches each line to a course by its code."; }
                 TextArea {
@@ -344,7 +501,7 @@ export component BrightspaceSheet inherits Rectangle {
                     PillButton { text: "Read times"; icon: IconName.clock; kind: PillKind.soft; height: 38px; font-size: 14px; enabled: root.d.paste != ""; clicked => { Brightspace.read-paste(); } }
                     if root.d.paste-note != "": Text { text: root.d.paste-note; font-size: 13px; color: Theme.muted; vertical-alignment: center; wrap: word-wrap; }
                 }
-                Caps { text: "CLASSES"; }
+                Caps { text: "EACH CLASS"; }
                 for c[i] in root.d.courses: CourseCard { item: c; index: i; classes: root.d.classes; }
                 if root.d.term != "": Toggle {
                     text: root.d.term;
@@ -362,18 +519,9 @@ export component BrightspaceSheet inherits Rectangle {
                 padding-right: 14px;
                 spacing: 10px;
                 alignment: start;
-                Hint { text: "Upcoming work is ticked. A grade also ticks off the task it marks, so ClassPing won't ask how it went."; }
-                for g in root.d.groups: VerticalLayout {
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Caps { text: g.title; vertical-alignment: center; horizontal-stretch: 1; }
-                        Chip { text: "All"; on: false; clicked => { Brightspace.all-items(g.key, true); } }
-                        Chip { text: "None"; on: false; clicked => { Brightspace.all-items(g.key, false); } }
-                    }
-                    if g.hint != "": Hint { text: g.hint; font-size: 13px; }
-                    for it[j] in g.items: ItemLine { item: it; group: g.key; index: j; }
-                }
+                Hint { text: "One table per class. Each grade sits on the row of the work it marks, and the last column says what adding that row does. Upcoming work and released grades start ticked; past work without a grade doesn't."; }
+                Hint { text: "Numeric grades only. Weights come from Brightspace when the course is weighted, otherwise 1, so your GPA may differ from Brightspace's own total."; font-size: 13px; }
+                for t in root.d.tables: WorkTable { item: t; }
             }
         }
 
