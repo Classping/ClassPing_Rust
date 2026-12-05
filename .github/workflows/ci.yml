@@ -5,7 +5,15 @@ name: CI
 on:
   # An open PR already runs this matrix for every branch update. Running it
   # again for the same push doubles the Mac/Windows builds and preview uploads.
+  # A change to docs alone can't break the build, so it doesn't start one.
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  # After a merge, build main once so its compiled dependencies are saved
+  # there. GitHub lets a PR or a tag restore a cache only from its own ref or
+  # from main, so without this every PR and every release started cold.
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   # Run a branch before opening a PR, or rebuild it on demand.
   workflow_dispatch:
 
@@ -30,7 +38,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # One cache per OS, shared with release.yml (same key there). Only main
+      # writes it: PR saves were 1.2 GB each and filled the repo's 10 GB.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The Windows runner has exhausted memory in LLVM while generating
@@ -49,11 +62,15 @@ jobs:
       # A Mac preview: the same ad-hoc signed .dmg a release makes, from the
       # same script, so packaging is proven before a tag is ever pushed.
       # First launch needs right-click → Open (it isn't notarised).
+      # A PR builds Apple Silicon only (half the time); main builds both so
+      # the release finds the Intel dependencies already compiled.
       - if: matrix.os == 'macos-latest'
+        env:
+          MACOS_ARCHES: ${{ github.ref == 'refs/heads/main' && 'aarch64 x86_64' || 'aarch64' }}
         run: |
           VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
           packaging/macos/package.sh "$VERSION"
-      - if: matrix.os == 'macos-latest'
+      - if: matrix.os == 'macos-latest' && github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: macos-preview
@@ -62,7 +79,7 @@ jobs:
       # A Windows preview to download from the run's Summary page, so a branch
       # can be tried on a PC before it's released. The exe runs without the
       # installer; it uses the same planner database as the installed app.
-      - if: matrix.os == 'windows-latest'
+      - if: matrix.os == 'windows-latest' && github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: windows-preview
