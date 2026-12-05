@@ -484,6 +484,18 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-05: On `feat/brightspace-import` (not merged): UMS Brightspace
+  import, ported from iOS (D-014) and extended from grades to a whole
+  semester. Domain rules in `domain::brightspace` (course titles, semester
+  grouping, meeting times from calendar events, descriptions or a paste,
+  exam events, the additive import plan), a read-only client in
+  `sync::brightspace`, grades saved with the import's transaction, and the
+  sheet in `app/brightspace.rs` + `ui/brightspace.slint`. The sign-in is a
+  wry web view and reads run through the signed-in page (R-7). Format,
+  strict Clippy, all workspace tests and a release build passed. Live on
+  macOS: the release app opened the sign-in, followed UMS's SAML chain to the
+  Microsoft page and never crashed. Not checked: a signed-in account
+  (reading real courses and importing), and Windows/WebView2.
 - 2026-12-01: On `feat/blob-update-downloads` (PR #20, not merged): after the
   Rust repo became public, future signed manifests use GitHub Release
   installer URLs while the manifest stays at classping.space for installed

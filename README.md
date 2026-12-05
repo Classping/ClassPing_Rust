@@ -27,6 +27,10 @@ apps.
 - **Bring work in and out:** calendar files and feeds, CSV, a pasted timetable,
   handouts (PDF or text), calendar and grade exports, and backups in the
   web's format.
+- **UMS Brightspace:** sign in to the University of Maine System, pick a
+  semester and review its classes (meeting times recognised from the course
+  calendar, description or a pasted schedule), assignments, quizzes, exams and
+  grades before adding them. Read-only; see `docs/BRIGHTSPACE.md`.
 - **Recently Deleted:** deletes are kept for 30 days, with Undo and Restore.
 - **Desktop services:** OS reminders, tray icon, Open at login, deep links
   and signed update checks.
@@ -81,7 +85,7 @@ Read when the app starts, for testing and snapshots:
 | `CLASSPING_DB=/path/file.sqlite` | Use another database, so tests never touch your planner |
 | `CLASSPING_THEME=dark`, `ocean`, `dark-ocean` | Open in that look, without saving it |
 | `CLASSPING_SCREEN=tasks` | Open on another screen: `today`, `notes`, `tasks`, `grades`, `about`, `settings`, `trash` (or the old 0–5) |
-| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade`, `task-detail`, `class-detail`, `capture`, `post-class`, `term`, `paste` (`paste-first` before anything is read), `handout` (`handout-first`), `study` (`study-run`, `study-zen`), `pings`; with an open note `tidy`, `study-note`, `quick-reminder`, `quick-assignment`; `account-demo` shows Profile's signed-in cards (snapshots only) |
+| `CLASSPING_SHEET=class` | Open with a sheet up: `class`, `edit-class`, `task`, `grade`, `task-detail`, `class-detail`, `capture`, `post-class`, `term`, `paste` (`paste-first` before anything is read), `handout` (`handout-first`), `brightspace` (the class review with a made-up semester; `brightspace-items` for work and grades, `brightspace-first` before sign-in, `brightspace-signin` to open the real UMS sign-in), `study` (`study-run`, `study-zen`), `pings`; with an open note `tidy`, `study-note`, `quick-reminder`, `quick-assignment`; `account-demo` shows Profile's signed-in cards (snapshots only) |
 | `CLASSPING_STATE=widgets,options` | With `CLASSPING_SNAPSHOT` only: states a click would reach, in memory, saving nothing. `open` (disclosures, answers, a class card), `bottom` (long screens and sheets at their end), `options`, `widgets`, `by-class`, `done`, `filtered` (Tasks; `widgets` is Notes' too), `notebook`, `inbox` (Notes, with `CLASSPING_NOTE=none`), `quiet` (quiet hours on), `menu`, `undo` |
 | `CLASSPING_TEXT="essay Friday"` | The sentence `CLASSPING_SHEET=capture` starts with |
 | `CLASSPING_SECTION=data` | The Profile section to show: `account`, `grades`, `semester`, `appearance`, `reminders`, `data`, `import` |

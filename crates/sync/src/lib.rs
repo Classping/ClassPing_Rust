@@ -13,6 +13,7 @@
 
 pub mod account_client;
 pub mod auth;
+pub mod brightspace;
 pub mod client;
 pub mod columns;
 pub mod engine;

@@ -13,6 +13,7 @@
 pub mod ambient;
 pub mod attention;
 pub mod backup;
+pub mod brightspace;
 pub mod calendar_export;
 pub mod capture;
 pub mod class_form;
