@@ -18,7 +18,7 @@ import { ProfileMore, ProfileMoreData, EmailRow } from "profile_more.slint";
 import { NoteTools, NoteToolsData, DiffRow, StudyRow } from "notes.slint";
 import { TidySheet, QuickTaskSheet, StudyNoteSheet } from "note_tools.slint";
 import { Handout, HandoutData, HandoutRow, HandoutSheet } from "handout.slint";
-import { Brightspace, BrightspaceData, BrightspaceSheet, BsSemester, BsCourse, BsMeeting, BsItem, BsGroup } from "brightspace.slint";
+import { Brightspace, BrightspaceData, BrightspaceSheet, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable } from "brightspace.slint";
 import { TermSetup, TermSetupData, TermSetupSheet, Paste, PasteData, PasteRowData, PasteSheet } from "setup.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData, SoundRow } from "study.slint";
@@ -28,7 +28,7 @@ import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, Scale
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsItem, BsGroup }
+export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {

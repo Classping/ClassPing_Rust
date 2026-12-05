@@ -294,9 +294,13 @@ pub fn session_token(
         return Ok(cached);
     }
     let clerk = ClerkClient::new(auth::clerk_config().map_err(SyncError::Config)?);
-    let (fresh, rotated) = clerk
-        .refresh(&credential)
-        .map_err(|error| SyncError::Network(error.to_string()))?;
+    let (fresh, rotated) = clerk.refresh(&credential).map_err(|error| {
+        let error = classping_sync::auth::refresh_failure(error);
+        if matches!(error, SyncError::SignedOut(_)) {
+            mark_expired(auth_state, &credential.account.user_id);
+        }
+        error
+    })?;
     let mut next = credential;
     next.device_token = rotated;
     secrets
@@ -308,6 +312,16 @@ pub fn session_token(
         auth.token = Some(fresh.clone());
     }
     Ok(fresh)
+}
+
+/// Stop syncing this account until the student signs in again. Only the
+/// account that was refused: a sign-in that raced this refresh is left alone.
+fn mark_expired(auth_state: &Arc<Mutex<auth::State>>, user_id: &str) {
+    let mut auth = auth_state.lock().unwrap_or_else(|e| e.into_inner());
+    if auth.credential.as_ref().map(|c| c.account.user_id.as_str()) == Some(user_id) {
+        auth.expired = true;
+        auth.token = None;
+    }
 }
 
 fn client() -> Result<Client, SyncError> {

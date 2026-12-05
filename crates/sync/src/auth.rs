@@ -338,6 +338,25 @@ pub enum AuthError {
     Invalid(String),
 }
 
+/// What a failed token refresh means for sync.
+///
+/// Before this, every refresh error became a network error, so a Clerk
+/// session that had ended showed "Offline" forever and never asked the
+/// student to sign in again. A 4xx answer (other than 429) is Clerk saying
+/// this session can't mint tokens any more; 429 and 5xx are worth retrying.
+pub fn refresh_failure(error: AuthError) -> crate::client::SyncError {
+    use crate::client::SyncError;
+    match error {
+        AuthError::Http { status, message } if (400..500).contains(&status) && status != 429 => {
+            SyncError::SignedOut(format!("HTTP {status}: {message}"))
+        }
+        AuthError::Http { status, message } => SyncError::Network(format!("HTTP {status}: {message}")),
+        AuthError::Network(message) => SyncError::Network(message),
+        AuthError::Config(message) => SyncError::Config(message),
+        AuthError::Invalid(message) => SyncError::BadResponse(message),
+    }
+}
+
 pub struct ClerkClient {
     config: Config,
     agent: ureq::Agent,
@@ -529,6 +548,50 @@ fn primary_email(user: &Map<String, Value>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::client::SyncError;
+
+    fn http(status: u16) -> AuthError {
+        AuthError::Http {
+            status,
+            message: "Clerk said no".into(),
+        }
+    }
+
+    #[test]
+    fn an_ended_session_is_signed_out_not_offline() {
+        for status in [400, 401, 403, 404, 422] {
+            let error = super::refresh_failure(http(status));
+            assert!(matches!(error, SyncError::SignedOut(_)), "{status}: {error:?}");
+            assert!(error.describe().contains("Sign in again"));
+            // A forced refresh would only be refused again.
+            assert!(!error.is_auth());
+        }
+    }
+
+    #[test]
+    fn busy_or_unreachable_clerk_stays_offline_and_retries() {
+        for error in [
+            http(429),
+            http(500),
+            http(503),
+            AuthError::Network("timed out".into()),
+        ] {
+            assert!(matches!(super::refresh_failure(error), SyncError::Network(_)));
+        }
+    }
+
+    #[test]
+    fn a_broken_reply_or_setup_is_not_mistaken_for_sign_out() {
+        assert!(matches!(
+            super::refresh_failure(AuthError::Invalid("bad json".into())),
+            SyncError::BadResponse(_)
+        ));
+        assert!(matches!(
+            super::refresh_failure(AuthError::Config("no key".into())),
+            SyncError::Config(_)
+        ));
+    }
+
     use super::*;
     use crate::mock::{MockServer, Reply};
 

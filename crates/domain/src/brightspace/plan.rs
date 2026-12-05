@@ -272,7 +272,7 @@ fn new_class(
     Ok(c)
 }
 
-fn same_title(a: &str, b: &str) -> bool {
+pub(super) fn same_title(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 

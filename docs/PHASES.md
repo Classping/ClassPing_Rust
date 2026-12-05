@@ -484,6 +484,18 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-05: `fix/sync-signed-out`: the desktop had not synced since
+  2026-11-25. Supabase was fine (every column the desktop writes exists;
+  the logs had no desktop requests at all): an ended Clerk session was
+  reported as a network error, so the app showed "Offline" forever. Now a
+  4xx from Clerk's token refresh is `SignedOut`: sync stops, the chip and
+  Account say to sign in again, and the same account signing back in skips
+  adoption and pulls, then pushes what waited. Same PR: the Brightspace
+  review became tables, a Classes to import table and one work-and-grades
+  table per class with each grade on its work's row
+  (`domain::brightspace::review`). Format, strict Clippy, 807 workspace
+  tests and demo snapshots of both steps passed. Not checked: a real
+  expired session signing back in, and a real UMS semester in the tables.
 - 2026-12-05: `ci/warm-cache`: every CI and release run compiled from cold
   (the cache restore found nothing: saves lived on PR and tag refs, which no
   other ref may read, and filled the 10 GB limit). CI now also runs on main

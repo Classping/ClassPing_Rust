@@ -18,7 +18,10 @@ whole semester. Read-only: ClassPing never writes to Brightspace.
 2. **Pick a semester.** Courses are grouped by Brightspace's semester, then
    the term in the course's name or code, then the season of its start
    date. The one running today is chosen first.
-3. **Check the classes.** Each course is a new class, one you already have
+3. **Check the classes.** A **Classes to import** table lists every course
+   with its code and section, where it goes (new class, an existing class,
+   or skipped), its meeting times and how much work and how many grades it
+   has. Below it, each course is a new class, one you already have
    (suggested when the code or name matches), or skipped. Meeting times are
    recognised, in order of trust, from:
    - the course calendar: the same weekday and times in two or more weeks;
@@ -28,11 +31,17 @@ whole semester. Read-only: ClassPing never writes to Brightspace.
 
    Anything missing can be typed in, or left blank and added later. A
    ticked time that can't be read blocks Next, and the row says why.
-4. **Choose work and grades.** Assignments (dropbox folders), quizzes, and
-   exams that exist only as calendar events. Upcoming work is ticked; past
-   and undated work isn't. Released numeric grades are ticked unless already
-   imported (here or on a phone: the ids match iOS). A grade ticks off the
-   task it marks.
+4. **Choose work and grades.** One table per class (subject): assignments
+   (dropbox folders), quizzes, and exams that exist only as calendar events,
+   with columns Item, Type, Due, Grade (score and percentage), Weight and
+   **What happens**. Each grade sits on the row of the work it marks: the
+   folder Brightspace links it to, else the same title in that course; a
+   grade with no work of its own gets its own row
+   (`domain::brightspace::review`, the same matching as the import).
+   Upcoming work is ticked; past and undated work isn't, unless its grade
+   is. Released numeric grades are ticked unless already imported (here or
+   on a phone: the ids match iOS). A row's tick covers its work and grade
+   together, and each class has All and None.
 5. **Add.** One transaction: classes, tasks, grades and (if chosen) the
    semester's dates. Nothing is half-saved. Importing again adds only what's
    new.
@@ -41,7 +50,7 @@ whole semester. Read-only: ClassPing never writes to Brightspace.
 
 | Part | File |
 | --- | --- |
-| Rules (titles, semesters, times, the import plan) | `crates/domain/src/brightspace/` |
+| Rules (titles, semesters, times, the import plan, the review tables) | `crates/domain/src/brightspace/` |
 | API reads, paging, limits, errors | `crates/sync/src/brightspace.rs` |
 | Web view and the fetch bridge (R-7) | `crates/app/src/brightspace_web.rs` |
 | Sheet state, background reads, import | `crates/app/src/brightspace.rs` |

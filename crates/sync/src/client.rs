@@ -47,12 +47,17 @@ pub enum SyncError {
     Conflict { table: &'static str, count: usize },
     #[error("{count} server row(s) could not be read safely")]
     UnreadableRows { count: usize },
+    /// Clerk refused to mint a token: the session ended (expired, revoked or
+    /// signed out elsewhere). No retry can fix it; only signing in again.
+    #[error("signed out: {0}")]
+    SignedOut(String),
 }
 
 impl SyncError {
     /// Whether a fresh token could fix this (`isAuthError` on our text).
+    /// Not for `SignedOut`: Clerk already refused, and asking again won't help.
     pub fn is_auth(&self) -> bool {
-        crate::is_auth_error(&self.to_string())
+        !matches!(self, Self::SignedOut(_)) && crate::is_auth_error(&self.to_string())
     }
 
     /// What to tell the student (`describeSyncError`).
@@ -65,6 +70,7 @@ impl SyncError {
             Self::UnreadableRows { .. } => {
                 "Some cloud data could not be read. Your local work is still saved.".into()
             }
+            Self::SignedOut(_) => "Sign in again to sync. Your changes are saved on this device.".into(),
             _ => crate::describe_sync_error(&self.to_string()),
         }
     }

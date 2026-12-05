@@ -47,6 +47,8 @@ export struct SettingsData {
     auth-return-url: string,
     auth-error: string,
     needs-adoption: bool,
+    // The saved session was refused: offer "Sign in again" while signed in.
+    auth-expired: bool,
     planner-on-device: bool,
     sync-detail: string,
     import-url: string,
@@ -563,7 +565,7 @@ export component SettingsScreen inherits Rectangle {
                             color: Theme.ink;
                             wrap: word-wrap;
                         }
-                        if !root.data.signed-in: HorizontalLayout {
+                        if !root.data.signed-in || root.data.auth-expired: HorizontalLayout {
                             alignment: start;
                             PillButton {
                                 text: root.data.auth-action;
@@ -571,7 +573,7 @@ export component SettingsScreen inherits Rectangle {
                                 clicked => { root.sign-in(); }
                             }
                         }
-                        if root.data.auth-waiting && !root.data.signed-in: VerticalLayout {
+                        if root.data.auth-waiting && (!root.data.signed-in || root.data.auth-expired): VerticalLayout {
                             spacing: 10px;
                             Text {
                                 text: "Press Open ClassPing in your browser and you'll come straight back here. If nothing happens (a development build isn't registered for links), paste the classping-native:// link below.";
