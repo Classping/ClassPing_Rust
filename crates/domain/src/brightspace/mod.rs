@@ -28,6 +28,7 @@ mod course_name;
 mod meetings;
 mod parse;
 mod plan;
+mod review;
 mod semesters;
 
 pub use course_name::{CourseTitle, read_course_title, short_code};
@@ -41,6 +42,7 @@ pub use plan::{
     CoursePlan, Destination, ImportChoice, ImportOutcome, ImportSummary, PlannerNow, course_rows,
     plan_import, suggested_destination, untimed,
 };
+pub use review::{ClassReview, ReviewRow, RowOutcome, review_tables};
 pub use semesters::{OTHER, Semester, default_semester, group_semesters};
 
 use chrono::{NaiveDate, NaiveDateTime};
