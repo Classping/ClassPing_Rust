@@ -1,0 +1,30 @@
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Arial", "fontSize": "18px", "primaryColor": "#FBE3EC", "primaryBorderColor": "#C43D6E", "primaryTextColor": "#1F1B18", "lineColor": "#6B645E", "edgeLabelBackground": "#FFFFFF", "clusterBkg": "#F6F2EE", "clusterBorder": "#D9D2CC"}}}%%
+flowchart TB
+  subgraph Workspace["Cargo workspace (one repo)"]
+    App["app<br/>Slint window, wiring, updater"]
+    Domain["domain<br/>pure planner rules, no I/O"]
+    Storage["storage<br/>SQLite schema and queries"]
+    Sync["sync<br/>Clerk + Supabase, merge, status"]
+    Integrations["integrations<br/>deep links, login item, sound"]
+    UpdateSign["update-sign<br/>release tool, never shipped"]
+  end
+
+  DB[("SQLite file per account<br/>user data folder")]
+  Keychain["Keychain / Credential Manager<br/>Clerk device credential"]
+  Clerk["Clerk<br/>Frontend API"]
+  Supabase[("Supabase<br/>planner tables, RLS")]
+  Web["classping.space<br/>sign-in page, API"]
+  Blob["Signed release manifest<br/>latest.json"]
+
+  App --> Domain
+  App --> Storage
+  App --> Sync
+  App --> Integrations
+  Storage --> Domain
+  Storage --> DB
+  Sync --> Keychain
+  Sync --> Clerk
+  Sync -- "Clerk session JWT" --> Supabase
+  Sync --> Web
+  App -- "checks every 6 hours" --> Blob
+  UpdateSign -. "signs" .-> Blob

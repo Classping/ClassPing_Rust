@@ -1,0 +1,19 @@
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Arial", "fontSize": "18px", "primaryColor": "#FBE3EC", "primaryBorderColor": "#C43D6E", "primaryTextColor": "#1F1B18", "lineColor": "#6B645E", "actorBkg": "#FBE3EC", "actorBorder": "#C43D6E", "noteBkgColor": "#F6F2EE", "noteBorderColor": "#D9D2CC"}}}%%
+sequenceDiagram
+  participant A as Desktop app
+  participant B as System browser
+  participant W as classping.space
+  participant C as Clerk
+  participant K as Keychain
+
+  A->>A: Make 32-byte state (memory only, 10 min)
+  A->>B: Open /desktop-auth?state=…&client=native
+  B->>W: Student signs in, presses Open ClassPing
+  W->>C: Mint 60-second single-use ticket
+  W-->>B: classping-native://auth?ticket=…&state=…
+  B-->>A: Deep link
+  A->>A: State matches? (constant time, used once)
+  A->>C: Redeem ticket (strategy: ticket)
+  C-->>A: Session and rotating device credential
+  A->>K: Save device credential
+  Note over A: Session JWTs stay in memory and are refreshed from Clerk
