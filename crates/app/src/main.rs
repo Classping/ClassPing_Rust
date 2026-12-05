@@ -2675,6 +2675,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         auth_return_url: auth.return_url.clone().into(),
         auth_error: auth.error.clone().into(),
         needs_adoption: auth.needs_adoption,
+        auth_expired: auth.expired,
         planner_on_device: s.planner_on_device,
         sync_detail: sync_detail.into(),
         import_url: s.imports.url.clone().into(),
@@ -3113,6 +3114,7 @@ fn show_auth(w: &AppWindow, auth: &auth::State) {
     data.auth_return_url = auth.return_url.clone().into();
     data.auth_error = auth.error.clone().into();
     data.needs_adoption = auth.needs_adoption;
+    data.auth_expired = auth.expired;
     w.set_settings(data);
 }
 
@@ -3154,6 +3156,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let weak = window.as_weak();
         let auth = Arc::clone(&state.borrow().auth);
         let secrets = Arc::clone(&state.borrow().secrets);
+        let sync = Arc::clone(&state.borrow().sync);
         window.on_account_finish_sign_in(move || {
             let ticket = {
                 let mut current = auth.lock().unwrap_or_else(|error| error.into_inner());
@@ -3183,6 +3186,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let weak = weak.clone();
             let auth = Arc::clone(&auth);
             let secrets = Arc::clone(&secrets);
+            let sync = Arc::clone(&sync);
             std::thread::spawn(move || {
                 let result = (|| {
                     let client = classping_sync::auth::ClerkClient::new(auth::clerk_config()?);
@@ -3201,12 +3205,19 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                     current.busy = false;
                     match result {
                         Ok((credential, token)) => {
+                            let resumed = auth::resumes_open_account(&current, &credential.account.user_id);
                             current.credential = Some(credential);
                             current.token = Some(token);
                             current.waiting = false;
                             current.return_url.clear();
                             current.error.clear();
-                            current.needs_adoption = true;
+                            current.expired = false;
+                            current.needs_adoption = !resumed;
+                            if resumed {
+                                // Same account, same open planner: drop the old
+                                // back-off and pull first, then push what waited.
+                                sync.reset();
+                            }
                         }
                         Err(error) => current.error = format!("Couldn't finish sign-in: {error}"),
                     }
@@ -4335,17 +4346,21 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
             show_settings(w, s);
         }
     }
-    let (account, adopting) = {
+    let (account, adopting, expired) = {
         let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
         (
             auth.credential
                 .as_ref()
                 .map(|credential| credential.account.user_id.clone()),
             auth.needs_adoption,
+            auth.expired,
         )
     };
     let Some(account) = account else { return };
+    // An ended session waits for the student to sign in again; retrying would
+    // only ask Clerk to refuse it again.
     if adopting
+        || expired
         || s.more.deleting
         || s.scope != account
         || s.sync.should_wait(now_ms())
@@ -4411,6 +4426,7 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
     let generation = runtime.generation();
     let path = s.db_path.clone();
     let auth = Arc::clone(&s.auth);
+    let auth_after = Arc::clone(&s.auth);
     let secrets = Arc::clone(&s.secrets);
     let account_for_worker = account.clone();
     let weak = w.as_weak();
@@ -4443,7 +4459,14 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
             );
         }
         let result = Arc::clone(&runtime);
-        let _ = weak.upgrade_in_event_loop(move |window| show_sync_chip(&window, &result.status()));
+        let _ = weak.upgrade_in_event_loop(move |window| {
+            show_sync_chip(&window, &result.status());
+            // A refused refresh flips the Account card to "Sign in again".
+            show_auth(
+                &window,
+                &auth_after.lock().unwrap_or_else(|error| error.into_inner()),
+            );
+        });
     });
     show_sync_chip(w, &SyncStatus::Syncing);
 }
