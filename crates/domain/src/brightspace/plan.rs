@@ -203,8 +203,9 @@ pub fn course_rows(title: &CourseTitle, meetings: &[Meeting]) -> Vec<PasteRow> {
     }
 }
 
-/// True for a row the student left without days or times.
-fn untimed(row: &PasteRow) -> bool {
+/// True for a row the student left without days or times: a class with no
+/// set times yet, not a mistake.
+pub fn untimed(row: &PasteRow) -> bool {
     [Column::Days, Column::Start, Column::End]
         .iter()
         .all(|c| row.get(*c).trim().is_empty())

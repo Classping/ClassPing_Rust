@@ -39,7 +39,7 @@ pub use parse::{
 };
 pub use plan::{
     CoursePlan, Destination, ImportChoice, ImportOutcome, ImportSummary, PlannerNow, course_rows,
-    plan_import, suggested_destination,
+    plan_import, suggested_destination, untimed,
 };
 pub use semesters::{OTHER, Semester, default_semester, group_semesters};
 
@@ -190,6 +190,40 @@ pub fn kinds(title: &str) -> (TaskKind, GradeKind) {
     }
 }
 
+/// Exams the course calendar announces ("Midterm Exam" on Oct 15), as work
+/// to import. Assignment and quiz due dates are read from the assignments
+/// and quizzes themselves, so events that only mirror them are left out.
+pub fn exam_events(events: &[RemoteEvent]) -> Vec<RemoteWork> {
+    let mut out: Vec<RemoteWork> = Vec::new();
+    for e in events.iter().filter(|e| !e.associated) {
+        if kinds(&e.title).0 != TaskKind::Exam {
+            continue;
+        }
+        // A repeating calendar entry is listed once per day; keep each day once.
+        let same = out.iter().any(|w| {
+            w.org_unit == e.org_unit && w.title == e.title && w.due.map(|d| d.date()) == Some(e.start.date())
+        });
+        if same {
+            continue;
+        }
+        out.push(RemoteWork {
+            org_unit: e.org_unit,
+            source: WorkSource::Event,
+            id: e.id,
+            title: e.title.clone(),
+            // An all-day exam has a day, not a time.
+            due: Some(if e.all_day {
+                e.start.date().and_time(chrono::NaiveTime::MIN)
+            } else {
+                e.start
+            }),
+            kind: TaskKind::Exam,
+            grade_object: None,
+        });
+    }
+    out
+}
+
 /// Everything one semester's preview holds, before the student chooses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SemesterData {
@@ -224,6 +258,38 @@ mod tests {
         assert!(!may_open_in_sign_in("http://courses.maine.edu/"));
         assert!(!may_open_in_sign_in("https://example.com/"));
         assert!(!may_open_in_sign_in("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn exams_come_from_the_calendar_once_a_day() {
+        let at = |d: &str, h: u32| {
+            NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                .unwrap()
+                .and_hms_opt(h, 0, 0)
+                .unwrap()
+        };
+        let event =
+            |id: i64, title: &str, start: NaiveDateTime, all_day: bool, associated: bool| RemoteEvent {
+                org_unit: 7,
+                id,
+                title: title.into(),
+                start,
+                end: start,
+                all_day,
+                associated,
+                location: None,
+            };
+        let found = exam_events(&[
+            event(1, "Midterm Exam", at("2026-10-15", 10), false, false),
+            event(2, "Midterm Exam", at("2026-10-15", 10), false, false),
+            event(3, "Final exam", at("2026-12-14", 0), true, false),
+            event(4, "Lecture", at("2026-10-16", 10), false, false),
+            event(5, "Exam 2 - Due", at("2026-11-01", 23), false, true),
+        ]);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].source, WorkSource::Event);
+        assert_eq!(found[0].due.unwrap().time().to_string(), "10:00:00");
+        assert_eq!(found[1].due.unwrap().time(), chrono::NaiveTime::MIN);
     }
 
     #[test]
