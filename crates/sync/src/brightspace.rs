@@ -1,10 +1,13 @@
-//! The UMS Brightspace client: read-only requests with the student's own
-//! browser session (iOS `Sync/BrightspaceClient.swift`, decision D-014).
+//! The UMS Brightspace client: read-only requests made in the student's own
+//! signed-in session (iOS `Sync/BrightspaceClient.swift`, decision D-014).
 //!
-//! - Requests only go to `courses.maine.edu`, and redirects are refused, so
-//!   the `Cookie` header can never follow an SSO redirect to another host.
-//! - A login page or HTML where JSON was expected means the session can't
-//!   be reused, which is reported as an expired session.
+//! - Requests run *inside* the sign-in web view, as same-origin `fetch`
+//!   calls from the Brightspace page, and only their JSON comes back
+//!   (`bridge_script`, `read_bridge_reply`). The session cookies never leave
+//!   the web view, so they can't be logged, synced or sent anywhere else.
+//! - Only `/d2l/api/` paths are requested, and redirects are not followed:
+//!   a redirect, or a login page where JSON was expected, means the session
+//!   has ended.
 //! - Courses are read a few at a time. One course that is refused or
 //!   unreadable is skipped and counted; a problem that would hit every
 //!   course (expired session, rate limit, no network) stops the whole read.
@@ -14,13 +17,12 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use classping_domain::brightspace::{
-    CourseInfo, Enrollment, HOST, SemesterData, SessionCookies, Versions, group_semesters, parse_course_info,
-    parse_dropbox, parse_enrollments, parse_events, parse_grades, parse_quizzes, parse_user_id,
-    parse_versions, remote_course,
+    CourseInfo, Enrollment, HOST, SemesterData, Versions, group_semesters, parse_course_info, parse_dropbox,
+    parse_enrollments, parse_events, parse_grades, parse_quizzes, parse_user_id, parse_versions,
+    remote_course,
 };
 use serde_json::Value;
 
@@ -36,8 +38,8 @@ pub const MAX_CONCURRENT: usize = 4;
 pub const MAX_COURSE_RECORDS: usize = 60;
 const MAX_ENROLLMENT_PAGES: usize = 20;
 const MAX_LIST_PAGES: usize = 10;
-const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(25);
+/// The largest reply accepted from one request.
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrightspaceError {
@@ -72,34 +74,11 @@ impl BrightspaceError {
     }
 }
 
-/// One GET against the Brightspace host. The app uses `Http`; tests use a
-/// fake that answers from a table.
+/// One GET against the Brightspace host. The app's transport asks the
+/// sign-in web view; tests use a fake that answers from a table.
 pub trait Transport: Sync {
     /// `path` starts with `/d2l/api/` and may carry a query.
     fn get(&self, path: &str) -> Result<Value, BrightspaceError>;
-}
-
-/// The real transport: the session cookies, no redirects, JSON only.
-pub struct Http {
-    agent: ureq::Agent,
-    cookie: String,
-}
-
-impl Http {
-    pub fn new(cookies: &SessionCookies) -> Self {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .http_status_as_error(false)
-            // A redirect is answered, not followed: the cookie stays here.
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .build()
-            .into();
-        Self {
-            agent,
-            cookie: cookies.header(),
-        }
-    }
 }
 
 /// The status and content type of a response, as the client judges them.
@@ -115,33 +94,59 @@ pub fn judge(status: u16, content_type: Option<&str>) -> Result<(), BrightspaceE
     }
 }
 
-impl Transport for Http {
-    fn get(&self, path: &str) -> Result<Value, BrightspaceError> {
-        if !path.starts_with("/d2l/api/") {
+/// Whether `path` may be requested: the Brightspace API only.
+pub fn is_api_path(path: &str) -> bool {
+    path.starts_with("/d2l/api/") && !path.contains("..") && !path.contains("//") && !path.contains('#')
+}
+
+/// The script the web view runs for request `id`: a same-origin GET that
+/// doesn't follow redirects, whose status, content type and body are posted
+/// back through wry's IPC channel. `None` for a path that isn't the API.
+pub fn bridge_script(id: u64, path: &str) -> Option<String> {
+    if !is_api_path(path) {
+        return None;
+    }
+    // JSON-encoding the path makes it a safe JavaScript string literal.
+    let path = serde_json::to_string(path).ok()?;
+    Some(format!(
+        r#"(async () => {{
+  const reply = (status, type, body) => window.ipc.postMessage(JSON.stringify({{ id: {id}, status, type, body }}));
+  try {{
+    const r = await fetch({path}, {{ credentials: "same-origin", redirect: "manual", headers: {{ Accept: "application/json" }} }});
+    const type = r.headers.get("content-type") || "";
+    const body = r.status === 200 && type.toLowerCase().includes("json") ? await r.text() : "";
+    reply(r.type === "opaqueredirect" ? 302 : r.status, type, body);
+  }} catch (e) {{
+    reply(-1, "", String(e));
+  }}
+}})();"#
+    ))
+}
+
+/// A message from the web view: which request it answers, and the result.
+/// `None` for anything that isn't a well-formed reply.
+pub fn read_bridge_reply(message: &str) -> Option<(u64, Result<Value, BrightspaceError>)> {
+    if message.len() > MAX_RESPONSE_BYTES * 2 {
+        return None;
+    }
+    let v: Value = serde_json::from_str(message).ok()?;
+    let id = v.get("id")?.as_u64()?;
+    let status = v.get("status")?.as_i64()?;
+    let body = v.get("body").and_then(Value::as_str).unwrap_or_default();
+    if status < 0 {
+        return Some((
+            id,
+            Err(BrightspaceError::Network(body.chars().take(200).collect())),
+        ));
+    }
+    let status = u16::try_from(status).ok()?;
+    let result = judge(status, v.get("type").and_then(Value::as_str)).and_then(|()| {
+        if body.len() > MAX_RESPONSE_BYTES {
             return Err(BrightspaceError::Unexpected);
         }
-        let url = format!("https://{HOST}{path}");
-        let mut resp = self
-            .agent
-            .get(&url)
-            .header("Cookie", &self.cookie)
-            .header("Accept", "application/json")
-            .call()
-            .map_err(|e| BrightspaceError::Network(e.to_string()))?;
-        let content_type = resp
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        judge(resp.status().as_u16(), content_type.as_deref())?;
-        let body = resp
-            .body_mut()
-            .with_config()
-            .limit(MAX_RESPONSE_BYTES)
-            .read_to_string()
-            .map_err(|e| BrightspaceError::Network(e.to_string()))?;
-        serde_json::from_str(&body).map_err(|_| BrightspaceError::Unexpected)
-    }
+        serde_json::from_str(body).map_err(|_| BrightspaceError::Unexpected)
+    });
+    Some((id, result))
 }
 
 /// A checked session: the site's API versions and who is signed in.
@@ -658,14 +663,42 @@ mod tests {
     }
 
     #[test]
-    fn only_api_paths_are_requested() {
-        let cookies = SessionCookies {
-            session: "a".into(),
-            secure_session: "b".into(),
-        };
+    fn only_api_paths_get_a_script() {
+        assert!(bridge_script(1, "/d2l/api/versions/").is_some());
+        assert!(bridge_script(1, "https://evil.com/").is_none());
+        assert!(bridge_script(1, "/d2l/api/../../logout").is_none());
+        assert!(bridge_script(1, "//evil.com/d2l/api/").is_none());
+        // The path is a JSON string literal, so a quote can't break out.
+        let s = bridge_script(7, "/d2l/api/x?q=\"});alert(1);").unwrap();
+        assert!(s.contains(r#"fetch("/d2l/api/x?q=\"});alert(1);""#), "{s}");
+        assert!(s.contains("id: 7"));
+    }
+
+    #[test]
+    fn bridge_replies_are_judged_like_responses() {
+        let ok = r#"{"id": 3, "status": 200, "type": "application/json", "body": "{\"a\": 1}"}"#;
+        assert_eq!(read_bridge_reply(ok), Some((3, Ok(json!({"a": 1})))));
+        let login = r#"{"id": 4, "status": 200, "type": "text/html", "body": ""}"#;
         assert_eq!(
-            Http::new(&cookies).get("https://evil.com/"),
-            Err(BrightspaceError::Unexpected)
+            read_bridge_reply(login),
+            Some((4, Err(BrightspaceError::SessionExpired)))
         );
+        let redirect = r#"{"id": 5, "status": 302, "type": "", "body": ""}"#;
+        assert_eq!(
+            read_bridge_reply(redirect),
+            Some((5, Err(BrightspaceError::SessionExpired)))
+        );
+        let offline = r#"{"id": 6, "status": -1, "type": "", "body": "TypeError: Load failed"}"#;
+        assert!(matches!(
+            read_bridge_reply(offline),
+            Some((6, Err(BrightspaceError::Network(_))))
+        ));
+        let garbled = r#"{"id": 8, "status": 200, "type": "application/json", "body": "{"}"#;
+        assert_eq!(
+            read_bridge_reply(garbled),
+            Some((8, Err(BrightspaceError::Unexpected)))
+        );
+        assert_eq!(read_bridge_reply("not json"), None);
+        assert_eq!(read_bridge_reply(r#"{"status": 200}"#), None);
     }
 }

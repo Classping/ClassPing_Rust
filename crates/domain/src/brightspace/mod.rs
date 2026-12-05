@@ -8,6 +8,11 @@
 //! and exams, as well as grades) so a new student can set up a term from one
 //! sign-in.
 //!
+//! The student signs in inside a web view that ClassPing never reads
+//! cookies from: the signed-in page itself makes the read-only API calls and
+//! hands back their JSON (the same rule as the web's browser extension,
+//! "only accepts data, never cookies or access tokens").
+//!
 //! Everything here is pure. Times arrive from Brightspace as UTC instants;
 //! the caller passes `to_local`, the one conversion that needs the machine's
 //! time zone, so nothing here reads a clock or a zone.
@@ -75,66 +80,6 @@ pub fn may_open_in_sign_in(url: &str) -> bool {
     }
     url::Url::parse(url)
         .is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(is_trusted_sign_in_host))
-}
-
-/// The two D2L session cookies. Browser credentials: never part of the
-/// planner, backups, logs or cloud sync.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionCookies {
-    pub session: String,
-    pub secure_session: String,
-}
-
-impl SessionCookies {
-    pub const SESSION: &str = "d2lSessionVal";
-    pub const SECURE: &str = "d2lSecureSessionVal";
-
-    pub fn header(&self) -> String {
-        format!(
-            "{}={}; {}={}",
-            Self::SESSION,
-            self.session,
-            Self::SECURE,
-            self.secure_session
-        )
-    }
-
-    /// Both cookies, from `(name, value, domain)` triples as a web view lists
-    /// them. Only cookies scoped to the Brightspace host (or a parent of it)
-    /// count; `None` until the sign-in has set both.
-    pub fn pick<'a>(cookies: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>) -> Option<Self> {
-        let mut session = None;
-        let mut secure = None;
-        for (name, value, domain) in cookies {
-            let domain = domain.trim_start_matches('.').to_ascii_lowercase();
-            let scoped = domain.is_empty() || HOST == domain || HOST.ends_with(&format!(".{domain}"));
-            if !scoped || value.is_empty() {
-                continue;
-            }
-            match name {
-                Self::SESSION => session = Some(value.to_owned()),
-                Self::SECURE => secure = Some(value.to_owned()),
-                _ => {}
-            }
-        }
-        Some(Self {
-            session: session?,
-            secure_session: secure?,
-        })
-    }
-
-    /// The keychain form: one line, so one vault entry.
-    pub fn to_secret(&self) -> String {
-        format!("{}\n{}", self.session, self.secure_session)
-    }
-
-    pub fn from_secret(secret: &str) -> Option<Self> {
-        let (session, secure) = secret.split_once('\n')?;
-        (!session.is_empty() && !secure.is_empty()).then(|| Self {
-            session: session.to_owned(),
-            secure_session: secure.to_owned(),
-        })
-    }
 }
 
 /// One Brightspace course offering the student is enrolled in.
@@ -279,42 +224,6 @@ mod tests {
         assert!(!may_open_in_sign_in("http://courses.maine.edu/"));
         assert!(!may_open_in_sign_in("https://example.com/"));
         assert!(!may_open_in_sign_in("javascript:alert(1)"));
-    }
-
-    #[test]
-    fn cookies_need_both_values_on_the_brightspace_host() {
-        let picked = SessionCookies::pick([
-            ("d2lSessionVal", "a", "courses.maine.edu"),
-            ("d2lSecureSessionVal", "b", ".courses.maine.edu"),
-            ("other", "c", "courses.maine.edu"),
-        ]);
-        assert_eq!(
-            picked,
-            Some(SessionCookies {
-                session: "a".into(),
-                secure_session: "b".into()
-            })
-        );
-        assert_eq!(picked.unwrap().header(), "d2lSessionVal=a; d2lSecureSessionVal=b");
-        assert!(SessionCookies::pick([("d2lSessionVal", "a", "courses.maine.edu")]).is_none());
-        // A cookie for some other site with the same name is not ours.
-        assert!(
-            SessionCookies::pick([
-                ("d2lSessionVal", "a", "evil.com"),
-                ("d2lSecureSessionVal", "b", "evil.com"),
-            ])
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn cookies_round_trip_through_the_vault_form() {
-        let c = SessionCookies {
-            session: "s".into(),
-            secure_session: "t".into(),
-        };
-        assert_eq!(SessionCookies::from_secret(&c.to_secret()), Some(c));
-        assert_eq!(SessionCookies::from_secret("only-one"), None);
     }
 
     #[test]
