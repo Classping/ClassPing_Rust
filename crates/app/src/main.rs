@@ -2865,6 +2865,7 @@ fn apply_preview(s: &mut State) -> Result<usize, String> {
         classes: &classes,
         tasks: &tasks,
         notes: &[],
+        grades: &[],
         remove_class_ids: &removed_classes,
         remove_task_ids: &removed_tasks,
         profile: profile.as_ref(),

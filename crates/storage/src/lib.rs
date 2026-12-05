@@ -771,6 +771,9 @@ impl Database {
         for n in write.notes {
             write_note(&tx, n)?;
         }
+        for g in write.grades {
+            write_grade(&tx, g, now_ms)?;
+        }
         for id in write.remove_class_ids {
             for table in ["classes", "tasks", "notes", "grades"] {
                 let column = if table == "classes" { "id" } else { "class_id" };
@@ -805,6 +808,8 @@ pub struct ImportWrite<'a> {
     pub tasks: &'a [TaskItem],
     /// A handout's text, saved with its tasks.
     pub notes: &'a [Note],
+    /// A Brightspace import's grades, saved with the tasks they finish.
+    pub grades: &'a [GradeItem],
     pub remove_class_ids: &'a [String],
     pub remove_task_ids: &'a [String],
     pub profile: Option<&'a Profile>,
@@ -1894,6 +1899,50 @@ mod tests {
         assert_eq!(db.notes_all().unwrap(), vec![note]);
         assert_eq!(db.tasks().unwrap().len(), 1);
         assert_eq!(db.classes().unwrap()[0].extra["modality"], "online");
+    }
+
+    #[test]
+    fn a_brightspace_import_saves_grades_with_their_tasks_or_nothing() {
+        let mut db = Database::open_in_memory().unwrap();
+        let grade = GradeItem {
+            id: "g1".into(),
+            class_id: "bio".into(),
+            title: "Lab".into(),
+            score: 9.0,
+            max: 10.0,
+            weight: 1.0,
+            date: "2026-10-01".into(),
+            kind: None,
+            deleted_at: None,
+            task_id: Some("t1".into()),
+        };
+        // A task the schema refuses fails the whole import: no grade lands.
+        let mut bad = task("t1");
+        bad.estimate_minutes = Some(5000);
+        let failed = db.apply_import(
+            &ImportWrite {
+                classes: &[class("bio")],
+                tasks: std::slice::from_ref(&bad),
+                grades: std::slice::from_ref(&grade),
+                ..ImportWrite::default()
+            },
+            1,
+        );
+        assert!(failed.is_err());
+        assert!(db.grades_all().unwrap().is_empty());
+        assert!(db.classes().unwrap().is_empty());
+        db.apply_import(
+            &ImportWrite {
+                classes: &[class("bio")],
+                tasks: &[task("t1")],
+                grades: std::slice::from_ref(&grade),
+                ..ImportWrite::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert_eq!(db.grades_all().unwrap(), vec![grade]);
+        assert_eq!(db.tasks().unwrap().len(), 1);
     }
 
     #[test]
