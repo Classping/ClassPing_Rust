@@ -484,6 +484,12 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-05: `ci/warm-cache`: every CI and release run compiled from cold
+  (the cache restore found nothing: saves lived on PR and tag refs, which no
+  other ref may read, and filled the 10 GB limit). CI now also runs on main
+  and only main saves, under one `desktop` key that releases restore; PR Mac
+  previews build Apple Silicon only (`MACOS_ARCHES`); docs-only changes skip
+  CI. Checked locally: YAML parses, an arm64-only `package.sh` run.
 - 2026-12-05: On `feat/brightspace-import` (not merged): UMS Brightspace
   import, ported from iOS (D-014) and extended from grades to a whole
   semester. Domain rules in `domain::brightspace` (course titles, semester

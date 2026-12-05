@@ -73,7 +73,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
+      # Restore main's cache (ci.yml saves it after each merge); a tag can't
+      # read another tag's, and saving one here would only fill the storage.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop
+          save-if: false
       - name: Import the Developer ID certificate
         if: env.HAS_APPLE == 'true'
         env:
@@ -120,7 +125,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+      # Restore main's cache (ci.yml saves it after each merge); a tag can't
+      # read another tag's, and saving one here would only fill the storage.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop
+          save-if: false
       - run: cargo build --release -p classping-app
       - name: Sign the app
         if: env.HAS_AZURE == 'true'
