@@ -2343,6 +2343,50 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
 
 /// Settings: the form, the instant switches, and backups in and out.
 fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    window.on_open_web_import(|| {
+        let url = format!("{}/settings?section=import", web_base());
+        if let Err(error) = SystemLinkOpener.open(&url) {
+            eprintln!("could not open ClassPing import in the browser: {error}");
+        }
+    });
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_delete_semester_class(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(class) = s
+                    .classes
+                    .iter()
+                    .find(|class| class.id == id.as_str() && class.is_active())
+                else {
+                    return;
+                };
+                let name = class.name.clone();
+                let at = now_ms();
+                report(s.db.delete_class(id.as_str(), at));
+                report(s.reload());
+                refresh(&w, &s);
+                show_settings(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Class),
+                    label: format!("{name} deleted"),
+                    id: id.to_string(),
+                    at,
+                }
+            };
+            offer_undo(&w, &st, undo);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_sync_now(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            sync_tick(&w, &mut s);
+            show_settings(&w, &s);
+        });
+    }
     let act = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -2615,6 +2659,21 @@ fn export_backup(s: &State) -> Result<Option<PathBuf>, String> {
 
 fn show_settings(w: &AppWindow, s: &State) {
     let f = &s.settings;
+    w.set_semester_classes(model(
+        active_classes(s)
+            .iter()
+            .map(|class| SemesterClassRow {
+                id: class.id.clone().into(),
+                title: class.name.clone().into(),
+                initials: classping_domain::initials::class_initials(&class.name).into(),
+                detail: classping_domain::profile_hub::semester_class_detail(class).into(),
+                color_index: classping_domain::SubjectColor::ALL
+                    .iter()
+                    .position(|color| *color == class.color)
+                    .unwrap_or_default() as i32,
+            })
+            .collect(),
+    ));
     // `sync_detail` briefly reads auth too, so compute it before holding the
     // account guard rather than trying to lock the same mutex twice.
     let sync_detail = sync_detail(s);
@@ -2667,6 +2726,11 @@ fn show_settings(w: &AppWindow, s: &State) {
         scale_note: classping_domain::grade_form::scale_note(classping_domain::gpa::scale_id(&s.profile))
             .into(),
         signed_in: auth.credential.is_some(),
+        can_sync_now: s.scope != "anonymous"
+            && auth.credential.is_some()
+            && !auth.needs_adoption
+            && !auth.expired
+            && !s.planner_on_device,
         account_title: auth.account_title().into(),
         account_detail: auth.account_detail().into(),
         auth_action: auth.action_label().into(),
@@ -3561,6 +3625,9 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
             report(s.reload());
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
+                if s.screen == nav::Screen::Settings {
+                    show_settings(&w, &s);
+                }
             }
         }
     };

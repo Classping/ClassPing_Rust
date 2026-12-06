@@ -12,7 +12,7 @@ import { Paste } from "setup.slint";
 import { Handout } from "handout.slint";
 import { Brightspace } from "brightspace.slint";
 import { ProfileMore, QuietTimes, CalendarBody, UndoRestore, ClearBody, EmailBody, ReviewBody, DeleteBody } from "profile_more.slint";
-import { AppearanceSwatches, GroupLabel, GroupRow, PastelTile, ProfileHero, StudentPass } from "profile.slint";
+import { GroupLabel, GroupRow, StudentPass } from "profile.slint";
 import { SheetFrame } from "sheets.slint";
 import { Chip, Field, FormError, Toggle } from "forms.slint";
 
@@ -39,6 +39,7 @@ export struct SettingsData {
     // The line under a built-in scale.
     scale-note: string,
     signed-in: bool,
+    can-sync-now: bool,
     account-title: string,
     account-detail: string,
     auth-action: string,
@@ -90,6 +91,7 @@ export struct SettingsData {
 
 export struct FeedRow { id: string, label: string, detail: string }
 export struct ImportChoiceRow { key: string, title: string, detail: string, on: bool }
+export struct SemesterClassRow { id: string, title: string, initials: string, detail: string, color-index: int }
 
 // One band of a custom grading scale, as typed.
 export struct BandRow {
@@ -250,43 +252,25 @@ component Card inherits GlassCard {
     }
 }
 
-// The semester at a glance, on charcoal in both themes (iOS
-// SemesterOverviewCard): its name and week, a bar, and its three dates.
-component SemesterCard inherits Rectangle {
+// The saved semester's timeline. Dates and progress come from domain::profile_hub.
+component SemesterCard inherits GlassCard {
     in property <SettingsData> data;
-    border-radius: Theme.radius-hero;
-    background: Theme.slate-card;
-    border-width: Theme.dark ? 1px : 0px;
-    border-color: Theme.glass-border;
-    min-height: col.preferred-height;
-    accessible-role: text;
-    accessible-label: root.data.term-title + ", " + root.data.term-week + ". " + root.data.sem-summary;
-    col := VerticalLayout {
+    VerticalLayout {
         padding: 24px;
         spacing: 14px;
         HorizontalLayout {
-            spacing: 12px;
-            Text { text: root.data.term-title; font-size: 22px; font-weight: 700; letter-spacing: -0.44px; color: Theme.on-slate; overflow: elide; horizontal-stretch: 1; }
-            Text { text: root.data.term-week; font-size: 15px; font-weight: 700; color: Theme.brand-bright; vertical-alignment: center; }
+            Text { text: "TIMELINE"; font-size: 12.5px; font-weight: 700; letter-spacing: 1.2px; color: Theme.muted; horizontal-stretch: 1; }
+            Text { text: root.data.term-week; font-size: 16px; font-weight: 700; color: Theme.ink; }
         }
         Rectangle {
-            height: 10px;
-            border-radius: 5px;
-            background: Theme.slate-track;
-            if root.data.has-term: Rectangle {
-                x: 0;
-                width: max(10px, parent.width * clamp(root.data.term-fraction, 0, 1));
-                border-radius: 5px;
-                background: Theme.brand;
-            }
+            height: 12px; border-radius: 6px; background: Theme.brand-soft;
+            Rectangle { width: parent.width * clamp(root.data.term-fraction, 0, 1); height: parent.height; border-radius: 6px; background: Theme.brand; }
         }
         HorizontalLayout {
-            spacing: 8px;
-            Text { text: root.data.sem-start; font-size: 13px; color: Theme.on-slate-soft; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
-            Text { text: root.data.sem-finals; font-size: 13px; color: Theme.on-slate-soft; horizontal-alignment: center; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
-            Text { text: root.data.sem-end; font-size: 13px; color: Theme.on-slate-soft; horizontal-alignment: right; horizontal-stretch: 1; preferred-width: 0px; overflow: elide; }
+            Text { text: "START · " + root.data.sem-start; font-size: 13px; color: Theme.muted; horizontal-stretch: 1; }
+            Text { text: "END · " + root.data.sem-end; font-size: 13px; color: Theme.muted; horizontal-alignment: right; }
         }
-        Text { text: root.data.sem-summary; font-size: 15px; font-weight: 600; color: Theme.on-slate; wrap: word-wrap; }
+        Text { text: root.data.sem-summary; font-size: 15px; color: Theme.ink; wrap: word-wrap; }
     }
 }
 
@@ -313,102 +297,88 @@ component SavedNote inherits HorizontalLayout {
     Text { text: root.text; font-size: 14px; font-weight: 600; color: Theme.good-ink; vertical-alignment: center; wrap: word-wrap; }
 }
 
-// One of the hub's tiles, as data, so the 2 × 2 grid and the row of four
-// draw from the same list.
-struct HubTile {
-    key: string,
-    icon: IconName,
-    title: string,
-    value: string,
-    caption: string,
-    tint: color,
+component HubPass inherits StudentPass {
+    in property <SettingsData> data;
+    in property <image> photo;
+    in property <bool> photo-present;
+    callback open-profile();
+    callback sync-now();
+    max-height: 270px;
+    name: data.username;
+    term-name: data.term-name;
+    status: data.sync-label;
+    status-good: data.sync-good;
+    can-save-now: data.can-sync-now;
+    avatar-image: photo;
+    has-avatar: photo-present;
+    initials: data.initials;
+    save-now => { root.sync-now(); }
+    edit-profile => { root.open-profile(); }
+    pick-avatar => { root.open-profile(); }
 }
 
-component HubTileView inherits PastelTile {
-    in property <HubTile> tile;
-    in property <string> shown;
-    icon: tile.icon;
-    title: tile.title;
-    value: tile.value;
-    caption: tile.caption;
-    tint: tile.tint;
-    selected: tile.key == shown;
-    // The same starting width for every tile, so stretching keeps a row even
-    // whatever each one's text measures.
-    preferred-width: 120px;
-    horizontal-stretch: 1;
-    if root.tile.key == "appearance": AppearanceSwatches { }
+component HubDestinations inherits VerticalLayout {
+    in property <SettingsData> data;
+    callback open(string);
+    spacing: 22px;
+    VerticalLayout {
+        spacing: 10px;
+        GroupLabel { text: "SCHOOL"; }
+        GlassCard { VerticalLayout {
+            GroupRow { icon: IconName.calendar; title: "Semester"; detail: "Term dates & finals"; last: true; clicked => { root.open("semester"); } }
+        } }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        GroupLabel { text: "PREFERENCES"; }
+        GlassCard { VerticalLayout {
+            GroupRow { icon: IconName.palette; title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.open("appearance"); } }
+            GroupRow { icon: IconName.alarm; title: "Reminders"; detail: "Quiet hours, nudges & email"; last: true; clicked => { root.open("reminders"); } }
+        } }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        GroupLabel { text: "DATA & FEEDBACK"; }
+        GlassCard { VerticalLayout {
+            GroupRow { icon: IconName.tray; title: "Your data"; detail: "Backup, restore & account"; clicked => { root.open("data"); } }
+            GroupRow { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.open("import"); } }
+            GroupRow { icon: IconName.info; title: "About & updates"; detail: root.data.version; last: true; clicked => { root.open("about"); } }
+        } }
+    }
+    Text { text: "ClassPing " + root.data.version; font-size: 13px; color: Theme.muted; }
 }
 
-// Where you stand: the hero, the four things changed most, then the rest.
-// `wide` stacks it into a 380px column beside the open section.
 component ProfileHub inherits VerticalLayout {
     in property <SettingsData> data;
     in property <image> avatar-image;
     in property <bool> has-avatar;
     in property <bool> wide;
-    // The section on show beside the hub (wide only), to mark it.
     in property <string> shown;
     callback open(string);
-    property <[HubTile]> tiles: [
-        { key: "grades", icon: IconName.cap, title: "Grades & GPA", value: root.data.gpa-value, caption: root.data.gpa-caption, tint: Theme.brand-wash },
-        { key: "semester", icon: IconName.calendar, title: "Term & finals", value: root.data.finals-value, caption: root.data.finals-caption, tint: Theme.tile-sage },
-        { key: "appearance", icon: IconName.palette, title: "Appearance", value: "", caption: (root.data.dark ? "Dark" : "Light") + " \u{00B7} " + (root.data.ocean ? "Ocean" : "Baby Pink"), tint: Theme.tile-lavender },
-        { key: "reminders", icon: IconName.alarm, title: "Reminders", value: root.data.reminders-value, caption: root.data.reminders-caption, tint: Theme.tile-butter },
-    ];
-    property <string> marked: root.wide ? root.shown : "";
-    spacing: 16px;
-    // A long section beside it (Account) must not stretch the tiles.
-    alignment: start;
-    ProfileHero {
-        name: root.data.username;
-        line: root.data.hero-line;
-        term-title: root.data.term-title;
-        term-week: root.data.term-week;
-        term-fraction: root.data.term-fraction;
-        has-term: root.data.has-term;
-        avatar-image: root.avatar-image;
-        has-avatar: root.has-avatar;
-        initials: root.data.initials;
-        horizontal: !root.wide;
-        selected: root.marked == "account";
-        clicked => { root.open("account"); }
-        set-dates => { root.open("semester"); }
-    }
-    if root.wide: VerticalLayout {
-        spacing: 16px;
-        HorizontalLayout {
-            spacing: 16px;
-            for t in [root.tiles[0], root.tiles[1]]: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
-        }
-        HorizontalLayout {
-            spacing: 16px;
-            for t in [root.tiles[2], root.tiles[3]]: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
-        }
-    }
-    if !root.wide: HorizontalLayout {
-        spacing: 16px;
-        for t in root.tiles: HubTileView { tile: t; shown: root.marked; clicked => { root.open(t.key); } }
-    }
-    Rectangle { height: 4px; }
-    HorizontalLayout {
-        padding-left: 6px;
-        GroupLabel { text: "DATA & MORE"; }
-    }
-    GlassCard {
-        border-radius: 22px;
+    callback save-now();
+    spacing: 24px;
+    if root.wide: HorizontalLayout {
+        min-width: 1080px;
+        spacing: 28px;
+        alignment: start;
         VerticalLayout {
-            padding: 4px;
-            GroupRow { icon: IconName.tray; title: "Your data"; detail: "Backup & restore"; selected: root.marked == "data"; clicked => { root.open("data"); } }
-            GroupRow { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; selected: root.marked == "import"; clicked => { root.open("import"); } }
-            GroupRow { icon: IconName.trash; title: "Recently Deleted"; detail: "Bring back what you removed"; clicked => { root.open("trash"); } }
-            GroupRow { icon: IconName.info; title: "About & updates"; aside: root.data.version; last: true; clicked => { root.open("about"); } }
+            min-width: 500px;
+            horizontal-stretch: 1;
+            spacing: 16px;
+            HubPass { min-width: 500px; data: root.data; photo: root.avatar-image; photo-present: root.has-avatar; open-profile => { root.open("account"); } sync-now => { root.save-now(); } }
         }
+        HubDestinations { min-width: 500px; horizontal-stretch: 1; data: root.data; open(key) => { root.open(key); } }
+    }
+    if !root.wide: VerticalLayout {
+        spacing: 24px;
+        HubPass { data: root.data; photo: root.avatar-image; photo-present: root.has-avatar; open-profile => { root.open("account"); } sync-now => { root.save-now(); } }
+        HubDestinations { data: root.data; open(key) => { root.open(key); } }
     }
 }
 
 export component SettingsScreen inherits Rectangle {
     in property <SettingsData> data;
+    in property <[SemesterClassRow]> semester-classes;
     in property <image> avatar-image;
     in property <bool> has-avatar;
     in property <[BandRow]> scale-rows;
@@ -425,6 +395,7 @@ export component SettingsScreen inherits Rectangle {
     callback scale-start(string);
     callback field(string, string);
     callback save();
+    callback save-now();
     callback archive-term(string);
     callback pick-avatar();
     callback remove-avatar();
@@ -436,6 +407,9 @@ export component SettingsScreen inherits Rectangle {
     callback set-accent(bool);
     callback open-about();
     callback open-grades();
+    callback add-class();
+    callback edit-class(string);
+    callback delete-class(string);
     callback export();
     callback import();
     callback open-trash();
@@ -447,6 +421,7 @@ export component SettingsScreen inherits Rectangle {
     callback storage(bool);
     callback import-ics();
     callback import-csv();
+    callback open-web-import();
     callback import-url(string);
     callback import-feed();
     callback import-toggle(string);
@@ -457,22 +432,20 @@ export component SettingsScreen inherits Rectangle {
     callback feed-remove(string);
     // "" is the hub. Owned by AppWindow so Esc and ⌘[ (Rust) can go back.
     in-out property <string> section: "";
-    // A wide window always shows a section beside the hub: Appearance until
-    // you pick one, rather than a second copy of your photo (Account).
-    property <string> shown: root.section == "" && root.wide ? "appearance" : root.section;
+    property <string> shown: root.section;
     // "Start a new term" asks for the term's name first.
     property <bool> archiving: false;
     property <string> archive-name;
-    property <bool> show-hub: root.wide || root.section == "";
+    property <bool> show-hub: root.section == "";
 
     pure function title-of(key: string) -> string {
-        key == "account" ? "Account"
+        key == "account" ? "Edit profile"
             : key == "grades" ? "Grades & GPA"
-            : key == "semester" ? "Term & finals"
+            : key == "semester" ? "Semester"
             : key == "appearance" ? "Appearance"
             : key == "reminders" ? "Reminders"
             : key == "data" ? "Your data"
-            : key == "import" ? "Import"
+            : key == "import" ? "Import from your school"
             : "Profile"
     }
 
@@ -482,10 +455,10 @@ export component SettingsScreen inherits Rectangle {
             padding: root.wide ? 40px : 32px;
             spacing: 22px;
             alignment: start;
-            if root.show-hub: Text { text: "Profile"; font-size: 34px; font-weight: 700; letter-spacing: -0.68px; color: Theme.ink; }
-            // Narrow: the section has replaced the hub, iOS-style, with a way back.
-            if !root.show-hub: HorizontalLayout {
-                spacing: 14px;
+            if root.show-hub: Text { text: "Profile"; font-size: 40px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
+            // Sections replace the hub and keep a clear route back.
+            if !root.show-hub: VerticalLayout {
+                spacing: 12px;
                 alignment: start;
                 PillButton {
                     text: "Profile";
@@ -493,23 +466,23 @@ export component SettingsScreen inherits Rectangle {
                     icon: IconName.back;
                     kind: PillKind.soft;
                     height: 36px;
+                    max-width: 120px;
                     font-size: 14px;
-                    y: (parent.height - self.height) / 2;
                     clicked => { root.section = ""; }
                 }
-                Text { text: root.title-of(root.shown); font-size: 30px; font-weight: 700; letter-spacing: -0.6px; color: Theme.ink; vertical-alignment: center; }
+                Text { text: root.title-of(root.shown); font-size: 40px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
             }
             HorizontalLayout {
                 spacing: 28px;
                 if root.show-hub: ProfileHub {
-                    min-width: root.wide ? 380px : 0px;
-                    max-width: root.wide ? 380px : 100000px;
-                    horizontal-stretch: root.wide ? 0 : 1;
+                    min-width: root.wide ? 1080px : 0px;
+                    horizontal-stretch: 1;
                     data: root.data;
                     avatar-image: root.avatar-image;
                     has-avatar: root.has-avatar;
                     wide: root.wide;
                     shown: root.shown;
+                    save-now => { root.save-now(); }
                     open(key) => {
                         if key == "trash" {
                             root.open-trash();
@@ -522,7 +495,7 @@ export component SettingsScreen inherits Rectangle {
                 }
                 if root.shown != "": VerticalLayout {
                     horizontal-stretch: 1;
-                    max-width: 760px;
+                    max-width: 1080px;
                     spacing: 16px;
                     alignment: start;
                     if root.data.error != "": FormError { message: root.data.error; }
@@ -530,6 +503,8 @@ export component SettingsScreen inherits Rectangle {
                     // ── Account: the pass, your name, and how you're signed in
                     if root.shown == "account": StudentPass {
                         name: root.data.username;
+                        editing: true;
+                        draft-name: root.data.username;
                         term-name: root.data.term-name;
                         status: root.data.sync-label;
                         status-good: root.data.sync-good;
@@ -538,23 +513,10 @@ export component SettingsScreen inherits Rectangle {
                         initials: root.data.initials;
                         pick-avatar => { root.pick-avatar(); }
                         remove-avatar => { root.remove-avatar(); }
+                        name-edited(t) => { root.field("username", t); }
+                        save-name => { root.save(); }
                     }
-                    if root.shown == "account": Card {
-                        title: "You";
-                        hint: "The name on your Student Pass and in Today's greeting.";
-                        Field {
-                            label: "Your name";
-                            placeholder: "What should ClassPing call you?";
-                            text: root.data.username;
-                            edited(t) => { root.field("username", t); }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: 14px;
-                            PillButton { text: "Save"; clicked => { root.save(); } }
-                            if root.data.status != "": SavedNote { text: root.data.status; }
-                        }
-                    }
+                    if root.shown == "account" && root.data.status != "": SavedNote { text: root.data.status; }
                     if root.shown == "account": Card {
                         title: "Account";
                         hint: root.data.account-detail;
@@ -611,56 +573,10 @@ export component SettingsScreen inherits Rectangle {
                                 PillButton { text: "Bring device planner"; kind: PillKind.soft; clicked => { root.adopt(true); } }
                             }
                         }
-                        if root.data.signed-in && !root.data.needs-adoption: VerticalLayout {
-                            spacing: 12px;
-                            CapsLabel { text: "PLANNER STORAGE ON THIS DEVICE"; }
-                            PillPicker {
-                                label: "Planner storage";
-                                options: [
-                                    { title: "Sync across devices", fill: Theme.input, ink: Theme.ink },
-                                    { title: "This device only", fill: Theme.input, ink: Theme.ink },
-                                ];
-                                selected: root.data.planner-on-device ? 1 : 0;
-                                choose(i) => { root.storage(i == 1); }
-                            }
-                        }
                         if root.data.sync-detail != "": Text { text: root.data.sync-detail; font-size: 13.5px; color: Theme.muted-2; wrap: word-wrap; }
                         if root.data.auth-error != "": FormError { message: root.data.auth-error; }
-                        // Set apart at the bottom: the one action you can't undo here.
-                        if root.data.signed-in: Rectangle { height: 1px; background: Theme.line; }
-                        if root.data.signed-in: HorizontalLayout {
-                            alignment: start;
-                            Pressable {
-                                label: "Sign out";
-                                height: 36px;
-                                min-width: sign-out-text.preferred-width + 24px;
-                                border-radius: 18px;
-                                focus-radius: 18px;
-                                background: self.hovered ? Theme.danger.with-alpha(0.12) : transparent;
-                                clicked => { root.sign-out(); }
-                                sign-out-text := Text { text: "Sign out"; font-size: 15px; font-weight: 600; color: Theme.danger-ink; }
-                            }
-                        }
                     }
 
-                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
-                        title: "Email";
-                        icon: IconName.mail;
-                        hint: "What ClassPing sends to your inbox. Separate from the reminders on this computer.";
-                        EmailBody { }
-                    }
-                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
-                        title: "Rate ClassPing";
-                        icon: IconName.star;
-                        hint: "Enjoying the app? Drop a rating.";
-                        ReviewBody { }
-                    }
-                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
-                        title: "Delete account";
-                        icon: IconName.trash;
-                        danger: true;
-                        DeleteBody { }
-                    }
 
                     // ── Grades & GPA
                     if root.shown == "grades": Card {
@@ -700,90 +616,88 @@ export component SettingsScreen inherits Rectangle {
                         }
                     }
 
-                    // ── Term & finals
-                    if root.shown == "semester": SemesterCard { data: root.data; }
+                    // ── Semester
                     if root.shown == "semester": Card {
-                        title: "Dates";
-                        hint: "Your classes only appear inside the semester's dates. Finals follow the semester's end until you pick a date of your own.";
+                        title: "SEMESTER";
                         Field {
-                            label: "Current term (optional)";
+                            label: "Current term";
                             placeholder: "e.g. Fall 2026";
                             text: root.data.term-name;
                             edited(t) => { root.field("term-name", t); }
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Field {
-                                label: "Classes start";
-                                has-dot: true;
-                                dot: Theme.brand;
-                                placeholder: "YYYY-MM-DD";
-                                text: root.data.term-start;
-                                edited(t) => { root.field("term-start", t); }
-                            }
-                            Field {
-                                label: "Finals begin";
-                                has-dot: true;
-                                dot: Theme.brand-bright;
-                                placeholder: "YYYY-MM-DD";
-                                text: root.data.finals;
-                                edited(t) => { root.field("finals", t); }
-                            }
-                            Field {
-                                label: "Semester ends";
-                                has-dot: true;
-                                dot: Theme.ink;
-                                placeholder: "YYYY-MM-DD";
-                                text: root.data.term-end;
-                                edited(t) => { root.field("term-end", t); }
-                            }
+                            Field { label: "Semester starts"; placeholder: "YYYY-MM-DD"; text: root.data.term-start; edited(t) => { root.field("term-start", t); } }
+                            Field { label: "Semester ends"; placeholder: "YYYY-MM-DD"; text: root.data.term-end; edited(t) => { root.field("term-end", t); } }
                         }
-                        Footnote { text: "Week numbers and exam countdowns use these dates."; }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: 14px;
-                            PillButton { text: "Save"; clicked => { root.save(); } }
+                        Footnote { text: "Your classes only appear inside this window, on Today, on the week grid, and in the calendar you export."; }
+                        Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.input;
+                            Rectangle { width: parent.width * clamp(root.data.term-fraction, 0, 1); height: parent.height; border-radius: 4px; background: Theme.brand; }
+                        }
+                        Footnote { text: root.data.term-week == "" ? "Add both dates to see your progress." : root.data.term-week + " · " + root.data.sem-summary; }
+                        HorizontalLayout { alignment: start; spacing: 12px;
+                            PillButton { text: "Save semester"; clicked => { root.save(); } }
                             if root.data.status != "": SavedNote { text: root.data.status; }
                         }
-                    }
-
-                    if root.shown == "semester" && root.data.active-classes > 0: Card {
-                        title: "Start a new term";
-                        icon: IconName.calendar;
-                        hint: "Finished the semester? Archive " + root.data.active-classes + (root.data.active-classes == 1 ? " class" : " classes") + " to clear your timetable. Grades stay, under that past term.";
-                        if !root.archiving: HorizontalLayout {
-                            alignment: start;
-                            PillButton {
-                                text: "Start a new term";
-                                kind: PillKind.soft;
-                                clicked => {
-                                    root.archive-name = root.data.term-name;
-                                    root.archiving = true;
-                                }
-                            }
+                        if root.data.active-classes > 0: Rectangle { height: 1px; background: Theme.line; }
+                        if root.data.active-classes > 0: Footnote {
+                            text: "Finished the semester? Archive these " + root.data.active-classes + (root.data.active-classes == 1 ? " class" : " classes") + " to clear your timetable. Their grades stay on the Grades screen under the term name.";
+                        }
+                        if root.data.active-classes > 0 && !root.archiving: PillButton {
+                            text: "Start a new term";
+                            kind: PillKind.soft;
+                            clicked => { root.archive-name = root.data.term-name; root.archiving = true; }
                         }
                         if root.archiving: VerticalLayout {
                             spacing: 12px;
-                            Field {
-                                label: "Name this term";
-                                placeholder: "e.g. Fall 2026";
-                                text: root.archive-name;
-                                edited(t) => { root.archive-name = t; }
-                            }
-                            HorizontalLayout {
-                                alignment: start;
-                                spacing: 10px;
+                            Field { label: "Name this term"; placeholder: "e.g. Fall 2026"; text: root.archive-name; edited(t) => { root.archive-name = t; } }
+                            HorizontalLayout { spacing: 10px; alignment: start;
                                 PillButton { text: "Cancel"; kind: PillKind.soft; clicked => { root.archiving = false; } }
-                                PillButton {
-                                    text: "Archive";
-                                    enabled: root.archive-name != "";
-                                    clicked => {
-                                        root.archive-term(root.archive-name);
-                                        root.archiving = false;
-                                    }
-                                }
+                                PillButton { text: "Archive"; enabled: root.archive-name != ""; clicked => { root.archive-term(root.archive-name); root.archiving = false; } }
                             }
                         }
+                    }
+                    if root.shown == "semester": SemesterCard { data: root.data; }
+                    if root.shown == "semester": HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: "Classes this semester"; font-size: 23px; font-weight: 700; color: Theme.ink; horizontal-stretch: 1; }
+                        PillButton { text: "Add a class"; kind: PillKind.soft; clicked => { root.add-class(); } }
+                    }
+                    if root.shown == "semester": GlassCard {
+                        VerticalLayout {
+                            if root.semester-classes.length == 0: Text {
+                                text: "No classes this semester yet. Add one to build your timetable.";
+                                font-size: 15px; color: Theme.muted; wrap: word-wrap;
+                            }
+                            for class[i] in root.semester-classes: VerticalLayout {
+                                HorizontalLayout {
+                                    padding: 16px;
+                                    spacing: 14px;
+                                    Rectangle {
+                                        width: 44px; height: 44px; border-radius: 13px;
+                                        background: Theme.subject-bg(class.color-index);
+                                        Text { text: class.initials; font-size: 16px; font-weight: 700; color: Theme.subject-text(class.color-index); }
+                                    }
+                                    VerticalLayout { horizontal-stretch: 1; spacing: 3px;
+                                        Text { text: class.title; font-size: 16px; font-weight: 700; color: Theme.ink; overflow: elide; }
+                                        Text { text: class.detail; font-size: 14px; color: Theme.muted; overflow: elide; }
+                                    }
+                                    IconButton { icon: IconName.pencil; label: "Edit " + class.title; tint: Theme.brand-ink; fill: Theme.brand-soft; clicked => { root.edit-class(class.id); } }
+                                    IconButton { icon: IconName.trash; label: "Delete " + class.title; tint: Theme.danger-ink; fill: Theme.danger-soft; clicked => { root.delete-class(class.id); } }
+                                }
+                                if i < root.semester-classes.length - 1: Rectangle { height: 1px; background: Theme.line; }
+                            }
+                        }
+                    }
+                    if root.shown == "semester": Card {
+                        title: "Days to finals";
+                        Field { label: "Finals begin"; placeholder: "YYYY-MM-DD"; text: root.data.finals; edited(t) => { root.field("finals", t); } }
+                        Text { text: root.data.finals-value; font-size: 40px; font-weight: 700; color: Theme.brand-ink; }
+                        Footnote { text: root.data.finals-caption; }
+                        HorizontalLayout { alignment: start; PillButton { text: "Save finals date"; kind: PillKind.soft; clicked => { root.save(); } } }
                     }
 
                     // ── Appearance
@@ -823,10 +737,28 @@ export component SettingsScreen inherits Rectangle {
                             choose(i) => { root.attention(i == 1 ? 4 : 3); }
                         }
                         Footnote { text: "How far ahead Today looks for work due soon."; }
+                        Rectangle { height: 4px; }
+                        Toggle {
+                            icon: IconName.power;
+                            text: "Open ClassPing at login";
+                            hint: "Keeps desktop reminders available after you close the window.";
+                            on: root.data.open-at-login;
+                            clicked => { root.open-at-login(!root.data.open-at-login); }
+                        }
                     }
 
                     // ── Reminders
                     if root.shown == "reminders": Card {
+                        title: "Reminders";
+                        Toggle {
+                            icon: IconName.chat;
+                            text: "After-class nudge";
+                            hint: "When a class ends, ask whether it came with an assignment.";
+                            on: root.data.post-class;
+                            clicked => { root.reminders-post-class(!root.data.post-class); }
+                        }
+                        Footnote { text: root.data.post-class ? "On, at the moment a class ends on this computer." : "Off, no after-class nudge on this computer."; }
+                        Rectangle { height: 1px; background: Theme.line; }
                         Toggle {
                             icon: IconName.moon;
                             text: "Quiet hours";
@@ -835,22 +767,11 @@ export component SettingsScreen inherits Rectangle {
                             clicked => { root.reminders-quiet(!root.data.quiet-hours); }
                         }
                         QuietTimes { }
-                        Rectangle { height: 1px; background: Theme.line; }
-                        Toggle {
-                            icon: IconName.chat;
-                            text: "Ask about homework after class";
-                            hint: "A gentle nudge when a class ends, so new work gets written down.";
-                            on: root.data.post-class;
-                            clicked => { root.reminders-post-class(!root.data.post-class); }
-                        }
-                        Rectangle { height: 1px; background: Theme.line; }
-                        Toggle {
-                            icon: IconName.power;
-                            text: "Open ClassPing at login";
-                            hint: "Closing the window keeps ClassPing in the menu bar or tray so reminders still arrive. Quit from its icon.";
-                            on: root.data.open-at-login;
-                            clicked => { root.open-at-login(!root.data.open-at-login); }
-                        }
+                    }
+                    if root.shown == "reminders" && root.data.signed-in && !root.data.needs-adoption: Card {
+                        title: "Email";
+                        hint: "Choose which ClassPing emails arrive in your inbox.";
+                        EmailBody { }
                     }
 
                     if root.shown == "reminders": Card {
@@ -861,7 +782,14 @@ export component SettingsScreen inherits Rectangle {
                     }
 
                     // ── Your data
-                    if root.shown == "data": Card {
+                    if root.shown == "data": HubPass {
+                        data: root.data;
+                        photo: root.avatar-image;
+                        photo-present: root.has-avatar;
+                        open-profile => { root.section = "account"; }
+                        sync-now => { root.save-now(); }
+                    }
+                    if root.shown == "data" || root.shown == "account": Card {
                         title: "Backup & restore";
                         icon: IconName.tray;
                         hint: "A backup is a file you keep: it holds every class, task, grade and note, and the web app reads it too. Sign-in details aren't in it.";
@@ -875,11 +803,20 @@ export component SettingsScreen inherits Rectangle {
                         if root.data.status != "": SavedNote { text: root.data.status; }
                         if ProfileMore.data.can-undo-restore: UndoRestore { }
                     }
-                    if root.shown == "data": Card {
+                    if root.shown == "data" || root.shown == "account": Card {
                         title: "Clear all data";
                         icon: IconName.trash;
                         danger: true;
                         ClearBody { back-up => { root.export(); } }
+                    }
+                    if root.shown == "account" && root.data.signed-in: Card {
+                        title: "Sign out";
+                        PillButton { text: "Sign out"; kind: PillKind.danger; clicked => { root.sign-out(); } }
+                    }
+                    if root.shown == "account" && root.data.signed-in && !root.data.needs-adoption: Card {
+                        title: "Delete account";
+                        danger: true;
+                        DeleteBody { }
                     }
 
                     // ── Import
@@ -887,13 +824,11 @@ export component SettingsScreen inherits Rectangle {
                         title: "Import your schedule";
                         icon: IconName.calendar;
                         hint: "Review before anything is added. Calendar refreshes only own schedule fields, so your colours, notes and completed work stay yours.";
-                        HorizontalLayout {
-                            spacing: 10px;
-                            alignment: start;
-                            PillButton { text: "Choose ICS"; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
-                            PillButton { text: "Choose CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
-                            PillButton { text: "Paste timetable"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { Paste.open(); } }
-                        }
+                        PillButton { text: "Paste a timetable"; enabled: !root.data.import-busy; clicked => { Paste.open(); } }
+                        PillButton { text: "Import a screenshot or PDF in browser"; kind: PillKind.soft; clicked => { root.open-web-import(); } }
+                        PillButton { text: "Scan a syllabus for deadlines"; kind: PillKind.soft; clicked => { Handout.open(); } }
+                        PillButton { text: "Connect Google Classroom in browser"; kind: PillKind.soft; clicked => { root.open-web-import(); } }
+                        Footnote { text: "Browser imports sync to this app after you review and add them there."; }
                         if root.data.signed-in: VerticalLayout {
                             spacing: 10px;
                             Field {
@@ -934,6 +869,9 @@ export component SettingsScreen inherits Rectangle {
                         }
                         if root.data.import-error != "": FormError { message: root.data.import-error; }
                         if root.data.import-status != "": SavedNote { text: root.data.import-status; }
+                        Rectangle { height: 1px; background: Theme.line; }
+                        PillButton { text: "Upload an .ics file"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-ics(); } }
+                        PillButton { text: "Upload a schedule CSV"; kind: PillKind.soft; enabled: !root.data.import-busy; clicked => { root.import-csv(); } }
                     }
                     if root.shown == "import": Card {
                         title: "UMS Brightspace";

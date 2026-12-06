@@ -11,6 +11,7 @@
 use chrono::NaiveDate;
 
 use crate::deadline::{format_minutes, month_short};
+use crate::model::ClassItem;
 use crate::reminders::QuietHours;
 use crate::term::{Phase, term_progress};
 use chrono::Datelike;
@@ -179,6 +180,54 @@ pub fn semester(
         } else {
             parts.join(" · ")
         },
+    }
+}
+
+/// Course line for the semester list in web `app/(app)/settings/page.tsx`.
+/// A self-paced course has no meeting time to imply.
+pub fn semester_class_detail(class: &ClassItem) -> String {
+    if class.async_online {
+        return "Online, self-paced".into();
+    }
+    let days = class
+        .days
+        .iter()
+        .map(|day| day.short_name())
+        .collect::<Vec<_>>()
+        .join("/");
+    if days.is_empty() {
+        return "No meeting days set".into();
+    }
+    let mut line = format!(
+        "{days} {}–{}",
+        format_minutes(u32::from(class.start)),
+        format_minutes(u32::from(class.end))
+    );
+    if let Some(room) = class.room.as_deref().filter(|room| !room.trim().is_empty()) {
+        line.push_str(" · ");
+        line.push_str(room);
+    }
+    line
+}
+
+#[cfg(test)]
+mod semester_class_tests {
+    use super::*;
+    use crate::model::DayIndex;
+
+    #[test]
+    fn meeting_line_and_self_paced_class() {
+        let mut class = ClassItem::new("a", "Linear Algebra");
+        class.days = vec![DayIndex::new(1).unwrap(), DayIndex::new(3).unwrap()];
+        class.start = 11 * 60;
+        class.end = 12 * 60 + 40;
+        class.room = Some("Payson Smith 211".into());
+        assert_eq!(
+            semester_class_detail(&class),
+            "Tue/Thu 11:00 AM–12:40 PM · Payson Smith 211"
+        );
+        class.async_online = true;
+        assert_eq!(semester_class_detail(&class), "Online, self-paced");
     }
 }
 
