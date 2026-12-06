@@ -7,6 +7,7 @@
 
 import { Theme } from "theme.slint";
 import { HeroCard, Icon, IconName, PillButton, PillKind, Pressable } from "components.slint";
+import { TextBox } from "fields.slint";
 
 // The round photo or initial with a white ring, on the hero gradient.
 component HeroAvatar inherits Rectangle {
@@ -295,8 +296,15 @@ export component StudentPass inherits Rectangle {
     in property <image> avatar-image;
     in property <bool> has-avatar;
     in property <string> initials;
+    in property <bool> editing;
+    in property <string> draft-name;
+    in property <bool> can-save-now: true;
     callback pick-avatar();
     callback remove-avatar();
+    callback name-edited(string);
+    callback save-name();
+    callback edit-profile();
+    callback save-now();
     border-radius: 28px;
     background: Theme.hero-grad;
     drop-shadow-blur: 30px;
@@ -353,7 +361,7 @@ export component StudentPass inherits Rectangle {
                 alignment: center;
                 spacing: 6px;
                 horizontal-stretch: 1;
-                Text {
+                if !root.editing: Text {
                     text: root.name == "" ? "Add your name" : root.name;
                     font-size: 26px;
                     font-weight: 700;
@@ -361,8 +369,28 @@ export component StudentPass inherits Rectangle {
                     color: Theme.on-brand;
                     overflow: elide;
                 }
+                if root.editing: Text { text: "Your name"; font-size: 13px; font-weight: 600; color: Theme.on-brand; }
+                if root.editing: Rectangle {
+                    height: 44px;
+                    border-radius: 12px;
+                    background: Theme.hero-track;
+                    TextBox {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        bare: true;
+                        text: root.draft-name;
+                        placeholder-text: "Add your name";
+                        accessible-label: "Your name on the Student Pass";
+                        ink: Theme.on-brand;
+                        placeholder-ink: Theme.on-brand;
+                        font-size: 20px;
+                        font-weight: 700;
+                        edited(t) => { root.name-edited(t); }
+                    }
+                }
                 if root.term-name != "": Text { text: root.term-name; font-size: 15px; font-weight: 600; color: Theme.on-brand; overflow: elide; }
-                HorizontalLayout {
+                if root.editing: HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
                     padding-top: 4px;
@@ -396,6 +424,9 @@ export component StudentPass inherits Rectangle {
                 border-color: Theme.on-brand;
             }
             Text { text: root.status; font-size: 15px; font-weight: 700; color: Theme.on-brand; overflow: elide; horizontal-stretch: 1; }
+            if root.editing: PillButton { text: "Save name"; kind: PillKind.white; height: 36px; clicked => { root.save-name(); } }
+            if !root.editing && root.can-save-now: PillButton { text: "Save now"; kind: PillKind.white; height: 36px; clicked => { root.save-now(); } }
+            if !root.editing: PillButton { text: "Edit profile"; kind: PillKind.white; height: 36px; clicked => { root.edit-profile(); } }
         }
     }
 }

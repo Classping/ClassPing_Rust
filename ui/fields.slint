@@ -58,6 +58,7 @@ export component TextBox inherits Rectangle {
     in property <length> font-size: 15px;
     in property <int> font-weight <=> input.font-weight;
     in property <color> ink: Theme.brand-ink;
+    in property <color> placeholder-ink: Theme.muted;
     in property <TextHorizontalAlignment> horizontal-alignment <=> input.horizontal-alignment;
     // A search or capture box draws its icon before the words.
     in property <length> lead: 12px;
@@ -115,7 +116,7 @@ export component TextBox inherits Rectangle {
                 text: root.placeholder-text;
                 font-size: root.font-size;
                 font-weight: input.font-weight;
-                color: Theme.muted;
+                color: root.placeholder-ink;
                 horizontal-alignment: input.horizontal-alignment;
                 vertical-alignment: center;
                 overflow: elide;

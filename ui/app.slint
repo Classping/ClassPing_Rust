@@ -24,10 +24,11 @@ import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
 import { StudySheet, StudyData, SoundRow } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
 import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
-import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow } from "settings.slint";
+import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, SemesterClassRow } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
+export { SemesterClassRow }
 export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable }
 
 // One destination in the navigation column.
@@ -192,6 +193,7 @@ export component AppWindow inherits Window {
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
+    in property <[SemesterClassRow]> semester-classes;
     // Which Profile section is open ("" = the hub). Here rather than in the
     // screen so Esc and ⌘[ (handled in Rust) can step back to the hub.
     in-out property <string> profile-section;
@@ -324,6 +326,8 @@ export component AppWindow inherits Window {
     callback untick(string);
     callback settings-field(string, string);
     callback settings-save();
+    callback settings-sync-now();
+    callback delete-semester-class(string);
     callback archive-term(string);
     callback settings-pick-avatar();
     callback settings-remove-avatar();
@@ -342,6 +346,7 @@ export component AppWindow inherits Window {
     callback reminders-post-class(bool);
     callback import-ics();
     callback import-csv();
+    callback open-web-import();
     callback import-url(string);
     callback import-feed();
     callback import-toggle(string);
@@ -692,10 +697,14 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
-                    // Hub and section side by side from 1100px of window.
-                    wide: root.width >= 1100px;
+                    semester-classes: root.semester-classes;
+                    // The pass and destination groups need room for two columns.
+                    wide: root.width >= 1480px;
                     section <=> root.profile-section;
                     open-grades => { root.go(Screen.grades); }
+                    add-class => { root.menu-choose("class"); }
+                    edit-class(id) => { root.edit-class(id); }
+                    delete-class(id) => { root.delete-semester-class(id); }
                     avatar-image: root.avatar-image;
                     has-avatar: root.has-avatar;
                     scale-rows: root.scale-rows;
@@ -707,6 +716,7 @@ export component AppWindow inherits Window {
                     scale-start(id) => { root.scale-start(id); }
                     field(f, t) => { root.settings-field(f, t); }
                     save => { root.settings-save(); }
+                    save-now => { root.settings-sync-now(); }
                     archive-term(name) => { root.archive-term(name); }
                     pick-avatar => { root.settings-pick-avatar(); }
                     remove-avatar => { root.settings-remove-avatar(); }
@@ -730,6 +740,7 @@ export component AppWindow inherits Window {
                     import-choices: root.import-choices;
                     import-ics => { root.import-ics(); }
                     import-csv => { root.import-csv(); }
+                    open-web-import => { root.open-web-import(); }
                     import-url(t) => { root.import-url(t); }
                     import-feed => { root.import-feed(); }
                     import-toggle(k) => { root.import-toggle(k); }

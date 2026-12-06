@@ -178,7 +178,7 @@ export component EmailBody inherits VerticalLayout {
     }
     if root.d.email-state == "ready": VerticalLayout {
         spacing: 4px;
-        for e[i] in root.d.email: Toggle { text: e.label; hint: e.hint; on: e.on; clicked => { ProfileMore.email-flip(i); } }
+        for e[i] in root.d.email: Toggle { text: e.label; hint: e.hint; on: e.on; trailing: true; clicked => { ProfileMore.email-flip(i); } }
         if root.d.email-none: Note { text: "You unsubscribed from all ClassPing email. Turn any switch back on to start receiving it again."; }
     }
     if root.d.email-error != "": FormError { message: root.d.email-error; }

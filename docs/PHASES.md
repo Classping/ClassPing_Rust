@@ -484,6 +484,18 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-06: Desktop 0.2.8, PR #24 (`feat/profile-settings-redesign`). Profile now
+  opens with a Student Pass and grouped destinations. Semester shows editable
+  dates, a timeline, current classes and finals; Reminders groups desktop
+  nudges with the existing account email switches. Your data links to an Edit
+  profile page where name and photo are changed on the pass, followed by
+  backup, restore, Recently Deleted, clear data, sign out and delete account.
+  Screenshot/PDF schedule import and Google Classroom open the web import
+  section until those parsers are native. Light, dark, wide and narrow
+  snapshots were reviewed; format, strict Clippy, workspace tests and the
+  macOS release build passed.
+  A real signed-in email preference round trip and Windows click-through
+  remain to check.
 - 2026-12-05: `fix/sync-signed-out`: the desktop had not synced since
   2026-11-25. Supabase was fine (every column the desktop writes exists;
   the logs had no desktop requests at all): an ended Clerk session was

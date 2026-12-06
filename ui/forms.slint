@@ -118,6 +118,7 @@ export component Toggle inherits Pressable {
     in property <bool> on;
     // iOS's settings rows start with an icon tile and end with the switch.
     in property <IconName> icon: IconName.none;
+    in property <bool> trailing;
     property <bool> led: root.icon != IconName.none;
     label: text;
     accessible-role: switch;
@@ -137,7 +138,7 @@ export component Toggle inherits Pressable {
             background: Theme.brand-soft;
             Icon { name: root.icon; size: 17px; tint: Theme.brand-ink; }
         }
-        if !root.led: Switch { on: root.on; y: (parent.height - self.height) / 2; }
+        if !root.led && !root.trailing: Switch { on: root.on; y: (parent.height - self.height) / 2; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -145,7 +146,7 @@ export component Toggle inherits Pressable {
             Text { text: root.text; font-size: 15px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
             if root.hint != "": Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
         }
-        if root.led: Switch { on: root.on; y: (parent.height - self.height) / 2; }
+        if root.led || root.trailing: Switch { on: root.on; y: (parent.height - self.height) / 2; }
     }
 }
 
