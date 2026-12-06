@@ -484,7 +484,7 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
-- 2026-12-06: On `feat/profile-settings-redesign` (not merged), Profile now
+- 2026-12-06: Desktop 0.2.8, PR #24 (`feat/profile-settings-redesign`). Profile now
   opens with a Student Pass and grouped destinations. Semester shows editable
   dates, a timeline, current classes and finals; Reminders groups desktop
   nudges with the existing account email switches. Your data links to an Edit
