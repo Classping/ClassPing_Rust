@@ -362,6 +362,7 @@ export component AppWindow inherits Window {
     callback settings-login(bool);
     callback check-update();
     callback download-update();
+    callback open-profile-link(string);
     // Internal: a background update check or download finished.
     callback update-arrived();
     callback restore-mode(bool);
@@ -697,6 +698,13 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
+                    update-status: root.update-status;
+                    update-ready: root.update-ready;
+                    update-action: root.update-action;
+                    update-busy: root.update-busy;
+                    check-update => { root.check-update(); }
+                    download-update => { root.download-update(); }
+                    open-link(kind) => { root.open-profile-link(kind); }
                     semester-classes: root.semester-classes;
                     // The pass and destination groups need room for two columns.
                     wide: root.width >= 1480px;
@@ -723,7 +731,6 @@ export component AppWindow inherits Window {
                     attention(n) => { root.settings-attention(n); }
                     set-theme(d) => { root.settings-theme(d); }
                     set-accent(o) => { root.settings-accent(o); }
-                    open-about => { root.go(Screen.about); }
                     export => { root.export-backup(); }
                     import => { root.import-backup(); }
                     open-trash => { root.go(Screen.trash); }

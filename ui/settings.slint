@@ -319,30 +319,31 @@ component HubPass inherits StudentPass {
 
 component HubDestinations inherits VerticalLayout {
     in property <SettingsData> data;
+    in property <string> selected;
     callback open(string);
     spacing: 22px;
     VerticalLayout {
         spacing: 10px;
         GroupLabel { text: "SCHOOL"; }
         GlassCard { VerticalLayout {
-            GroupRow { icon: IconName.calendar; title: "Semester"; detail: "Term dates & finals"; last: true; clicked => { root.open("semester"); } }
+            GroupRow { icon: IconName.calendar; title: "Semester"; detail: "Term dates & finals"; last: true; selected: root.selected == "semester"; clicked => { root.open("semester"); } }
         } }
     }
     VerticalLayout {
         spacing: 10px;
         GroupLabel { text: "PREFERENCES"; }
         GlassCard { VerticalLayout {
-            GroupRow { icon: IconName.palette; title: "Appearance"; detail: "Theme, colors & Today"; clicked => { root.open("appearance"); } }
-            GroupRow { icon: IconName.alarm; title: "Reminders"; detail: "Quiet hours, nudges & email"; last: true; clicked => { root.open("reminders"); } }
+            GroupRow { icon: IconName.palette; title: "Appearance"; detail: "Theme, colors & Today"; selected: root.selected == "appearance"; clicked => { root.open("appearance"); } }
+            GroupRow { icon: IconName.alarm; title: "Reminders"; detail: "Quiet hours, nudges & email"; last: true; selected: root.selected == "reminders"; clicked => { root.open("reminders"); } }
         } }
     }
     VerticalLayout {
         spacing: 10px;
         GroupLabel { text: "DATA & FEEDBACK"; }
         GlassCard { VerticalLayout {
-            GroupRow { icon: IconName.tray; title: "Your data"; detail: "Backup, restore & account"; clicked => { root.open("data"); } }
-            GroupRow { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; clicked => { root.open("import"); } }
-            GroupRow { icon: IconName.info; title: "About & updates"; detail: root.data.version; last: true; clicked => { root.open("about"); } }
+            GroupRow { icon: IconName.tray; title: "Your data"; detail: "Backup, restore & account"; selected: root.selected == "data"; clicked => { root.open("data"); } }
+            GroupRow { icon: IconName.import; title: "Import from your school"; detail: "Calendar or schedule"; selected: root.selected == "import"; clicked => { root.open("import"); } }
+            GroupRow { icon: IconName.info; title: "ClassPing"; detail: "What's new, updates & policies"; last: true; selected: root.selected == "about"; clicked => { root.open("about"); } }
         } }
     }
     Text { text: "ClassPing " + root.data.version; font-size: 13px; color: Theme.muted; }
@@ -367,12 +368,12 @@ component ProfileHub inherits VerticalLayout {
             spacing: 16px;
             HubPass { min-width: 500px; data: root.data; photo: root.avatar-image; photo-present: root.has-avatar; open-profile => { root.open("account"); } sync-now => { root.save-now(); } }
         }
-        HubDestinations { min-width: 500px; horizontal-stretch: 1; data: root.data; open(key) => { root.open(key); } }
+        HubDestinations { min-width: 500px; horizontal-stretch: 1; data: root.data; selected: root.shown; open(key) => { root.open(key); } }
     }
     if !root.wide: VerticalLayout {
         spacing: 24px;
         HubPass { data: root.data; photo: root.avatar-image; photo-present: root.has-avatar; open-profile => { root.open("account"); } sync-now => { root.save-now(); } }
-        HubDestinations { data: root.data; open(key) => { root.open(key); } }
+        HubDestinations { data: root.data; selected: root.shown; open(key) => { root.open(key); } }
     }
 }
 
@@ -388,6 +389,13 @@ export component SettingsScreen inherits Rectangle {
     // From the *window's* width (app.slint), never this screen's own, so the
     // layout can't feed back into the flag that chooses it.
     in property <bool> wide;
+    in property <string> update-status;
+    in property <bool> update-ready;
+    in property <string> update-action;
+    in property <bool> update-busy;
+    callback check-update();
+    callback download-update();
+    callback open-link(string);
     callback set-scale(string);
     callback scale-band(int, string, string);
     callback scale-add();
@@ -405,7 +413,6 @@ export component SettingsScreen inherits Rectangle {
     callback open-at-login(bool);
     callback set-theme(bool);
     callback set-accent(bool);
-    callback open-about();
     callback open-grades();
     callback add-class();
     callback edit-class(string);
@@ -446,6 +453,7 @@ export component SettingsScreen inherits Rectangle {
             : key == "reminders" ? "Reminders"
             : key == "data" ? "Your data"
             : key == "import" ? "Import from your school"
+            : key == "about" ? "ClassPing"
             : "Profile"
     }
 
@@ -455,9 +463,9 @@ export component SettingsScreen inherits Rectangle {
             padding: root.wide ? 40px : 32px;
             spacing: 22px;
             alignment: start;
-            if root.show-hub: Text { text: "Profile"; font-size: 40px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
+            if root.show-hub || root.wide: Text { text: "Profile"; font-size: 40px; font-weight: 700; letter-spacing: -0.8px; color: Theme.ink; }
             // Sections replace the hub and keep a clear route back.
-            if !root.show-hub: VerticalLayout {
+            if !root.show-hub && !root.wide: VerticalLayout {
                 spacing: 12px;
                 alignment: start;
                 PillButton {
@@ -486,18 +494,24 @@ export component SettingsScreen inherits Rectangle {
                     open(key) => {
                         if key == "trash" {
                             root.open-trash();
-                        } else if key == "about" {
-                            root.open-about();
                         } else {
                             root.section = key;
                         }
                     }
+                }
+                if root.wide && !root.show-hub: VerticalLayout {
+                    min-width: 500px;
+                    max-width: 500px;
+                    spacing: 24px;
+                    HubPass { data: root.data; photo: root.avatar-image; photo-present: root.has-avatar; open-profile => { root.section = "account"; } sync-now => { root.save-now(); } }
+                    HubDestinations { data: root.data; selected: root.shown; open(key) => { root.section = key; } }
                 }
                 if root.shown != "": VerticalLayout {
                     horizontal-stretch: 1;
                     max-width: 1080px;
                     spacing: 16px;
                     alignment: start;
+                    if root.wide: Text { text: root.title-of(root.shown); font-size: 34px; font-weight: 700; letter-spacing: -0.7px; color: Theme.ink; }
                     if root.data.error != "": FormError { message: root.data.error; }
 
                     // ── Account: the pass, your name, and how you're signed in
@@ -890,6 +904,52 @@ export component SettingsScreen inherits Rectangle {
                             alignment: start;
                             PillButton { text: "Import a handout"; icon: IconName.import; kind: PillKind.soft; clicked => { Handout.open(); } }
                         }
+                    }
+
+                    // ── ClassPing
+                    if root.shown == "about": Card {
+                        title: "What's new in " + root.data.version;
+                        icon: IconName.info;
+                        hint: root.data.version == "0.2.8"
+                            ? "A clearer Profile, semester timeline, reminder settings and account controls, plus school imports and sync fixes."
+                            : "See the complete changes for this desktop release.";
+                        PillButton {
+                            text: "Read release notes";
+                            kind: PillKind.soft;
+                            clicked => { root.open-link("release"); }
+                        }
+                    }
+                    if root.shown == "about": Card {
+                        title: "Updates";
+                        hint: "ClassPing checks for signed updates when it opens. You choose when to install one.";
+                        if root.update-status != "": Text { text: root.update-status; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            if root.update-ready: PillButton {
+                                text: root.update-action;
+                                enabled: !root.update-busy;
+                                clicked => { root.download-update(); }
+                            }
+                            PillButton {
+                                text: root.update-busy && !root.update-ready ? "Checking…" : "Check for updates";
+                                kind: PillKind.soft;
+                                enabled: !root.update-busy;
+                                clicked => { root.check-update(); }
+                            }
+                        }
+                    }
+                    if root.shown == "about": Card {
+                        title: "Privacy & policies";
+                        VerticalLayout {
+                            GroupRow { icon: IconName.info; title: "Privacy policy"; detail: "How ClassPing handles your data"; clicked => { root.open-link("privacy"); } }
+                            GroupRow { icon: IconName.doc; title: "Terms of service"; detail: "The terms for using ClassPing"; last: true; clicked => { root.open-link("terms"); } }
+                        }
+                    }
+                    if root.shown == "about": Text {
+                        text: "ClassPing for desktop " + root.data.version + " · Made by Kelvin Wilch";
+                        font-size: 13px;
+                        color: Theme.muted;
                     }
                 }
             }

@@ -2343,6 +2343,20 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
 
 /// Settings: the form, the instant switches, and backups in and out.
 fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    window.on_open_profile_link(|kind| {
+        let url = match kind.as_str() {
+            "privacy" => format!("{}/privacy", web_base()),
+            "terms" => format!("{}/terms", web_base()),
+            "release" => format!(
+                "https://github.com/Classping/ClassPing_Rust/releases/tag/v{}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            _ => return,
+        };
+        if let Err(error) = SystemLinkOpener.open(&url) {
+            eprintln!("could not open ClassPing link in the browser: {error}");
+        }
+    });
     window.on_open_web_import(|| {
         let url = format!("{}/settings?section=import", web_base());
         if let Err(error) = SystemLinkOpener.open(&url) {
