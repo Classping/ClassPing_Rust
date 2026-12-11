@@ -6,7 +6,7 @@ import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
 import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow } from "today.slint";
-import { Screen, Sheet, Dev } from "nav.slint";
+import { Screen, Sheet, Dev, Entrance } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
 import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, NotesPageData, RecentNoteRow } from "notes.slint";
@@ -29,7 +29,7 @@ import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, Pa
 import { Palette } from "std-widgets.slint";
 
 export { SemesterClassRow }
-export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable }
+export { Dev, Entrance, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -43,7 +43,9 @@ component NavItem inherits Pressable {
     focus-radius: 16px;
     label: text + (badge > 0 ? ", " + badge + " open" : "");
     accessible-item-selected: active;
-    background: active ? Theme.brand-soft : (self.hovered ? Theme.glass-bg-strong : transparent);
+    // The active fill is the column's one gliding pill (see `pill` below),
+    // so an item only lights up on hover.
+    background: !active && self.hovered ? Theme.glass-bg-strong : transparent;
     animate background { duration: Theme.reduce-motion ? 0ms : 200ms; }
     HorizontalLayout {
         padding-left: root.expanded ? 16px : 0px;
@@ -55,12 +57,15 @@ component NavItem inherits Pressable {
             size: 22px;
             tint: root.active ? Theme.brand-ink : Theme.muted;
             y: (parent.height - self.height) / 2;
+            // Ink changes as the pill arrives, not before it.
+            animate tint { duration: Theme.reduce-motion ? 0ms : 200ms; easing: ease-out; }
         }
         if root.expanded: Text {
             text: root.text;
             font-size: 16px;
             font-weight: root.active ? 650 : 500;
             color: root.active ? Theme.brand-ink : Theme.ink;
+            animate color { duration: Theme.reduce-motion ? 0ms : 200ms; easing: ease-out; }
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
@@ -78,6 +83,26 @@ component NavItem inherits Pressable {
             }
         }
     }
+}
+
+// One screen arriving. It moves on the sidebar's axis, a short way and fast:
+// going down the column it rises into place, going up it settles from above,
+// so the page travels the way the highlight just did. Each screen is made
+// fresh when it opens, so `init` plays this on every switch. A shortcut
+// arrives at once, and Reduce motion keeps only a short fade.
+component ScreenStage inherits Rectangle {
+    in property <Entrance> entrance;
+    property <bool> shown: false;
+    init => { shown = true; }
+    property <length> offset: entrance == Entrance.from-below ? 14px
+        : entrance == Entrance.from-above ? -14px : 0px;
+    y: shown || Theme.reduce-motion ? 0px : offset;
+    opacity: shown || entrance == Entrance.instant ? 1 : 0;
+    // The strong ease-out: most of the travel happens in the first frames,
+    // so the page is readable almost at once and then settles.
+    animate y { duration: 240ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate opacity { duration: Theme.reduce-motion ? 120ms : 180ms; easing: ease-out; }
+    @children
 }
 
 // Who made it. Slint's licence credit lives on classping.space/download
@@ -161,6 +186,20 @@ export component AppWindow inherits Window {
     in property <string> sync-tone: "good";
     in property <int> open-tasks;
     in-out property <Screen> screen: Screen.today;
+    // How the next screen comes in; Rust sets it just before `screen`.
+    in property <Entrance> entrance: Entrance.instant;
+    // Which tab the sidebar pill rests on: 0 Today (and the week planner)
+    // to 3 Grades, or -1 off the tabs (Profile, Deleted, About).
+    property <int> tab: screen == Screen.today || screen == Screen.week ? 0
+        : screen == Screen.notes ? 1
+        : screen == Screen.tasks ? 2
+        : screen == Screen.grades ? 3 : -1;
+    // Where the pill last rested, so leaving the tabs fades it in place
+    // rather than sending it somewhere.
+    property <int> pill-at: 0;
+    changed tab => {
+        if tab >= 0 { pill-at = tab; }
+    }
     in-out property <Sheet> sheet: Sheet.none;
     in property <[MenuEntry]> menu-entries;
     in property <string> celebrating-id;
@@ -492,18 +531,48 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 8px;
-                                Icon { name: IconName.plus; tint: Theme.on-brand; y: (parent.height - self.height) / 2; }
+                                // Turns into × while the menu is out, as on iOS:
+                                // the cards came out of it, and it puts them away.
+                                Icon {
+                                    name: IconName.plus;
+                                    tint: Theme.on-brand;
+                                    y: (parent.height - self.height) / 2;
+                                    transform-rotation: root.sheet == Sheet.new-menu ? 45deg : 0deg;
+                                    animate transform-rotation {
+                                        duration: Theme.reduce-motion ? 0ms : root.sheet == Sheet.new-menu ? 420ms : 280ms;
+                                        easing: root.sheet == Sheet.new-menu ? cubic-bezier(0.34, 1.4, 0.64, 1) : cubic-bezier(0.23, 1, 0.32, 1);
+                                    }
+                                }
                                 if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: Theme.on-brand; vertical-alignment: center; }
                             }
                         }
 
                         Rectangle { height: 20px; }
-                        VerticalLayout {
-                            spacing: 4px;
-                            NavItem { text: "Today"; icon: IconName.home; active: root.screen == Screen.today || root.screen == Screen.week; expanded: root.expanded; clicked => { root.go(Screen.today); } }
-                            NavItem { text: "Notes"; icon: IconName.book; active: root.screen == Screen.notes; expanded: root.expanded; clicked => { root.go(Screen.notes); } }
-                            NavItem { text: "Tasks"; icon: IconName.checklist; active: root.screen == Screen.tasks; expanded: root.expanded; badge: root.open-tasks; clicked => { root.go(Screen.tasks); } }
-                            NavItem { text: "Grades"; icon: IconName.cap; active: root.screen == Screen.grades; expanded: root.expanded; clicked => { root.go(Screen.grades); } }
+                        // The tabs, over one pill that glides to the active
+                        // one: the same move the new screen makes beside it.
+                        Rectangle {
+                            height: tabs.preferred-height;
+                            pill := Rectangle {
+                                // 48px items, 4px apart.
+                                y: root.pill-at * 52px;
+                                height: 48px;
+                                border-radius: 16px;
+                                background: Theme.brand-soft;
+                                opacity: root.tab >= 0 ? 1 : 0;
+                                // On-screen movement: a strong ease-in-out.
+                                animate y {
+                                    duration: Theme.reduce-motion || root.entrance == Entrance.instant ? 0ms : 260ms;
+                                    easing: cubic-bezier(0.77, 0, 0.175, 1);
+                                }
+                                animate opacity { duration: Theme.reduce-motion ? 120ms : 180ms; easing: ease-out; }
+                            }
+                            tabs := VerticalLayout {
+                                spacing: 4px;
+                                NavItem { text: "Today"; icon: IconName.home; active: root.screen == Screen.today || root.screen == Screen.week; expanded: root.expanded; clicked => { root.go(Screen.today); } }
+                                NavItem { text: "Notes"; icon: IconName.book; active: root.screen == Screen.notes; expanded: root.expanded; clicked => { root.go(Screen.notes); } }
+                                NavItem { text: "Tasks"; icon: IconName.checklist; active: root.screen == Screen.tasks; expanded: root.expanded; badge: root.open-tasks; clicked => { root.go(Screen.tasks); } }
+                                NavItem { text: "Grades"; icon: IconName.cap; active: root.screen == Screen.grades; expanded: root.expanded; clicked => { root.go(Screen.grades); } }
+                            }
                         }
 
                         Rectangle { vertical-stretch: 1; }
@@ -578,184 +647,208 @@ export component AppWindow inherits Window {
             // The current screen.
             Rectangle {
                 horizontal-stretch: 1;
-                if root.screen == Screen.today: TodayScreen {
-                    data: root.today;
-                    avatar-image: root.avatar-image;
-                    has-avatar: root.has-avatar;
-                    wide: root.width >= 1180px;
-                    celebrating-id: root.celebrating-id;
-                    select-day(o) => { root.select-day(o); }
-                    step-week(n) => { root.step-week(n); }
-                    tick(id) => { root.tick(id); }
-                    add-sample => { root.add-sample(); }
-                    open-import => {
-                        root.go(Screen.settings);
-                        root.profile-section = "import";
+                if root.screen == Screen.today: ScreenStage {
+                    entrance: root.entrance;
+                    TodayScreen {
+                        data: root.today;
+                        avatar-image: root.avatar-image;
+                        has-avatar: root.has-avatar;
+                        wide: root.width >= 1180px;
+                        celebrating-id: root.celebrating-id;
+                        select-day(o) => { root.select-day(o); }
+                        step-week(n) => { root.step-week(n); }
+                        tick(id) => { root.tick(id); }
+                        add-sample => { root.add-sample(); }
+                        open-import => {
+                            root.go(Screen.settings);
+                            root.profile-section = "import";
+                        }
+                        toggle-theme => { root.toggle-theme(); }
+                        navigate(s) => { root.go(s); }
+                        open-pings => { root.open-pings(); }
+                        join(url) => { root.join-meeting(url); }
+                        open-task(id) => { TaskDetail.open(id); }
+                        // The timer belongs to an open task, so open it first.
+                        study(id) => {
+                            TaskDetail.open(id);
+                            root.detail-study();
+                        }
+                        class-notes(id) => { TaskDetail.open-class(id); }
+                        later(id) => { root.today-later(id); }
+                        edit-class(id) => { root.edit-class(id); }
+                        add-class => { root.menu-choose("class"); }
+                        // Going to Profile opens its hub, so pick the section after.
+                        open-finals => {
+                            root.go(Screen.settings);
+                            root.profile-section = "semester";
+                        }
                     }
-                    toggle-theme => { root.toggle-theme(); }
-                    navigate(s) => { root.go(s); }
-                    open-pings => { root.open-pings(); }
-                    join(url) => { root.join-meeting(url); }
-                    open-task(id) => { TaskDetail.open(id); }
-                    // The timer belongs to an open task, so open it first.
-                    study(id) => {
-                        TaskDetail.open(id);
-                        root.detail-study();
-                    }
-                    class-notes(id) => { TaskDetail.open-class(id); }
-                    later(id) => { root.today-later(id); }
-                    edit-class(id) => { root.edit-class(id); }
-                    add-class => { root.menu-choose("class"); }
-                    // Going to Profile opens its hub, so pick the section after.
-                    open-finals => {
-                        root.go(Screen.settings);
-                        root.profile-section = "semester";
+                }
+                if root.screen == Screen.week: ScreenStage {
+                    entrance: root.entrance;
+                    WeekScreen {
+                        data: root.week;
+                        step(n) => { root.week-step(n); }
+                        open-block(key, col) => { root.week-open(key, col); }
+                        edit-class(id) => { root.edit-class(id); }
+                        dismiss-banner => { root.week-dismiss-banner(); }
+                        join(url) => { root.join-meeting(url); }
                     }
                 }
-                if root.screen == Screen.week: WeekScreen {
-                    data: root.week;
-                    step(n) => { root.week-step(n); }
-                    open-block(key, col) => { root.week-open(key, col); }
-                    edit-class(id) => { root.edit-class(id); }
-                    dismiss-banner => { root.week-dismiss-banner(); }
-                    join(url) => { root.join-meeting(url); }
+                if root.screen == Screen.notes: ScreenStage {
+                    entrance: root.entrance;
+                    NotesScreen {
+                        rows: root.note-rows;
+                        note-classes: root.note-classes;
+                        classes: root.classes-active;
+                        archived: root.classes-archived;
+                        editor: root.note-editor;
+                        home: root.notes-home;
+                        page: root.notes-page;
+                        widgets: root.notes-widgets;
+                        inbox-count: root.note-inbox-count;
+                        today: root.notes-today;
+                        set-layout(w) => { root.notes-layout(w); }
+                        start-note(id, live) => { root.note-start(id, live); }
+                        query: root.note-query;
+                        selected-class: root.note-filter;
+                        search(t) => { root.note-search(t); }
+                        filter(id) => { root.note-filter-change(id); }
+                        create => { root.note-create(); }
+                        close => { root.note-close(); }
+                        select(id) => { root.note-select(id); }
+                        field(f, t) => { root.note-field(f, t); }
+                        class-pick(id) => { root.note-class(id); }
+                        save => { root.note-save(); }
+                        remove => { root.note-delete(); }
+                        mode(reading) => { root.note-mode(reading); }
+                        toggle-check(line) => { root.note-toggle-check(line); }
+                        open-link(u) => { root.note-open-link(u); }
+                        status: root.note-status;
+                        format(action, text, anchor, cursor) => { return root.note-format(action, text, anchor, cursor); }
+                        table-tab(text, cursor, back) => { return root.note-table-tab(text, cursor, back); }
+                        caret(text, cursor) => { root.note-caret(text, cursor); }
+                        edit-class(id) => { root.edit-class(id); }
+                        add-class => { root.menu-choose("class"); }
+                        print-note => { root.note-print(); }
+                        export-word => { root.note-export-word(); }
+                    }
                 }
-                if root.screen == Screen.notes: NotesScreen {
-                    rows: root.note-rows;
-                    note-classes: root.note-classes;
-                    classes: root.classes-active;
-                    archived: root.classes-archived;
-                    editor: root.note-editor;
-                    home: root.notes-home;
-                    page: root.notes-page;
-                    widgets: root.notes-widgets;
-                    inbox-count: root.note-inbox-count;
-                    today: root.notes-today;
-                    set-layout(w) => { root.notes-layout(w); }
-                    start-note(id, live) => { root.note-start(id, live); }
-                    query: root.note-query;
-                    selected-class: root.note-filter;
-                    search(t) => { root.note-search(t); }
-                    filter(id) => { root.note-filter-change(id); }
-                    create => { root.note-create(); }
-                    close => { root.note-close(); }
-                    select(id) => { root.note-select(id); }
-                    field(f, t) => { root.note-field(f, t); }
-                    class-pick(id) => { root.note-class(id); }
-                    save => { root.note-save(); }
-                    remove => { root.note-delete(); }
-                    mode(reading) => { root.note-mode(reading); }
-                    toggle-check(line) => { root.note-toggle-check(line); }
-                    open-link(u) => { root.note-open-link(u); }
-                    status: root.note-status;
-                    format(action, text, anchor, cursor) => { return root.note-format(action, text, anchor, cursor); }
-                    table-tab(text, cursor, back) => { return root.note-table-tab(text, cursor, back); }
-                    caret(text, cursor) => { root.note-caret(text, cursor); }
-                    edit-class(id) => { root.edit-class(id); }
-                    add-class => { root.menu-choose("class"); }
-                    print-note => { root.note-print(); }
-                    export-word => { root.note-export-word(); }
+                if root.screen == Screen.trash: ScreenStage {
+                    entrance: root.entrance;
+                    TrashScreen {
+                        rows: root.trash-rows;
+                        restore(k) => { root.trash-restore(k); }
+                        purge(k) => { root.trash-purge(k); }
+                        empty => { root.trash-empty(); }
+                    }
                 }
-                if root.screen == Screen.trash: TrashScreen {
-                    rows: root.trash-rows;
-                    restore(k) => { root.trash-restore(k); }
-                    purge(k) => { root.trash-purge(k); }
-                    empty => { root.trash-empty(); }
+                if root.screen == Screen.tasks: ScreenStage {
+                    entrance: root.entrance;
+                    TasksScreen {
+                        data: root.task-list;
+                        options-open <=> root.task-options;
+                        celebrating-id: root.celebrating-id;
+                        set-tab(t) => { root.tasks-tab(t); }
+                        filter(f, id) => { root.tasks-filter(f, id); }
+                        tick(id) => { root.tick(id); }
+                        untick(id) => { root.untick(id); }
+                        edit(id) => { TaskDetail.open(id); }
+                        later(id) => { root.today-later(id); }
+                        today: root.today;
+                        add => { root.menu-choose("task:assignment"); }
+                        open-trash => { root.go(Screen.trash); }
+                    }
                 }
-                if root.screen == Screen.tasks: TasksScreen {
-                    data: root.task-list;
-                    options-open <=> root.task-options;
-                    celebrating-id: root.celebrating-id;
-                    set-tab(t) => { root.tasks-tab(t); }
-                    filter(f, id) => { root.tasks-filter(f, id); }
-                    tick(id) => { root.tick(id); }
-                    untick(id) => { root.untick(id); }
-                    edit(id) => { TaskDetail.open(id); }
-                    later(id) => { root.today-later(id); }
-                    today: root.today;
-                    add => { root.menu-choose("task:assignment"); }
-                    open-trash => { root.go(Screen.trash); }
+                if root.screen == Screen.about: ScreenStage {
+                    entrance: root.entrance;
+                    AboutScreen {
+                        version: root.app-version;
+                        update-status: root.update-status;
+                        update-ready: root.update-ready;
+                        update-action: root.update-action;
+                        update-busy: root.update-busy;
+                        check-update => { root.check-update(); }
+                        download-update => { root.download-update(); }
+                    }
                 }
-                if root.screen == Screen.about: AboutScreen {
-                    version: root.app-version;
-                    update-status: root.update-status;
-                    update-ready: root.update-ready;
-                    update-action: root.update-action;
-                    update-busy: root.update-busy;
-                    check-update => { root.check-update(); }
-                    download-update => { root.download-update(); }
+                if root.screen == Screen.grades: ScreenStage {
+                    entrance: root.entrance;
+                    GradesScreen {
+                        data: root.grades;
+                        select(id) => { root.grades-select(id); }
+                        set-goal(min) => { root.grades-goal(min); }
+                        delete-grade(id) => { root.grades-delete(id); }
+                        edit-grade(id) => { root.edit-grade(id); }
+                        add-grade => { root.grades-add(); }
+                        export-report => { root.grades-report(); }
+                        report-note: root.grades-report-note;
+                        add-class => { root.menu-choose("class"); }
+                    }
                 }
-                if root.screen == Screen.grades: GradesScreen {
-                    data: root.grades;
-                    select(id) => { root.grades-select(id); }
-                    set-goal(min) => { root.grades-goal(min); }
-                    delete-grade(id) => { root.grades-delete(id); }
-                    edit-grade(id) => { root.edit-grade(id); }
-                    add-grade => { root.grades-add(); }
-                    export-report => { root.grades-report(); }
-                    report-note: root.grades-report-note;
-                    add-class => { root.menu-choose("class"); }
-                }
-                if root.screen == Screen.settings: SettingsScreen {
-                    data: root.settings;
-                    update-status: root.update-status;
-                    update-ready: root.update-ready;
-                    update-action: root.update-action;
-                    update-busy: root.update-busy;
-                    check-update => { root.check-update(); }
-                    download-update => { root.download-update(); }
-                    open-link(kind) => { root.open-profile-link(kind); }
-                    semester-classes: root.semester-classes;
-                    // The pass and destination groups need room for two columns.
-                    wide: root.width >= 1480px;
-                    section <=> root.profile-section;
-                    open-grades => { root.go(Screen.grades); }
-                    add-class => { root.menu-choose("class"); }
-                    edit-class(id) => { root.edit-class(id); }
-                    delete-class(id) => { root.delete-semester-class(id); }
-                    avatar-image: root.avatar-image;
-                    has-avatar: root.has-avatar;
-                    scale-rows: root.scale-rows;
-                    scale-check: root.scale-check;
-                    set-scale(id) => { root.settings-scale(id); }
-                    scale-band(i, f, t) => { root.scale-band(i, f, t); }
-                    scale-add => { root.scale-add(); }
-                    scale-remove(i) => { root.scale-remove(i); }
-                    scale-start(id) => { root.scale-start(id); }
-                    field(f, t) => { root.settings-field(f, t); }
-                    save => { root.settings-save(); }
-                    save-now => { root.settings-sync-now(); }
-                    archive-term(name) => { root.archive-term(name); }
-                    pick-avatar => { root.settings-pick-avatar(); }
-                    remove-avatar => { root.settings-remove-avatar(); }
-                    attention(n) => { root.settings-attention(n); }
-                    set-theme(d) => { root.settings-theme(d); }
-                    set-accent(o) => { root.settings-accent(o); }
-                    export => { root.export-backup(); }
-                    import => { root.import-backup(); }
-                    open-trash => { root.go(Screen.trash); }
-                    sign-in => { root.account-sign-in(); }
-                    auth-return(url) => { root.account-auth-return(url); }
-                    finish-sign-in => { root.account-finish-sign-in(); }
-                    sign-out => { root.account-sign-out(); }
-                    adopt(bring) => { root.account-adopt(bring); }
-                    storage(device-only) => { root.account-storage(device-only); }
-                    reminders-quiet(on) => { root.reminders-quiet(on); }
-                    reminders-post-class(on) => { root.reminders-post-class(on); }
-                    open-at-login(on) => { root.settings-login(on); }
-                    feeds: root.feeds;
-                    import-choices: root.import-choices;
-                    import-ics => { root.import-ics(); }
-                    import-csv => { root.import-csv(); }
-                    open-web-import => { root.open-web-import(); }
-                    import-url(t) => { root.import-url(t); }
-                    import-feed => { root.import-feed(); }
-                    import-toggle(k) => { root.import-toggle(k); }
-                    import-term(on) => { root.import-term(on); }
-                    import-apply => { root.import-apply(); }
-                    import-cancel => { root.import-cancel(); }
-                    feed-refresh(id) => { root.feed-refresh(id); }
-                    feed-remove(id) => { root.feed-remove(id); }
+                if root.screen == Screen.settings: ScreenStage {
+                    entrance: root.entrance;
+                    SettingsScreen {
+                        data: root.settings;
+                        update-status: root.update-status;
+                        update-ready: root.update-ready;
+                        update-action: root.update-action;
+                        update-busy: root.update-busy;
+                        check-update => { root.check-update(); }
+                        download-update => { root.download-update(); }
+                        open-link(kind) => { root.open-profile-link(kind); }
+                        semester-classes: root.semester-classes;
+                        // The pass and destination groups need room for two columns.
+                        wide: root.width >= 1480px;
+                        section <=> root.profile-section;
+                        open-grades => { root.go(Screen.grades); }
+                        add-class => { root.menu-choose("class"); }
+                        edit-class(id) => { root.edit-class(id); }
+                        delete-class(id) => { root.delete-semester-class(id); }
+                        avatar-image: root.avatar-image;
+                        has-avatar: root.has-avatar;
+                        scale-rows: root.scale-rows;
+                        scale-check: root.scale-check;
+                        set-scale(id) => { root.settings-scale(id); }
+                        scale-band(i, f, t) => { root.scale-band(i, f, t); }
+                        scale-add => { root.scale-add(); }
+                        scale-remove(i) => { root.scale-remove(i); }
+                        scale-start(id) => { root.scale-start(id); }
+                        field(f, t) => { root.settings-field(f, t); }
+                        save => { root.settings-save(); }
+                        save-now => { root.settings-sync-now(); }
+                        archive-term(name) => { root.archive-term(name); }
+                        pick-avatar => { root.settings-pick-avatar(); }
+                        remove-avatar => { root.settings-remove-avatar(); }
+                        attention(n) => { root.settings-attention(n); }
+                        set-theme(d) => { root.settings-theme(d); }
+                        set-accent(o) => { root.settings-accent(o); }
+                        export => { root.export-backup(); }
+                        import => { root.import-backup(); }
+                        open-trash => { root.go(Screen.trash); }
+                        sign-in => { root.account-sign-in(); }
+                        auth-return(url) => { root.account-auth-return(url); }
+                        finish-sign-in => { root.account-finish-sign-in(); }
+                        sign-out => { root.account-sign-out(); }
+                        adopt(bring) => { root.account-adopt(bring); }
+                        storage(device-only) => { root.account-storage(device-only); }
+                        reminders-quiet(on) => { root.reminders-quiet(on); }
+                        reminders-post-class(on) => { root.reminders-post-class(on); }
+                        open-at-login(on) => { root.settings-login(on); }
+                        feeds: root.feeds;
+                        import-choices: root.import-choices;
+                        import-ics => { root.import-ics(); }
+                        import-csv => { root.import-csv(); }
+                        open-web-import => { root.open-web-import(); }
+                        import-url(t) => { root.import-url(t); }
+                        import-feed => { root.import-feed(); }
+                        import-toggle(k) => { root.import-toggle(k); }
+                        import-term(on) => { root.import-term(on); }
+                        import-apply => { root.import-apply(); }
+                        import-cancel => { root.import-cancel(); }
+                        feed-refresh(id) => { root.feed-refresh(id); }
+                        feed-remove(id) => { root.feed-remove(id); }
+                    }
                 }
             }
         }
@@ -769,9 +862,11 @@ export component AppWindow inherits Window {
         }
 
         // What floats on top. Drawn last so it covers everything.
-        if root.sheet == Sheet.new-menu: NewMenu {
+        // Always there, so its cards can go back into the button on close.
+        NewMenu {
             width: root.width;
             height: root.height;
+            open: root.sheet == Sheet.new-menu;
             entries: root.menu-entries;
             choose(id) => { root.menu-choose(id); }
             dismiss => { root.close-sheet(); }

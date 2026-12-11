@@ -484,6 +484,20 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-11: On `feat/page-transitions` (not merged): page transitions. One
+  brand pill glides between the sidebar tabs (260ms ease-in-out) and the new
+  screen arrives along the same axis: down the column it rises 14px into
+  place, up the column it settles from above (240ms ease-out, 180ms fade).
+  `nav::entrance` decides the direction from each screen's place in the
+  column (tested); ⌘1–4 and ⌘, arrive instantly, and Reduce motion keeps only
+  the fade. Format, strict Clippy, workspace tests, release build and
+  Today/Tasks/Grades/Profile snapshots passed. The motion itself still needs
+  a by-eye check in the running app.
+  Then the New menu became the iOS SpeedDial: the + turns to ×, pills are
+  dealt down out of the button (nearest first, 45ms apart, tilted, from
+  behind the pill above) and go back in reverse on close. More keeps the
+  existing pills (`rows::keep`) so only the new ones slide out. Menu
+  snapshots (open, closed) checked.
 - 2026-12-06: Desktop 0.2.8, PR #24 (`feat/profile-settings-redesign`). Profile now
   opens with a Student Pass and grouped destinations. Semester shows editable
   dates, a timeline, current classes and finals; Reminders groups desktop
