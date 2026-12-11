@@ -15,9 +15,13 @@ export struct MenuEntry {
 
 // The app behind goes soft (the web's `.menu-backdrop`); clicking it closes.
 export component Backdrop inherits Rectangle {
+    // False while the menu is putting itself away: the dimmer is fading
+    // and must not swallow the click that comes next.
+    in property <bool> live: true;
     callback dismiss();
     background: Theme.backdrop;
     TouchArea {
+        enabled: root.live;
         clicked => { root.dismiss(); }
     }
 }
@@ -58,19 +62,51 @@ component MenuPill inherits Pressable {
     }
 }
 
-// The "+ New" menu: a stack of pills dropping out of the button
-// (components/NewMenu.tsx), with a quiet "Esc to close" under it.
+// The "+ New" menu (iOS SpeedDial): the pills are dealt down out of the New
+// button like cards drawn from a deck. The nearest comes first and each one
+// below slides out from behind the one above it, a little turned, then
+// straightens as it lands. Closing puts them back into the button in
+// reverse, farthest first. With Reduce motion they only fade.
+//
+// Always mounted, so it can play the way out too: `open` follows the sheet,
+// and the menu stays visible until the last card is back in the button.
 export component NewMenu inherits Rectangle {
+    in property <bool> open;
     in property <[MenuEntry]> entries;
     // Where the stack starts, so it hangs from the New button.
     in property <length> top: 150px;
     in property <length> left: 26px;
     callback choose(string);
     callback dismiss();
-    // Each pill is dealt in from the button, one after another (iOS
-    // SpeedDial). With Reduce motion they only fade.
-    property <bool> dealt: false;
-    init => { self.dealt = true; }
+
+    // One pill and the gap under it: how much further each card travels.
+    property <length> step: 70px;
+    // From the top of the first pill up to the New button's centre.
+    property <length> lift: 55px;
+    // True once the opening deal has landed. A pill added after that (the
+    // rest of the list under More) slides out from behind its neighbour
+    // instead of travelling all the way from the button.
+    property <bool> settled: false;
+    // Still on screen while the cards go back in.
+    property <bool> leaving: false;
+    changed open => {
+        if !open {
+            settled = false;
+            leaving = true;
+        }
+    }
+    visible: open || leaving;
+    // The slowest card: the nearest, which waits for the others, then flies.
+    Timer {
+        interval: 450ms;
+        running: root.leaving && !root.open;
+        triggered => { root.leaving = false; }
+    }
+    Timer {
+        interval: 450ms;
+        running: root.open && !root.settled;
+        triggered => { root.settled = true; }
+    }
 
     // iOS's own symbol for each thing you can add.
     pure function icon-of(id: string) -> IconName {
@@ -85,7 +121,12 @@ export component NewMenu inherits Rectangle {
             : IconName.plus
     }
 
-    Backdrop { dismiss => { root.dismiss(); } }
+    Backdrop {
+        live: root.open;
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: root.open ? 160ms : 260ms; easing: ease-out; }
+        dismiss => { root.dismiss(); }
+    }
     VerticalLayout {
         x: root.left;
         y: root.top;
@@ -95,17 +136,52 @@ export component NewMenu inherits Rectangle {
         alignment: start;
         accessible-role: list;
         accessible-label: "New";
-        for e[i] in root.entries: Rectangle {
+        for e[i] in root.entries: row := Rectangle {
             height: 58px;
-            MenuPill {
-                x: 0;
-                y: root.dealt || Theme.reduce-motion ? 0px : -18px - i * 14px;
-                opacity: root.dealt ? 1 : 0;
-                text: e.label;
-                icon: root.icon-of(e.id);
-                clicked => { root.choose(e.id); }
-                animate y { duration: 420ms; delay: i * 35ms; easing: cubic-bezier(0.34, 1.4, 0.64, 1); }
-                animate opacity { duration: Theme.reduce-motion ? 120ms : 160ms; delay: Theme.reduce-motion ? 0ms : i * 35ms; easing: ease-out; }
+            // Nearer cards lie on top, so each one slides out from under
+            // the card above it.
+            z: -i;
+            // False for the instant a row is made, so a row that arrives
+            // while the menu is open (under More) plays its way in too.
+            property <bool> made: false;
+            init => { self.made = true; }
+            property <bool> dealt: self.made && root.open;
+            // Added to an open, settled menu: tucked just behind the pill
+            // above. Otherwise: tucked into the New button.
+            property <bool> late: root.open && root.settled;
+            // Opening: nearest first. Closing: farthest first, quicker.
+            property <duration> wait: root.open ? (self.late ? 0ms : i * 45ms)
+                : (root.entries.length - 1 - i) * 25ms;
+            // The layout owns the row's place, so the card moves inside it.
+            card := Rectangle {
+                y: row.dealt || Theme.reduce-motion ? 0px
+                    : row.late ? -root.step
+                    : -(i * root.step + root.lift);
+                opacity: row.dealt ? 1 : 0;
+                transform-origin: { x: pill.width / 2, y: 0px };
+                transform-scale: row.dealt || Theme.reduce-motion ? 1.0 : row.late ? 0.92 : 0.55;
+                transform-rotation: row.dealt || Theme.reduce-motion || row.late ? 0deg
+                    : (Math.mod(i, 2) == 0 ? -7deg : 6deg);
+                // Out: the menu's springy curve (iOS spring 0.42s, damping 0.78).
+                // Back in: a strong ease-out, quick and without overshoot.
+                animate y, transform-scale, transform-rotation {
+                    duration: Theme.reduce-motion ? 0ms : root.open ? 420ms : 280ms;
+                    delay: Theme.reduce-motion ? 0ms : row.wait;
+                    easing: root.open ? cubic-bezier(0.34, 1.4, 0.64, 1) : cubic-bezier(0.23, 1, 0.32, 1);
+                }
+                animate opacity {
+                    duration: Theme.reduce-motion ? 150ms : root.open ? 180ms : 220ms;
+                    delay: Theme.reduce-motion ? 0ms : row.wait;
+                    easing: ease-out;
+                }
+                pill := MenuPill {
+                    x: 0;
+                    text: e.label;
+                    icon: root.icon-of(e.id);
+                    // A card on its way back can't be picked.
+                    enabled: root.open;
+                    clicked => { root.choose(e.id); }
+                }
             }
         }
         Text {
@@ -113,6 +189,8 @@ export component NewMenu inherits Rectangle {
             font-size: 12.5px;
             font-weight: 500;
             color: Theme.on-backdrop;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.open ? 200ms : 120ms; delay: root.open && !Theme.reduce-motion ? 200ms : 0ms; easing: ease-out; }
         }
     }
 }

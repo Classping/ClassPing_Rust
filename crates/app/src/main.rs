@@ -2259,7 +2259,9 @@ fn show_place(w: &AppWindow, s: &State) {
             label: "More".into(),
         });
     }
-    w.set_menu_entries(model(entries));
+    // Kept, not rebuilt: under More only the new pills are made, so only
+    // they slide out while the rest stay put.
+    w.set_menu_entries(rows::keep(&w.get_menu_entries(), entries));
 }
 
 fn to_slint_screen(s: nav::Screen) -> Screen {

@@ -493,6 +493,11 @@ Newest first. One line per merged PR: date, step, PR, what was checked.
   the fade. Format, strict Clippy, workspace tests, release build and
   Today/Tasks/Grades/Profile snapshots passed. The motion itself still needs
   a by-eye check in the running app.
+  Then the New menu became the iOS SpeedDial: the + turns to ×, pills are
+  dealt down out of the button (nearest first, 45ms apart, tilted, from
+  behind the pill above) and go back in reverse on close. More keeps the
+  existing pills (`rows::keep`) so only the new ones slide out. Menu
+  snapshots (open, closed) checked.
 - 2026-12-06: Desktop 0.2.8, PR #24 (`feat/profile-settings-redesign`). Profile now
   opens with a Student Pass and grouped destinations. Semester shows editable
   dates, a timeline, current classes and finals; Reminders groups desktop

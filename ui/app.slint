@@ -531,7 +531,18 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 8px;
-                                Icon { name: IconName.plus; tint: Theme.on-brand; y: (parent.height - self.height) / 2; }
+                                // Turns into × while the menu is out, as on iOS:
+                                // the cards came out of it, and it puts them away.
+                                Icon {
+                                    name: IconName.plus;
+                                    tint: Theme.on-brand;
+                                    y: (parent.height - self.height) / 2;
+                                    transform-rotation: root.sheet == Sheet.new-menu ? 45deg : 0deg;
+                                    animate transform-rotation {
+                                        duration: Theme.reduce-motion ? 0ms : root.sheet == Sheet.new-menu ? 420ms : 280ms;
+                                        easing: root.sheet == Sheet.new-menu ? cubic-bezier(0.34, 1.4, 0.64, 1) : cubic-bezier(0.23, 1, 0.32, 1);
+                                    }
+                                }
                                 if root.expanded: Text { text: "New"; font-size: 16px; font-weight: 600; color: Theme.on-brand; vertical-alignment: center; }
                             }
                         }
@@ -851,9 +862,11 @@ export component AppWindow inherits Window {
         }
 
         // What floats on top. Drawn last so it covers everything.
-        if root.sheet == Sheet.new-menu: NewMenu {
+        // Always there, so its cards can go back into the button on close.
+        NewMenu {
             width: root.width;
             height: root.height;
+            open: root.sheet == Sheet.new-menu;
             entries: root.menu-entries;
             choose(id) => { root.menu-choose(id); }
             dismiss => { root.close-sheet(); }
