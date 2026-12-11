@@ -484,7 +484,7 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
-- 2026-12-11: On `feat/page-transitions` (not merged): page transitions. One
+- 2026-12-11: Desktop 0.2.9, PRs #25, #26, #27. Page transitions. One
   brand pill glides between the sidebar tabs (260ms ease-in-out) and the new
   screen arrives along the same axis: down the column it rises 14px into
   place, up the column it settles from above (240ms ease-out, 180ms fade).
