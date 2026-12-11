@@ -64,6 +64,11 @@ The first build takes several minutes. You should then see the ClassPing
 window on Today. Without sign-in keys built in, account features say they are
 not set up and the planner works offline.
 
+To test browser sign-in on macOS, use `scripts/dev-app.sh --sample` instead. It
+opens the debug build as `ClassPing Dev.app` on a scratch planner, so the
+`classping-native://` link comes back to it; `cargo run` is a bare binary and
+can't receive links.
+
 ## Configuration
 
 There is no `.env.example`. These public values are read at compile time,
