@@ -756,7 +756,7 @@ fn review(s: &mut State, data: SemesterData, today: NaiveDate) {
     let mut notice = Vec::new();
     if data.unreadable_courses > 0 {
         notice.push(format!(
-            "Brightspace didn't share grades for {}; their classes and work are still here.",
+            "Brightspace couldn't share all grades or work for {}; review what's available before adding.",
             plural(data.unreadable_courses, "course", "courses")
         ));
     }

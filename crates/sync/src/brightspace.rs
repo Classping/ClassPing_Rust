@@ -14,7 +14,7 @@
 //!
 //! Blocking, like the rest of this crate: call it off the UI thread.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -192,13 +192,17 @@ fn query_value(text: &str) -> String {
 /// A `Next` link as a path on the Brightspace host, or `None` for any other host.
 fn next_path(next: &str) -> Option<String> {
     if next.starts_with("/d2l/api/") {
-        return Some(next.to_owned());
+        return is_api_path(next).then(|| next.to_owned());
     }
     let url = url::Url::parse(next).ok()?;
-    (url.host_str() == Some(HOST)).then(|| match url.query() {
+    if url.scheme() != "https" || url.host_str() != Some(HOST) || url.port().is_some() {
+        return None;
+    }
+    let path = match url.query() {
         Some(q) => format!("{}?{q}", url.path()),
         None => url.path().to_owned(),
-    })
+    };
+    is_api_path(&path).then_some(path)
 }
 
 /// Runs `f` over `items`, `MAX_CONCURRENT` at a time, keeping their order.
@@ -302,33 +306,48 @@ fn pages(
     mut read: impl FnMut(&Value) -> Option<Option<String>>,
 ) -> Result<(), BrightspaceError> {
     let mut path = first;
-    for _ in 0..MAX_LIST_PAGES {
+    let mut seen = HashSet::new();
+    for page in 0..MAX_LIST_PAGES {
+        if !seen.insert(path.clone()) {
+            return Err(BrightspaceError::Unexpected);
+        }
         let Some(next) = read(&t.get(&path)?) else {
             return Err(BrightspaceError::Unexpected);
         };
-        match next.as_deref().and_then(next_path) {
-            Some(p) if p != path => path = p,
-            _ => break,
+        let Some(next) = next else { return Ok(()) };
+        path = next_path(&next).ok_or(BrightspaceError::Unexpected)?;
+        if page + 1 == MAX_LIST_PAGES {
+            return Err(BrightspaceError::Unexpected);
         }
     }
-    Ok(())
+    Err(BrightspaceError::Unexpected)
 }
 
 /// What one course's requests came to.
 #[derive(Default)]
 struct CourseRead {
+    info: Option<CourseInfo>,
     grades: Option<classping_domain::brightspace::ParsedGrades>,
     grades_refused: bool,
+    incomplete: bool,
     work: Vec<classping_domain::brightspace::RemoteWork>,
     events: Vec<classping_domain::brightspace::RemoteEvent>,
 }
 
-/// A missing tool (404) or a refused one (403) is an empty list, not a
-/// failure: many courses don't use quizzes or the calendar.
-fn optional<T: Default>(r: Result<T, BrightspaceError>) -> Result<T, BrightspaceError> {
+/// A missing tool (404) can be an empty list. A denied or malformed read
+/// leaves the other course data in place, with an incomplete-preview warning.
+fn optional<T: Default>(
+    r: Result<T, BrightspaceError>,
+    incomplete: &mut bool,
+) -> Result<T, BrightspaceError> {
     match r {
         Err(e) if e.is_fatal() => Err(e),
-        Err(_) => Ok(T::default()),
+        // A course may simply not have this tool.
+        Err(BrightspaceError::NotFound) => Ok(T::default()),
+        Err(_) => {
+            *incomplete = true;
+            Ok(T::default())
+        }
         ok => ok,
     }
 }
@@ -337,11 +356,23 @@ fn read_course(
     t: &dyn Transport,
     session: &Session,
     id: i64,
+    needs_info: bool,
     window: (NaiveDate, NaiveDate),
     to_local: ToLocal,
 ) -> Result<CourseRead, BrightspaceError> {
     let le = &session.versions.le;
     let mut out = CourseRead::default();
+    // The catalog caps course-detail requests to keep semester discovery
+    // quick. Read an older selected course now so its description can still
+    // supply a meeting time.
+    if needs_info {
+        let lp = &session.versions.lp;
+        match t.get(&format!("/d2l/api/lp/{lp}/courses/{id}")) {
+            Ok(v) => out.info = parse_course_info(&v, to_local),
+            Err(e) if e.is_fatal() => return Err(e),
+            Err(_) => {}
+        }
+    }
     match t.get(&format!("/d2l/api/le/{le}/{id}/grades/values/myGradeValues/")) {
         Ok(v) => match parse_grades(&v, &session.user_id, id, to_local) {
             Some(g) => out.grades = Some(g),
@@ -354,29 +385,36 @@ fn read_course(
     out.work = optional(
         t.get(&format!("/d2l/api/le/{le}/{id}/dropbox/folders/"))
             .and_then(|v| parse_dropbox(&v, id, to_local).ok_or(BrightspaceError::Unexpected)),
+        &mut out.incomplete,
     )?;
     let mut quizzes = Vec::new();
-    optional(pages(t, format!("/d2l/api/le/{le}/{id}/quizzes/"), |v| {
-        let (list, next) = parse_quizzes(v, id, to_local)?;
-        quizzes.extend(list);
-        Some(next)
-    }))?;
+    optional(
+        pages(t, format!("/d2l/api/le/{le}/{id}/quizzes/"), |v| {
+            let (list, next) = parse_quizzes(v, id, to_local)?;
+            quizzes.extend(list);
+            Some(next)
+        }),
+        &mut out.incomplete,
+    )?;
     out.work.extend(quizzes);
     let stamp = |d: NaiveDate| query_value(&format!("{}T00:00:00.000Z", d.format("%Y-%m-%d")));
     let mut events = Vec::new();
-    optional(pages(
-        t,
-        format!(
-            "/d2l/api/le/{le}/{id}/calendar/events/myEvents/?startDateTime={}&endDateTime={}",
-            stamp(window.0),
-            stamp(window.1)
+    optional(
+        pages(
+            t,
+            format!(
+                "/d2l/api/le/{le}/{id}/calendar/events/myEvents/?startDateTime={}&endDateTime={}",
+                stamp(window.0),
+                stamp(window.1)
+            ),
+            |v| {
+                let (list, next) = parse_events(v, to_local)?;
+                events.extend(list.into_iter().filter(|e| e.org_unit == id));
+                Some(next)
+            },
         ),
-        |v| {
-            let (list, next) = parse_events(v, to_local)?;
-            events.extend(list.into_iter().filter(|e| e.org_unit == id));
-            Some(next)
-        },
-    ))?;
+        &mut out.incomplete,
+    )?;
     out.events = events;
     Ok(out)
 }
@@ -392,14 +430,26 @@ pub fn load_semester(
     to_local: ToLocal,
 ) -> Result<SemesterData, BrightspaceError> {
     let courses = catalog.courses_in(semester);
-    let read = each(&courses, |e| read_course(t, session, e.id, window, to_local))?;
+    let read = each(&courses, |e| {
+        read_course(
+            t,
+            session,
+            e.id,
+            !catalog.infos.contains_key(&e.id),
+            window,
+            to_local,
+        )
+    })?;
     let mut data = SemesterData::default();
     let mut refused = 0;
     for (e, r) in courses.iter().zip(read) {
         let mut course = remote_course(e, catalog.infos.get(&e.id));
         match r {
             Ok(r) => {
-                if r.grades_refused {
+                if course.description.is_none() {
+                    course.description = r.info.and_then(|i| i.description);
+                }
+                if r.grades_refused || r.incomplete {
                     refused += 1;
                 }
                 if let Some(g) = r.grades {
@@ -500,6 +550,9 @@ mod tests {
             Some("/d2l/api/le/1.75/7/quizzes/?bookmark=2")
         );
         assert_eq!(next_path("https://evil.com/d2l/api/x"), None);
+        assert_eq!(next_path("http://courses.maine.edu/d2l/api/x"), None);
+        assert_eq!(next_path("https://courses.maine.edu/other/path"), None);
+        assert_eq!(next_path("/d2l/api/../logout"), None);
     }
 
     #[test]
@@ -628,6 +681,76 @@ mod tests {
             seen.iter()
                 .any(|p| p.contains("startDateTime=2026-08-25T00%3A00%3A00.000Z"))
         );
+    }
+
+    #[test]
+    fn a_bad_next_page_is_reported_without_losing_grades_or_first_page_work() {
+        let t = Fake::default()
+            .on(
+                "/d2l/api/le/1.75/7/grades/values/myGradeValues/",
+                Ok(json!([{"GradeObjectIdentifier": "1", "GradeObjectName": "Lab",
+                           "PointsNumerator": 9, "PointsDenominator": 10}])),
+            )
+            .on(
+                "/d2l/api/le/1.75/7/quizzes/",
+                Ok(json!({"Next": "https://other.example/d2l/api/le/1.75/7/quizzes/",
+                           "Objects": [{"QuizId": 4, "Name": "Quiz 1"}]})),
+            );
+        let (cat, sem) = one_course_catalog(&[7]);
+        let data = load_semester(&t, &session(), &cat, &sem, window(), &same).unwrap();
+        assert_eq!(data.grades.len(), 1);
+        assert_eq!(data.work.len(), 1);
+        assert_eq!(data.unreadable_courses, 1);
+        assert!(!t.seen.lock().unwrap().iter().any(|p| p.contains("other.example")));
+    }
+
+    #[test]
+    fn a_selected_course_beyond_catalog_limit_still_gets_its_meeting_description() {
+        let t = Fake::default().on(
+            "/d2l/api/lp/1.46/courses/7",
+            Ok(json!({"Identifier": 7, "Description": {"Text": "Meets MWF 10:00-10:50 AM"}})),
+        );
+        let (cat, sem) = one_course_catalog(&[7]);
+        let data = load_semester(&t, &session(), &cat, &sem, window(), &same).unwrap();
+        assert_eq!(
+            data.courses[0].description.as_deref(),
+            Some("Meets MWF 10:00-10:50 AM")
+        );
+    }
+
+    #[test]
+    fn a_repeated_next_page_does_not_loop_or_claim_a_complete_read() {
+        let t = Fake::default().on(
+            "/d2l/api/le/1.75/7/quizzes/",
+            Ok(json!({"Next": "/d2l/api/le/1.75/7/quizzes/",
+                       "Objects": [{"QuizId": 4, "Name": "Quiz 1"}]})),
+        );
+        let (cat, sem) = one_course_catalog(&[7]);
+        let data = load_semester(&t, &session(), &cat, &sem, window(), &same).unwrap();
+        assert_eq!(data.unreadable_courses, 1);
+        assert_eq!(
+            t.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|p| p.contains("quizzes"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_denied_or_malformed_quiz_list_is_visible_as_incomplete() {
+        for answer in [
+            Err(BrightspaceError::AccessDenied),
+            Ok(json!({"Next": 42, "Objects": [{"QuizId": 4, "Name": "Quiz 1"}]})),
+        ] {
+            let t = Fake::default().on("/d2l/api/le/1.75/7/quizzes/", answer);
+            let (cat, sem) = one_course_catalog(&[7]);
+            let data = load_semester(&t, &session(), &cat, &sem, window(), &same).unwrap();
+            assert_eq!(data.courses.len(), 1);
+            assert_eq!(data.unreadable_courses, 1);
+        }
     }
 
     #[test]

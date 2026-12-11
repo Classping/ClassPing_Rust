@@ -239,7 +239,7 @@ pub struct SemesterData {
     pub events: Vec<RemoteEvent>,
     /// Grade values that couldn't be shown as numbers.
     pub skipped_grades: usize,
-    /// Courses Brightspace refused, or answered in a form we couldn't read.
+    /// Courses with a refused grade read or another incomplete data read.
     pub unreadable_courses: usize,
 }
 
