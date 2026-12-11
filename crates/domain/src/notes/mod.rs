@@ -19,6 +19,7 @@ pub mod document;
 pub mod editor;
 pub mod markdown;
 pub mod reader;
+pub mod tidy;
 
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::{Deserialize, Serialize};

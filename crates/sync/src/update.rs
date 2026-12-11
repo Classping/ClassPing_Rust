@@ -1,5 +1,5 @@
-//! Self-update (phase 4d): find out whether a newer ClassPing exists, and
-//! fetch it only when the student asks.
+//! Self-update (phase 4d): find out whether a newer ClassPing exists and
+//! download it in the background into a private cache folder.
 //!
 //! The release workflow publishes `latest.json` with a minisign signature
 //! made by a key that never leaves CI. The app trusts the manifest only if
@@ -7,7 +7,7 @@
 //! trusts a download only if its SHA-256 matches the signed manifest. A
 //! failure at any step (offline, bad signature, wrong hash) leaves the
 //! installed app exactly as it was. Nothing installs itself: the verified
-//! installer is opened for the student to run.
+//! installer is opened only when the student presses Install.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -198,12 +198,26 @@ pub fn check(
     newer_release(&manifest, current, platform_key())
 }
 
+/// The slowest connection a download should still finish on, in bytes per
+/// second (about a weak café Wi-Fi). Used to size the time limit.
+const SLOWEST_BYTES_PER_SEC: u64 = 32 * 1024;
+const MIN_DOWNLOAD_TIME: Duration = Duration::from_secs(15 * 60);
+
+/// How long a download of `size` bytes may take before it's given up and
+/// retried at the next check. A fixed limit would cut off a big installer on
+/// slow Wi-Fi; no limit would let a stalled connection block updates forever.
+pub fn download_timeout(size: u64) -> Duration {
+    MIN_DOWNLOAD_TIME.max(Duration::from_secs(size / SLOWEST_BYTES_PER_SEC))
+}
+
 /// Copy `reader` to `dest` while hashing it; the file is only kept (renamed
 /// from a `.part`) when size and SHA-256 both match `expected`.
+/// `progress` hears the running byte count after every chunk.
 pub fn save_verified(
     mut reader: impl Read,
     dest: &Path,
     expected: &Download,
+    progress: &mut dyn FnMut(u64),
 ) -> Result<PathBuf, UpdateError> {
     let part = dest.with_extension("part");
     let result = (|| {
@@ -224,6 +238,7 @@ pub fn save_verified(
             }
             hasher.update(&buf[..n]);
             std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| UpdateError::Disk(e.to_string()))?;
+            progress(total);
         }
         let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if total != expected.size || digest != expected.sha256 {
@@ -238,13 +253,31 @@ pub fn save_verified(
     result
 }
 
-/// Download the installer into `dir` and verify it. Blocking.
-pub fn download(release: &Release, dir: &Path) -> Result<PathBuf, UpdateError> {
+/// Download the installer into `dir` and verify it, then delete every other
+/// file there so only the one ready installer is kept. Blocking.
+/// `dir` must belong to ClassPing alone: anything else in it is removed.
+pub fn download(
+    release: &Release,
+    dir: &Path,
+    progress: &mut dyn FnMut(u64),
+) -> Result<PathBuf, UpdateError> {
     if !allowed_download(&release.download.url) {
         return Err(UpdateError::BadManifest("unexpected download host".into()));
     }
+    std::fs::create_dir_all(dir).map_err(|e| UpdateError::Disk(e.to_string()))?;
+    let dest = dir.join(file_name(&release.download.url, &release.version));
+    // Recheck cached bytes before reuse: the file may have changed since the
+    // previous process verified it. This also avoids a large download on
+    // every launch when an update is waiting to be installed.
+    if cached_file_matches(&dest, &release.download) {
+        prune(dir, Some(&dest));
+        return Ok(dest);
+    }
+    if dest.exists() {
+        std::fs::remove_file(&dest).map_err(|e| UpdateError::Disk(e.to_string()))?;
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15 * 60)))
+        .timeout_global(Some(download_timeout(release.download.size)))
         .build()
         .into();
     let response = agent
@@ -256,9 +289,58 @@ pub fn download(release: &Release, dir: &Path) -> Result<PathBuf, UpdateError> {
         .into_with_config()
         .limit(release.download.size + 1)
         .reader();
-    std::fs::create_dir_all(dir).map_err(|e| UpdateError::Disk(e.to_string()))?;
-    let dest = dir.join(file_name(&release.download.url, &release.version));
-    save_verified(reader, &dest, &release.download)
+    let saved = save_verified(reader, &dest, &release.download, progress)?;
+    prune(dir, Some(&saved));
+    Ok(saved)
+}
+
+/// Delete the plain files in `dir` except `keep`. Old installers are large,
+/// so each release would otherwise leave another one behind. Subfolders and
+/// links are left alone; a file that can't be removed is skipped.
+pub fn prune(dir: &Path, keep: Option<&Path>) {
+    prune_where(dir, |path| Some(path) != keep);
+}
+
+/// Delete half-finished `.part` downloads left by a crash or a quit
+/// mid-download. Call it at launch, before any download starts.
+pub fn remove_partials(dir: &Path) {
+    prune_where(dir, |path| path.extension().is_some_and(|e| e == "part"));
+}
+
+fn prune_where(dir: &Path, remove: impl Fn(&Path) -> bool) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // `file_type` doesn't follow links, so a link is never "a file" here.
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        let path = entry.path();
+        if is_file && remove(&path) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+fn cached_file_matches(path: &Path, expected: &Download) -> bool {
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|m| m.len() == expected.size) {
+        return false;
+    }
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let Ok(n) = reader.read(&mut buf) else {
+            return false;
+        };
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    format!("{:x}", hasher.finalize()) == expected.sha256
 }
 
 #[cfg(test)]
@@ -374,20 +456,23 @@ mod tests {
             size: body.len() as u64,
         };
         let dest = dir.join("ClassPing.dmg");
-        assert_eq!(save_verified(&body[..], &dest, &good).unwrap(), dest);
+        assert_eq!(save_verified(&body[..], &dest, &good, &mut |_| {}).unwrap(), dest);
         assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(cached_file_matches(&dest, &good));
+        std::fs::write(&dest, b"installer bytez").unwrap();
+        assert!(!cached_file_matches(&dest, &good));
         let other = dir.join("Other.dmg");
         let wrong = Download {
             sha256: "0".repeat(64),
             ..good.clone()
         };
         assert_eq!(
-            save_verified(&body[..], &other, &wrong),
+            save_verified(&body[..], &other, &wrong, &mut |_| {}),
             Err(UpdateError::HashMismatch)
         );
         let short = Download { size: 3, ..good };
         assert_eq!(
-            save_verified(&body[..], &other, &short),
+            save_verified(&body[..], &other, &short, &mut |_| {}),
             Err(UpdateError::HashMismatch)
         );
         assert!(
@@ -395,5 +480,78 @@ mod tests {
             "nothing is left behind"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("classping-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn progress_counts_every_byte_written() {
+        let dir = scratch("progress");
+        let body = vec![7u8; 150 * 1024]; // More than one 64 KiB chunk.
+        let digest: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+        let expected = Download {
+            url: String::new(),
+            sha256: digest,
+            size: body.len() as u64,
+        };
+        let mut seen = Vec::new();
+        save_verified(&body[..], &dir.join("x.dmg"), &expected, &mut |n| seen.push(n)).unwrap();
+        assert!(seen.len() > 1, "reported as it went, not only at the end");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(seen.last(), Some(&(body.len() as u64)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn pruning_keeps_only_the_ready_installer() {
+        let dir = scratch("prune");
+        for name in [
+            "ClassPing-0.2.3.dmg",
+            "ClassPing-0.2.4.dmg",
+            "ClassPing-0.2.5.part",
+        ] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir(dir.join("folder")).unwrap();
+        let keep = dir.join("ClassPing-0.2.4.dmg");
+        prune(&dir, Some(&keep));
+        let mut left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["ClassPing-0.2.4.dmg", "folder"]);
+        prune(&dir, None);
+        assert!(!keep.exists(), "up to date: the old installer goes too");
+        assert!(dir.join("folder").exists(), "folders are never touched");
+        prune(&dir.join("missing"), None); // A missing folder is fine.
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn launch_cleanup_removes_only_half_finished_downloads() {
+        let dir = scratch("partials");
+        std::fs::write(dir.join("ClassPing-0.2.4.part"), b"half").unwrap();
+        std::fs::write(dir.join("ClassPing-0.2.4.dmg"), b"whole").unwrap();
+        remove_partials(&dir);
+        assert!(!dir.join("ClassPing-0.2.4.part").exists());
+        assert!(dir.join("ClassPing-0.2.4.dmg").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn big_installers_get_more_time_than_small_ones() {
+        assert_eq!(download_timeout(1), MIN_DOWNLOAD_TIME);
+        assert_eq!(download_timeout(20 * 1024 * 1024), MIN_DOWNLOAD_TIME);
+        // 400 MB at 32 KB/s is about 3.5 hours, well past the 15 minute floor.
+        assert_eq!(
+            download_timeout(MAX_DOWNLOAD_BYTES),
+            Duration::from_secs(MAX_DOWNLOAD_BYTES / SLOWEST_BYTES_PER_SEC)
+        );
     }
 }

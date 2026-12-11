@@ -369,16 +369,19 @@ Done: workspace, Today, SQLite v1, sample week, theme/accent, packaging, v0.1.0.
   - Checked: a debug build against a locally served manifest signed with a
     throwaway key offered 9.9.9; a one-byte edit was refused. Not checked: a
     real download, a real release, Windows.
-  - Needs Dashboard §7 (the key) and §2 (the Blob store + rewrite).
+  - The signed manifest remains at the Blob-backed classping.space URL for
+    existing installations. Since the Rust repo became public, new manifests
+    point to the public GitHub Release installers directly.
 - ◐ **4e. Signing and notarisation** in `release.yml`, used only when the
   Dashboard §3/§4 secrets exist (skip cleanly otherwise).
   - ☑ Mac: imports the Developer ID into a job-only keychain, `package.sh`
     signs app and DMG with the hardened runtime, `notarytool` + `stapler`.
   - ☑ Windows: Azure Trusted Signing signs `ClassPing.exe` and the installer.
   - ☑ Release: with the update key, writes and signs `native-latest.json`,
-    attaches it to the release and publishes it to the Blob store last.
-  - ⛔ Runs only once the Dashboard §3/§4/§7 secrets exist; never run yet.
-    Without them every step is skipped and releases build as before.
+    attaches it to the release and publishes the small manifest to Blob last.
+    Installers are served by the public GitHub Release.
+  - The 0.2.5 release published a signed manifest. Mac and Windows code
+    signing remain optional until the Dashboard §3/§4 credentials exist.
 
 ## Phase 5: migration release
 
@@ -481,6 +484,95 @@ verified artifacts, then confirm their live byte sizes and hashes.
 
 Newest first. One line per merged PR: date, step, PR, what was checked.
 
+- 2026-12-06: Desktop 0.2.8, PR #24 (`feat/profile-settings-redesign`). Profile now
+  opens with a Student Pass and grouped destinations. Semester shows editable
+  dates, a timeline, current classes and finals; Reminders groups desktop
+  nudges with the existing account email switches. Your data links to an Edit
+  profile page where name and photo are changed on the pass, followed by
+  backup, restore, Recently Deleted, clear data, sign out and delete account.
+  Screenshot/PDF schedule import and Google Classroom open the web import
+  section until those parsers are native. Light, dark, wide and narrow
+  snapshots were reviewed; format, strict Clippy, workspace tests and the
+  macOS release build passed.
+  A real signed-in email preference round trip and Windows click-through
+  remain to check.
+- 2026-12-05: `fix/sync-signed-out`: the desktop had not synced since
+  2026-11-25. Supabase was fine (every column the desktop writes exists;
+  the logs had no desktop requests at all): an ended Clerk session was
+  reported as a network error, so the app showed "Offline" forever. Now a
+  4xx from Clerk's token refresh is `SignedOut`: sync stops, the chip and
+  Account say to sign in again, and the same account signing back in skips
+  adoption and pulls, then pushes what waited. Same PR: the Brightspace
+  review became tables, a Classes to import table and one work-and-grades
+  table per class with each grade on its work's row
+  (`domain::brightspace::review`). Format, strict Clippy, 807 workspace
+  tests and demo snapshots of both steps passed. Not checked: a real
+  expired session signing back in, and a real UMS semester in the tables.
+- 2026-12-05: `ci/warm-cache`: every CI and release run compiled from cold
+  (the cache restore found nothing: saves lived on PR and tag refs, which no
+  other ref may read, and filled the 10 GB limit). CI now also runs on main
+  and only main saves, under one `desktop` key that releases restore; PR Mac
+  previews build Apple Silicon only (`MACOS_ARCHES`); docs-only changes skip
+  CI. Checked locally: YAML parses, an arm64-only `package.sh` run.
+- 2026-12-05: On `feat/brightspace-import` (not merged): UMS Brightspace
+  import, ported from iOS (D-014) and extended from grades to a whole
+  semester. Domain rules in `domain::brightspace` (course titles, semester
+  grouping, meeting times from calendar events, descriptions or a paste,
+  exam events, the additive import plan), a read-only client in
+  `sync::brightspace`, grades saved with the import's transaction, and the
+  sheet in `app/brightspace.rs` + `ui/brightspace.slint`. The sign-in is a
+  wry web view and reads run through the signed-in page (R-7). Format,
+  strict Clippy, all workspace tests and a release build passed. Live on
+  macOS: the release app opened the sign-in, followed UMS's SAML chain to the
+  Microsoft page and never crashed. Not checked: a signed-in account
+  (reading real courses and importing), and Windows/WebView2.
+- 2026-12-01: On `feat/blob-update-downloads` (PR #20, not merged): after the
+  Rust repo became public, future signed manifests use GitHub Release
+  installer URLs while the manifest stays at classping.space for installed
+  clients. CI runs once per PR update and omits test debug symbols; release
+  builds use eight codegen units without cross-crate LTO. Local checks: fmt,
+  strict Clippy, workspace tests, release build, publisher tests and YAML.
+  A real Actions run and an installed-app upgrade remain to be checked.
+- 2026-11-30: Release 0.2.4 on `release/0.2.4`: ships automatic signed
+  updates (`be63dd5`) and the updater state machine (PR #16). Workspace
+  version 0.2.3 → 0.2.4. Tag `v0.2.4` starts `release.yml` for the Mac and
+  Windows builds and the signed `native-latest.json` manifest.
+- 2026-11-27: On `fix/update-gaps` (not merged): finishes the local half of
+  `docs/AUTO_UPDATE_PLAN.md` step 2-3 after the 2026-11-26 automatic-download
+  commit (which went straight to `main`). The update lifecycle is now a pure
+  state machine in `crates/app/src/update.rs` with 12 tests; `main.rs` only
+  runs workers. Adds download percentage, keeps "ready" after a same-version
+  re-check, "Restart to install" on Windows, re-download when the cache was
+  cleared, a size-scaled download time limit, and cache cleanup (old
+  installers after a good download, `.part` files at each check, everything
+  once up to date). Format, strict Clippy, all workspace tests and a release
+  build passed locally; no CI run. Live updates still need Dashboard §7 and §2.
+- 2026-11-23: Release 0.2.3 on `release/0.2.3`: ships `feat/ios-feature-parity`
+  (both halves below) and the per-branch Mac `.dmg` CI job. Workspace version
+  0.2.2 → 0.2.3. Format, strict Clippy, all 716 workspace tests and a release
+  build passed. The installers come from the `v0.2.3` GitHub release, and the
+  website's download files were replaced with those verified assets.
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the design half. The
+  iOS app's look compared with the desktop screen by screen and the gaps built
+  ([audit](design/ios-design-audit.md)): accent typing wells in place of the
+  std fields, icons inside buttons, the class book, Tasks as widgets or a list
+  and Notes as widgets or covers (both remembered on this device), a notebook
+  page per class, week dots, class cards that open in place, Plan study on Up
+  first, the semester timeline, settings rows with icon tiles, a two-step
+  Recently Deleted, the grade dial as a ring of the score, and short springs
+  on sheets, the New menu and Undo (a fade with Reduce motion). New tokens are
+  all AA-tested. Lists are now updated in place, so the 30-second clock no
+  longer drops keyboard focus. No schema, sync, backup or server change.
+- 2026-11-22: On `feat/ios-feature-parity` (not merged): the iOS features the
+  desktop lacked, each row with its commit or its reason for being skipped in
+  [the audit](design/ios-feature-audit.md). Task detail, Quick add (Smart
+  Capture V3), post-class prompt and grade check-in, class details and the term
+  question, paste a timetable, calendar file and grade report, note tidy and
+  review outline, handout import, clear all data, email switches, review and
+  account deletion, tasks by class. Schema v9 (`grades.task_id`, on this device
+  only). No server or Supabase column changes. The account routes are tested
+  against a mock server, never the live one. Skipped: Brightspace (needs an
+  embedded web view) and reading scans (needs OCR).
 - 2026-11-21: Today and Notes rebuilt from the iOS app
   (`docs/design/ios-desktop-redesign.md` §4–§5). Today: a status card for the
   picked day, Up first (soonest open task; Later skips it for the session;

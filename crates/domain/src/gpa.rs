@@ -544,6 +544,11 @@ pub fn normalize_grades(raw: &Value) -> Vec<GradeItem> {
                     .and_then(Value::as_f64)
                     .filter(|t| *t > 0.0)
                     .map(|t| t as i64),
+                task_id: o
+                    .get("taskId")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned),
             })
         })
         .collect()

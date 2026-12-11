@@ -12,19 +12,33 @@
 
 mod auth;
 mod avatar;
+mod brightspace;
+mod brightspace_web;
+mod capture;
 mod classes;
+mod clock;
+mod dev;
 mod grades;
+mod handout;
 mod imports;
 mod nav;
+mod note_tools;
 mod note_view;
+mod pdf;
 mod pings;
+mod profile_more;
+mod rows;
 mod sample;
 mod settings;
+mod setup;
 mod snapshot;
+mod sound;
 mod study;
 mod sync_driver;
+mod task_detail;
 mod tasks;
 mod today;
+mod today_extras;
 mod trash;
 mod tray;
 mod update;
@@ -53,7 +67,7 @@ use classping_integrations::{
 };
 use classping_storage::Database;
 use classping_sync::{SyncStatus, Tone};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
@@ -75,6 +89,8 @@ struct State {
     note_query: String,
     note_filter: String,
     note_draft: Option<Note>,
+    /// Tidy, New page and the bell and plus on the open note.
+    note_tools: note_tools::Tools,
     note_error: String,
     /// Whether the open note shows the reader (true) or visual editor.
     note_reading: bool,
@@ -90,12 +106,30 @@ struct State {
     menu_more: bool,
     class_editor: classes::Editor,
     task_editor: tasks::Editor,
+    /// The task open in the detail sheet, if any.
+    task_detail: Option<task_detail::Open>,
+    /// Today's banner, grade check-in, quote editor and post-class prompt.
+    extras: today_extras::Open,
+    /// The one-time term question and the timetable paste, while open.
+    term_setup: Option<setup::TermOpen>,
+    paste: Option<setup::PasteOpen>,
+    /// The handout import, while it's open, and a PDF being read for it.
+    handout: Option<handout::Open>,
+    handout_inbox: handout::Inbox,
+    handout_turn: u64,
+    /// The UMS Brightspace import, while its sheet is open.
+    brightspace: Option<brightspace::Open>,
+    /// The quick-add sheet, while it's open.
+    capture: Option<capture::Open>,
     /// What the Undo bar can reverse, while it shows.
     undo: Option<PendingUndo>,
-    /// The Tasks screen's tab and filters, kept while the app is open.
-    task_tab: classping_domain::task_view::Tab,
-    task_filters: classping_domain::task_view::TaskFilters,
+    /// The Tasks screen's tab, filters and grouping, remembered on this device.
+    task_choices: classping_domain::task_view::ListChoices,
+    /// Notes' covers or cards, remembered on this device.
+    notes_layout: classping_domain::layout::NotesLayout,
     settings: settings::Form,
+    /// Profile's extra cards: clearing, email, the review, the account.
+    more: profile_more::More,
     restore: Option<settings::PendingRestore>,
     /// The class last picked on the Grades screen, kept while the app is open.
     grade_pick: Option<String>,
@@ -104,6 +138,8 @@ struct State {
     study_sessions: Vec<classping_domain::study::StudySession>,
     /// The study timer, while its sheet is open.
     study: Option<study::Run>,
+    /// The sound playing under the timer.
+    sound: sound::Sound,
     /// Ticks twice a second, only while a study block is running.
     study_clock: Timer,
     /// The week planner: weeks from this one, and whether "starts soon" was
@@ -208,6 +244,10 @@ fn account_database_path(base: &std::path::Path, account: &str) -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Not the app at all: a helper reading one PDF for the app.
+    if pdf::ran_as_reader() {
+        return Ok(());
+    }
     let base_db_path = database_path();
     let scripted = std::env::var_os("CLASSPING_SNAPSHOT").is_some();
     // One running copy per planner folder. A second launch hands its message
@@ -291,6 +331,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         note_query: String::new(),
         note_filter: "*".into(),
         note_draft: None,
+        note_tools: note_tools::Tools::default(),
         note_error: String::new(),
         note_reading: false,
         profile: Profile::default(),
@@ -301,15 +342,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu_more: false,
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
+        task_detail: None,
+        extras: today_extras::Open::default(),
+        capture: None,
+        term_setup: None,
+        paste: None,
+        handout: None,
+        handout_inbox: handout::Inbox::default(),
+        handout_turn: 0,
+        brightspace: None,
         undo: None,
-        task_tab: Default::default(),
-        task_filters: Default::default(),
+        task_choices: Default::default(),
+        notes_layout: Default::default(),
         settings: settings::Form::default(),
+        more: profile_more::More::default(),
         restore: None,
         grade_pick: None,
         grade_editor: grades::Editor::new_grade(&[], &[], None, now().date()),
         study_sessions: Vec::new(),
         study: None,
+        sound: sound::Sound::new(
+            if scripted || std::env::var_os("CLASSPING_NO_NOTICES").is_some() {
+                Box::new(classping_integrations::sound::SilentPlayer)
+            } else {
+                classping_integrations::sound::system_player()
+            },
+        ),
         study_clock: Timer::default(),
         week_offset: 0,
         week_banner_dismissed: false,
@@ -320,7 +378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         notifier,
         login,
         tray: None,
-        update: update::State::default(),
+        update: update::State::new(cfg!(target_os = "windows")),
     };
     // Layer 3 of recovery: anything 30 days in Recently Deleted goes for good.
     report(state.db.purge_expired(now_ms()));
@@ -333,6 +391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .import(&sample::classes(), &sample::tasks(now().date()), now_ms())?;
         state.reload()?;
     }
+    load_task_choices(&mut state);
     if let Ok(theme) = std::env::var("CLASSPING_THEME") {
         // Dev-only: open in "dark" or "ocean" (or "dark-ocean") for screenshots.
         state.profile.theme = if theme.contains("dark") {
@@ -382,6 +441,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "grade" => run_command(&window, &mut s, nav::Command::NewGrade),
             "pings" => s.sheet = nav::Sheet::Pings,
+            "term" => setup::ask_term(&window, &mut s, None, false),
+            "paste" => setup::demo_paste(&window, &mut s),
+            // Both imports' first step, before anything is read.
+            "paste-first" => setup::open_paste(&window, &mut s),
+            "handout-first" => handout::open(&window, &mut s),
+            // The Brightspace import with a made-up semester (no sign-in).
+            "brightspace-first" => brightspace::open(&window, &mut s),
+            "brightspace-signin" => brightspace::demo_sign_in(&window, &mut s),
+            "brightspace" => brightspace::demo(&window, &mut s, false),
+            "brightspace-items" => brightspace::demo(&window, &mut s, true),
+            // Profile's signed-in cards (with CLASSPING_SECTION).
+            "account-demo" if scripted => {
+                profile_more::demo(&mut s);
+                show_settings(&window, &s);
+            }
+            "handout" => handout::demo(&window, &mut s),
+            // The open note's sheets (with CLASSPING_NOTE).
+            "tidy" => note_tools::open_tidy(&window, &mut s),
+            "study-note" => note_tools::open_study(&window, &mut s),
+            "quick-reminder" => note_tools::open_quick(&window, &mut s, true),
+            "quick-assignment" => note_tools::open_quick(&window, &mut s, false),
+            // "capture" reads CLASSPING_TEXT, or a sentence with a question.
+            "capture" => {
+                capture::open(&window, &mut s, None);
+                let text = std::env::var("CLASSPING_TEXT")
+                    .unwrap_or_else(|_| "biology lab report next Friday at 5, remind me Thursday".into());
+                capture::type_text(&window, &mut s, &text);
+            }
+            // "post-class" asks about the first class.
+            "post-class" => {
+                let id = s.classes.first().map(|c| c.id.clone());
+                today_extras::open_prompt(&window, &mut s, id.as_deref());
+            }
+            // "task-detail" opens the first open exam (its sheet shows every
+            // card), or else the first open task.
+            "task-detail" => {
+                let open: Vec<&TaskItem> = s.tasks.iter().filter(|t| t.is_live() && !t.done).collect();
+                let pick = open
+                    .iter()
+                    .find(|t| t.kind == classping_domain::TaskKind::Exam)
+                    .or(open.first())
+                    .map(|t| t.id.clone());
+                if let Some(id) = pick {
+                    task_detail::open(&window, &mut s, &id);
+                }
+            }
             // "class-detail" opens the week grid's first block.
             "class-detail" => {
                 let classes = active_classes(&s);
@@ -429,6 +534,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .cloned()
         };
         s.note_reading = mode != "edit";
+    }
+    if let (true, Ok(states)) = (scripted, std::env::var("CLASSPING_STATE")) {
+        dev::apply(&window, &mut state.borrow_mut(), &states);
     }
     show_place(&window, &state.borrow());
     show_settings(&window, &state.borrow());
@@ -661,41 +769,90 @@ fn update_source() -> (String, Option<String>) {
 }
 
 fn show_update(w: &AppWindow, s: &State) {
-    w.set_update_status(s.update.status.clone().into());
-    w.set_update_ready(s.update.release.is_some());
-    w.set_update_busy(s.update.busy);
+    let view = s.update.view();
+    w.set_update_status(view.status.into());
+    w.set_update_ready(view.action.is_some());
+    w.set_update_action(view.action.unwrap_or_default().into());
+    w.set_update_busy(view.busy);
+}
+
+/// Hand a worker's result to the UI thread. Called from worker threads.
+fn push_update(inbox: &update::Inbox, weak: &slint::Weak<AppWindow>, outcome: update::Outcome) {
+    inbox.lock().unwrap_or_else(|e| e.into_inner()).push_back(outcome);
+    let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
 }
 
 /// Check for a newer release off the UI thread. `asked` is a button press;
 /// the launch check passes false and stays quiet when offline.
 fn start_update_check(w: &AppWindow, s: &mut State, asked: bool) {
-    if s.update.busy {
+    if !s.update.begin_check(asked) {
         return;
-    }
-    s.update.busy = true;
-    if asked {
-        s.update.status = "Checking…".into();
     }
     show_update(w, s);
     let inbox = Arc::clone(&s.update.inbox);
     let weak = w.as_weak();
     std::thread::spawn(move || {
+        let dir = download_dir();
+        // Checks and downloads never overlap, so any `.part` here is left
+        // over from a crash or a quit mid-download.
+        classping_sync::update::remove_partials(&dir);
         let (url, key) = update_source();
         let result = classping_sync::update::check(&url, key.as_deref(), env!("CARGO_PKG_VERSION"));
-        let message = update::checked_message(&result, env!("CARGO_PKG_VERSION"), asked);
-        *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Checked(result));
-        let _ = weak.upgrade_in_event_loop(move |w| {
-            w.set_update_status(message.into());
-            w.invoke_update_arrived();
-        });
+        if matches!(result, Ok(None)) {
+            // Up to date (often: just installed): no staged installer is
+            // needed any more.
+            classping_sync::update::prune(&dir, None);
+        }
+        push_update(&inbox, &weak, update::Outcome::Checked { result, asked });
     });
 }
 
-/// Where downloaded installers go: Downloads, or the temp folder.
+/// Keep automatic downloads in this user's cache, away from planner data.
+/// The folder is ClassPing's alone, because cleanup empties it.
 fn download_dir() -> PathBuf {
-    directories::UserDirs::new()
-        .and_then(|d| d.download_dir().map(PathBuf::from))
-        .unwrap_or_else(std::env::temp_dir)
+    directories::ProjectDirs::from("space", "classping", "ClassPing")
+        .map(|d| d.cache_dir().join("updates"))
+        .unwrap_or_else(|| std::env::temp_dir().join("ClassPing-updates"))
+}
+
+fn spawn_update_download(w: &AppWindow, s: &State, release: classping_sync::update::Release) {
+    let inbox = Arc::clone(&s.update.inbox);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let size = release.download.size;
+        // Only wake the UI thread when the whole percent changes.
+        let mut shown = None;
+        let mut progress = |done: u64| {
+            let pct = update::percent(done, size);
+            if shown != Some(pct) {
+                shown = Some(pct);
+                push_update(&inbox, &weak, update::Outcome::Progress(done));
+            }
+        };
+        let result = classping_sync::update::download(&release, &download_dir(), &mut progress);
+        push_update(&inbox, &weak, update::Outcome::Downloaded(result));
+    });
+}
+
+/// Do what the updater asked for, then refresh About.
+fn run_update_next(w: &AppWindow, s: &mut State, next: update::Next) {
+    match next {
+        update::Next::Nothing => {}
+        update::Next::Download(release) => spawn_update_download(w, s, release),
+        update::Next::Notify(release) => notify_update_once(s, &release),
+        update::Next::Open(file) => {
+            let result = SystemLinkOpener.open(&file.display().to_string());
+            if s.update.opened(&file, result) {
+                // The installer cannot replace a running ClassPing.exe.
+                // Leave through Slint's normal event-loop path once this
+                // callback returns.
+                Timer::single_shot(Duration::ZERO, || {
+                    let _ = slint::quit_event_loop();
+                });
+            }
+        }
+    }
+    show_update(w, s);
 }
 
 fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -712,22 +869,9 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_download_update(move || {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let Some(release) = s.update.release.clone() else {
-                return;
-            };
-            if s.update.busy {
-                return;
-            }
-            s.update.busy = true;
-            s.update.status = format!("Downloading ClassPing {}…", release.version);
-            show_update(&w, &s);
-            let inbox = Arc::clone(&s.update.inbox);
-            let weak = w.as_weak();
-            std::thread::spawn(move || {
-                let result = classping_sync::update::download(&release, &download_dir());
-                *inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(update::Outcome::Downloaded(result));
-                let _ = weak.upgrade_in_event_loop(|w| w.invoke_update_arrived());
-            });
+            let exists = s.update.staged().is_some_and(std::path::Path::is_file);
+            let next = s.update.install(exists);
+            run_update_next(&w, &mut s, next);
         });
     }
     {
@@ -744,40 +888,16 @@ fn wire_update(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 return;
             }
             let mut s = st.borrow_mut();
-            let outcome = s.update.inbox.lock().unwrap_or_else(|e| e.into_inner()).take();
-            s.update.busy = false;
-            match outcome {
-                Some(update::Outcome::Checked(result)) => {
-                    // The worker already wrote the line; keep it.
-                    s.update.status = w.get_update_status().into();
-                    s.update.release = result.ok().flatten();
-                    if let Some(release) = &s.update.release {
-                        notify_update_once(&s, release);
-                    }
-                }
-                Some(update::Outcome::Downloaded(Ok(file))) => {
-                    // Verified against the signed manifest; the student asked
-                    // for it, so open it for them to install.
-                    s.update.status = match SystemLinkOpener.open(&file.display().to_string()) {
-                        Ok(()) => {
-                            #[cfg(target_os = "windows")]
-                            Timer::single_shot(Duration::ZERO, || {
-                                // The installer cannot replace a running
-                                // ClassPing.exe. Leave through Slint's normal
-                                // event-loop path once this callback returns.
-                                let _ = slint::quit_event_loop();
-                            });
-                            update::opened_message(&file)
-                        }
-                        Err(error) => {
-                            format!("Downloaded to {}, but couldn't open it: {error}", file.display())
-                        }
-                    };
-                }
-                Some(update::Outcome::Downloaded(Err(error))) => {
-                    s.update.status = format!("The update didn't download: {error}.");
-                }
-                None => {}
+            let outcomes: Vec<_> = s
+                .update
+                .inbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .drain(..)
+                .collect();
+            for outcome in outcomes {
+                let next = s.update.receive(outcome, env!("CARGO_PKG_VERSION"));
+                run_update_next(&w, &mut s, next);
             }
             show_update(&w, &s);
         });
@@ -796,8 +916,8 @@ fn notify_update_once(s: &State, release: &classping_sync::update::Release) {
     }
     let notifier = Arc::clone(&s.notifier);
     let notice = classping_integrations::Notice {
-        title: format!("ClassPing {version} is available"),
-        body: "Open About ClassPing to download it.".into(),
+        title: format!("ClassPing {version} is ready to install"),
+        body: "Open About ClassPing when you're ready to install it.".into(),
     };
     std::thread::spawn(move || {
         let _ = notifier.notify(notice);
@@ -922,6 +1042,14 @@ fn wire_callbacks(window: &AppWindow, state: &Rc<RefCell<State>>) {
     wire_navigation(window, state);
     wire_class_editor(window, state);
     wire_task_editor(window, state);
+    task_detail::wire(window, state);
+    today_extras::wire(window, state);
+    capture::wire(window, state);
+    setup::wire(window, state);
+    brightspace::wire(window, state);
+    profile_more::wire(window, state);
+    note_tools::wire(window, state);
+    handout::wire(window, state);
     wire_recovery(window, state);
     wire_grades(window, state);
     wire_grade_editor(window, state);
@@ -1071,8 +1199,32 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
 }
 
 fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
+    // The sign-in web view sits over the sheet, so it goes with it.
+    if cmd == nav::Command::Close && s.sheet == nav::Sheet::Brightspace {
+        brightspace::close(s);
+    }
     if cmd == nav::Command::Close && s.sheet == nav::Sheet::Study {
         close_study(w, s);
+        return;
+    }
+    if cmd == nav::Command::Close && back_to_detail(w, s) {
+        return;
+    }
+    if s.sheet == nav::Sheet::TermSetup {
+        // However it closes, it counts as Not now.
+        setup::decline_term(w, s);
+        if cmd == nav::Command::Close {
+            return;
+        }
+    }
+    s.paste = None;
+    s.handout = None;
+    // Anywhere else, the detail sheet and the prompt are done with.
+    s.task_detail = None;
+    s.extras.prompt = None;
+    s.capture = None;
+    if cmd == nav::Command::Capture {
+        capture::open(w, s, None);
         return;
     }
     if cmd == nav::Command::NewClass {
@@ -1107,6 +1259,18 @@ fn run_command(w: &AppWindow, s: &mut State, cmd: nav::Command) {
     s.screen = screen;
     s.sheet = sheet;
     show_place(w, s);
+}
+
+/// Closing the editor that the detail sheet opened goes back to that sheet
+/// (iOS pops to the task), rather than dropping the student on the list.
+fn back_to_detail(w: &AppWindow, s: &mut State) -> bool {
+    if s.sheet != nav::Sheet::TaskEditor {
+        return false;
+    }
+    let Some(id) = s.task_detail.as_ref().map(|o| o.id.clone()) else {
+        return false;
+    };
+    s.task_editor.editing.as_deref() == Some(id.as_str()) && task_detail::open(w, s, &id)
 }
 
 /// The class sheet. Typing only updates the draft (the field already shows
@@ -1200,10 +1364,20 @@ fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
     {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
-        window.on_class_save(move || {
+        window.on_class_pick(move |f, id| {
+            let mut s = st.borrow_mut();
+            s.class_editor.pick(&f, &id);
+            if let Some(w) = weak.upgrade() {
+                show_class_editor(&w, &s);
+            }
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_class_save(move |another| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            save_class(&w, &mut s);
+            save_class(&w, &mut s, another);
         });
     }
     {
@@ -1232,13 +1406,16 @@ fn wire_class_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
-fn save_class(w: &AppWindow, s: &mut State) {
+fn save_class(w: &AppWindow, s: &mut State, another: bool) {
+    // Read before adding: adding is what makes the planner non-empty.
+    let ask =
+        s.class_editor.editing.is_none() && classping_domain::term_setup::should_ask(&s.classes, &s.profile);
     let existing = s
         .class_editor
         .editing
         .as_ref()
         .and_then(|id| s.classes.iter().find(|c| &c.id == id));
-    match classping_domain::class_form::build(&s.class_editor.draft, existing, &new_id()) {
+    match classping_domain::class_form::build(&s.class_editor.draft, existing, &new_id(), now().date()) {
         Err(problem) => {
             s.class_editor.error = problem;
             show_class_editor(w, s);
@@ -1250,9 +1427,17 @@ fn save_class(w: &AppWindow, s: &mut State) {
             }
             Ok(()) => {
                 report(s.reload());
-                s.sheet = nav::Sheet::None;
+                if another {
+                    s.class_editor.next();
+                    show_class_editor(w, s);
+                } else {
+                    s.sheet = nav::Sheet::None;
+                }
                 show_place(w, s);
                 refresh(w, s);
+                if ask {
+                    setup::ask_term(w, s, None, another);
+                }
             }
         },
     }
@@ -1288,6 +1473,16 @@ fn show_class_editor(w: &AppWindow, s: &State) {
         remind: i32::from(v.remind),
         remind_choices: model(v.remind_choices.into_iter().map(i32::from).collect()),
         archived: v.archived,
+        alarm: v.alarm,
+        instructor: v.instructor.into(),
+        credits: v.credits.into(),
+        notes: v.notes.into(),
+        formats: choices(v.formats),
+        modality: v.modality.into(),
+        checkins: choices(v.checkins),
+        checkin: v.checkin.into(),
+        checkin_time: v.checkin_time.into(),
+        added: v.added.into(),
         error: v.error.into(),
     });
 }
@@ -1330,6 +1525,11 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
             {
                 let s = st.borrow();
                 w.set_task_can_repeat(s.task_editor.view(&s.classes, now().date()).show_repeat);
+            }
+            if matches!(f.as_str(), "due" | "due-time")
+                && let Some(w) = weak.upgrade()
+            {
+                show_due_words(&w, &st.borrow());
             }
         });
     }
@@ -1376,6 +1576,7 @@ fn wire_task_editor(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let at = now_ms();
                 report(s.db.delete_task(&id, at));
                 report(s.reload());
+                s.task_detail = None;
                 s.sheet = nav::Sheet::None;
                 show_place(&w, &s);
                 PendingUndo {
@@ -1402,18 +1603,26 @@ fn save_task(w: &AppWindow, s: &mut State) {
             s.task_editor.error = problem;
             show_task_editor(w, s);
         }
-        Ok(task) => match s.db.upsert_task(&task, now_ms()) {
-            Err(e) => {
-                s.task_editor.error = format!("Could not save this task: {e}");
-                show_task_editor(w, s);
+        Ok(mut task) => {
+            if existing.is_none() {
+                // Personal planning counts the days available from here.
+                classping_domain::device_fields::stamp_created(&mut task, now_ms());
             }
-            Ok(()) => {
-                report(s.reload());
-                s.sheet = nav::Sheet::None;
-                show_place(w, s);
-                refresh(w, s);
+            match s.db.upsert_task(&task, now_ms()) {
+                Err(e) => {
+                    s.task_editor.error = format!("Could not save this task: {e}");
+                    show_task_editor(w, s);
+                }
+                Ok(()) => {
+                    report(s.reload());
+                    if !back_to_detail(w, s) {
+                        s.sheet = nav::Sheet::None;
+                        show_place(w, s);
+                    }
+                    refresh(w, s);
+                }
             }
-        },
+        }
     }
 }
 
@@ -1474,6 +1683,14 @@ fn show_task_editor(w: &AppWindow, s: &State) {
         can_study: saved.is_some_and(study::can_study),
     });
     w.set_task_can_repeat(v.show_repeat);
+    show_due_words(w, s);
+}
+
+/// The task form's deadline in words, kept in step as it's typed.
+fn show_due_words(w: &AppWindow, s: &State) {
+    let d = &s.task_editor.draft;
+    let words = classping_domain::task_form::due_words(&d.due, &d.due_time, now());
+    w.set_task_due_words(words.into());
 }
 
 fn class_card(c: classes::Card) -> ClassCard {
@@ -1489,10 +1706,28 @@ fn class_card(c: classes::Card) -> ClassCard {
 
 fn show_notes(w: &AppWindow, s: &State) {
     let (active_classes, _) = classes::cards(&s.classes);
-    w.set_note_classes(model(
+    let live = |id: &str| {
+        s.classes
+            .iter()
+            .find(|c| c.id == id)
+            .is_some_and(|c| classping_domain::home::is_live(c, &s.profile, now()))
+    };
+    w.set_notes_page(notes_page(s));
+    w.set_notes_widgets(s.notes_layout == classping_domain::layout::NotesLayout::Widgets);
+    w.set_note_inbox_count(
+        s.notes
+            .iter()
+            .filter(|n| n.deleted_at.is_none() && n.class_id.is_empty())
+            .count() as i32,
+    );
+    w.set_notes_today(today::long_today_text(now().date()).into());
+    w.set_note_classes(rows::keep(
+        &w.get_note_classes(),
         active_classes
             .into_iter()
             .map(|c| NoteClassRow {
+                live: live(&c.id),
+                summary: c.summary.clone().into(),
                 count: i32::try_from(
                     s.notes
                         .iter()
@@ -1507,7 +1742,7 @@ fn show_notes(w: &AppWindow, s: &State) {
             })
             .collect(),
     ));
-    let rows = s
+    let list = s
         .notes
         .iter()
         .filter(|n| {
@@ -1527,12 +1762,14 @@ fn show_notes(w: &AppWindow, s: &State) {
                 title: note_title(n).into(),
                 detail: format!("{} · {}", class, day_label(&n.date, now().date())).into(),
                 preview: note_preview(&n.body, PREVIEW_CHARS).into(),
+                day: day_label(&n.date, now().date()).into(),
             }
         })
         .collect();
-    w.set_note_rows(model(rows));
+    w.set_note_rows(rows::keep(&w.get_note_rows(), list));
     w.set_notes_home(notes_home(s));
     w.set_note_status(note_status(s, false));
+    note_tools::show(w, s);
     w.set_note_query(s.note_query.clone().into());
     w.set_note_filter(s.note_filter.clone().into());
     if let Some(n) = &s.note_draft {
@@ -1583,8 +1820,15 @@ fn note_status(s: &State, cursor_in_table: bool) -> NoteStatus {
     };
     let budget = note_editor::budget(&draft.body);
     let dirty = s.notes.iter().find(|n| n.id == draft.id) != Some(draft);
+    // It saves itself, except with a date it can't keep.
+    let bad_date = classping_domain::deadline::parse_date(&draft.date).is_none();
     NoteStatus {
-        text: note_editor::status_label(budget, cursor_in_table, dirty).into(),
+        text: if bad_date {
+            "Not saved yet: the date needs to be YYYY-MM-DD"
+        } else {
+            note_editor::status_label(budget, cursor_in_table, dirty)
+        }
+        .into(),
         count: note_editor::budget_label(budget).into(),
         tone: if budget.full { "danger" } else { "warn" }.into(),
     }
@@ -1668,9 +1912,26 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_notes_layout(move |widgets| {
+            use classping_domain::layout::NotesLayout;
+            let mut s = st.borrow_mut();
+            s.notes_layout = if widgets {
+                NotesLayout::Widgets
+            } else {
+                NotesLayout::Covers
+            };
+            report(s.db.save_device_setting(NOTES_LAYOUT, s.notes_layout.as_str()));
+            if let Some(w) = weak.upgrade() {
+                show_notes(&w, &s);
+            }
+        });
+    }
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_create(move || {
         let mut s = st.borrow_mut();
+        note_tools::flush(&mut s);
         s.note_error.clear();
         // A new note opens ready for typing.
         s.note_reading = false;
@@ -1713,6 +1974,8 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_select(move |id| {
         let mut s = st.borrow_mut();
+        // The last words typed go with the note they were typed in.
+        note_tools::flush(&mut s);
         s.note_draft = s
             .notes
             .iter()
@@ -1725,7 +1988,7 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_notes(&w, &s);
         }
     });
-    let st = Rc::clone(state);
+    let (weak, st) = (window.as_weak(), Rc::clone(state));
     window.on_note_field(move |field, value| {
         if let Some(note) = st.borrow_mut().note_draft.as_mut() {
             match field.as_str() {
@@ -1734,6 +1997,10 @@ fn wire_notes(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 "body" => note.body = value.to_string(),
                 _ => {}
             }
+        }
+        if let Some(w) = weak.upgrade() {
+            w.set_note_status(note_status(&st.borrow(), false));
+            note_tools::typed(&w, &st);
         }
     });
     let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -1936,6 +2203,7 @@ fn menu_id(cmd: nav::Command) -> &'static str {
         nav::Command::NewTask(TaskKind::Reminder) => "task:reminder",
         nav::Command::NewClass => "class",
         nav::Command::NewGrade => "grade",
+        nav::Command::Capture => "capture",
         _ => "",
     }
 }
@@ -1953,6 +2221,16 @@ fn show_place(w: &AppWindow, s: &State) {
         nav::Sheet::Study => Sheet::Study,
         nav::Sheet::ClassDetail => Sheet::ClassDetail,
         nav::Sheet::Pings => Sheet::Pings,
+        nav::Sheet::TaskDetail => Sheet::TaskDetail,
+        nav::Sheet::PostClass => Sheet::PostClass,
+        nav::Sheet::Capture => Sheet::Capture,
+        nav::Sheet::TermSetup => Sheet::TermSetup,
+        nav::Sheet::Paste => Sheet::Paste,
+        nav::Sheet::Tidy => Sheet::Tidy,
+        nav::Sheet::QuickTask => Sheet::QuickTask,
+        nav::Sheet::Handout => Sheet::Handout,
+        nav::Sheet::StudyNote => Sheet::StudyNote,
+        nav::Sheet::Brightspace => Sheet::Brightspace,
     });
     let mut entries: Vec<MenuEntry> = nav::new_menu(s.menu_more)
         .into_iter()
@@ -2001,6 +2279,9 @@ fn from_slint_screen(s: Screen) -> nav::Screen {
 /// rule stops the next tick spawning a second one. Used by the tick and by
 /// the study timer's "Mark it done", so both follow the same rule.
 fn complete_task_now(s: &mut State, id: &str) {
+    if let Some(task) = s.tasks.iter().find(|t| t.id == id && !t.done).cloned() {
+        task_detail::record_completion(s, &task);
+    }
     let next = s
         .tasks
         .iter()
@@ -2062,6 +2343,64 @@ fn offer_undo(w: &AppWindow, state: &Rc<RefCell<State>>, undo: PendingUndo) {
 
 /// Settings: the form, the instant switches, and backups in and out.
 fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    window.on_open_profile_link(|kind| {
+        let url = match kind.as_str() {
+            "privacy" => format!("{}/privacy", web_base()),
+            "terms" => format!("{}/terms", web_base()),
+            "release" => format!(
+                "https://github.com/Classping/ClassPing_Rust/releases/tag/v{}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            _ => return,
+        };
+        if let Err(error) = SystemLinkOpener.open(&url) {
+            eprintln!("could not open ClassPing link in the browser: {error}");
+        }
+    });
+    window.on_open_web_import(|| {
+        let url = format!("{}/settings?section=import", web_base());
+        if let Err(error) = SystemLinkOpener.open(&url) {
+            eprintln!("could not open ClassPing import in the browser: {error}");
+        }
+    });
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_delete_semester_class(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let undo = {
+                let mut s = st.borrow_mut();
+                let Some(class) = s
+                    .classes
+                    .iter()
+                    .find(|class| class.id == id.as_str() && class.is_active())
+                else {
+                    return;
+                };
+                let name = class.name.clone();
+                let at = now_ms();
+                report(s.db.delete_class(id.as_str(), at));
+                report(s.reload());
+                refresh(&w, &s);
+                show_settings(&w, &s);
+                PendingUndo {
+                    action: UndoAction::Delete(EntityKind::Class),
+                    label: format!("{name} deleted"),
+                    id: id.to_string(),
+                    at,
+                }
+            };
+            offer_undo(&w, &st, undo);
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_settings_sync_now(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            sync_tick(&w, &mut s);
+            show_settings(&w, &s);
+        });
+    }
     let act = |f: fn(&AppWindow, &mut State)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         move || {
@@ -2095,17 +2434,28 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             },
         }
     }));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_archive_term(move |name| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.settings.error.clear();
+            setup::archive_term(&w, &mut s, &name);
+            show_settings(&w, &s);
+        });
+    }
     window.on_settings_pick_avatar(act(|w, s| match avatar::pick() {
         Ok(Some(url)) => {
             let mut profile = s.profile.clone();
             profile
                 .extra
-                .insert("avatarUrl".into(), serde_json::Value::String(url));
+                .insert("avatarUrl".into(), serde_json::Value::String(url.clone()));
             match s.db.save_profile(&profile, now_ms()) {
                 Ok(()) => {
                     s.profile = profile;
                     s.settings.error.clear();
                     s.settings.status = "Photo saved.".into();
+                    profile_more::upload_photo(w, s, &url);
                     refresh(w, s);
                 }
                 Err(error) => s.settings.error = format!("Could not save the photo: {error}"),
@@ -2263,6 +2613,13 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             profile: Some(out.profile),
             kept: out.kept,
         };
+        let before = match profile_more::snapshot(s) {
+            Ok(before) => before,
+            Err(e) => {
+                s.settings.error = format!("Could not read this device's data: {e}");
+                return;
+            }
+        };
         match s.db.restore(&snap, r.mode == Mode::Replace, now_ms()) {
             Err(e) => {
                 // Nothing was written: the restore is one transaction.
@@ -2273,6 +2630,7 @@ fn wire_settings(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
             Ok(()) => {
                 report(s.reload());
+                profile_more::restored(s, before);
                 s.restore = None;
                 s.sheet = nav::Sheet::None;
                 s.settings = settings::Form::open(&s.profile);
@@ -2315,6 +2673,21 @@ fn export_backup(s: &State) -> Result<Option<PathBuf>, String> {
 
 fn show_settings(w: &AppWindow, s: &State) {
     let f = &s.settings;
+    w.set_semester_classes(model(
+        active_classes(s)
+            .iter()
+            .map(|class| SemesterClassRow {
+                id: class.id.clone().into(),
+                title: class.name.clone().into(),
+                initials: classping_domain::initials::class_initials(&class.name).into(),
+                detail: classping_domain::profile_hub::semester_class_detail(class).into(),
+                color_index: classping_domain::SubjectColor::ALL
+                    .iter()
+                    .position(|color| *color == class.color)
+                    .unwrap_or_default() as i32,
+            })
+            .collect(),
+    ));
     // `sync_detail` briefly reads auth too, so compute it before holding the
     // account guard rather than trying to lock the same mutex twice.
     let sync_detail = sync_detail(s);
@@ -2332,6 +2705,15 @@ fn show_settings(w: &AppWindow, s: &State) {
         finals_value: hub.finals.value.into(),
         finals_caption: hub.finals.caption.into(),
         reminders_value: hub.reminders.value.into(),
+        sem_start: hub.semester.start.into(),
+        sem_finals: hub.semester.finals.into(),
+        sem_end: hub.semester.end.into(),
+        sem_summary: hub.semester.summary.into(),
+        trash_count: i32::try_from(
+            trash::rows(&s.classes, &s.tasks, &s.grades, now_ms()).len()
+                + s.notes.iter().filter(|n| n.deleted_at.is_some()).count(),
+        )
+        .unwrap_or(0),
         reminders_caption: hub.reminders.caption.into(),
         initials: avatar_initial(&s.profile).into(),
         sync_label: status.label().into(),
@@ -2342,6 +2724,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         term_start: f.draft.term_start.clone().into(),
         term_end: f.draft.term_end.clone().into(),
         finals: f.draft.finals.clone().into(),
+        active_classes: active_classes(s).len() as i32,
         term_note: settings::term_note(&s.profile, now().date()).into(),
         attention: i32::from(classping_domain::attention::normalize_attention_days(
             s.profile.attention_days,
@@ -2357,6 +2740,11 @@ fn show_settings(w: &AppWindow, s: &State) {
         scale_note: classping_domain::grade_form::scale_note(classping_domain::gpa::scale_id(&s.profile))
             .into(),
         signed_in: auth.credential.is_some(),
+        can_sync_now: s.scope != "anonymous"
+            && auth.credential.is_some()
+            && !auth.needs_adoption
+            && !auth.expired
+            && !s.planner_on_device,
         account_title: auth.account_title().into(),
         account_detail: auth.account_detail().into(),
         auth_action: auth.action_label().into(),
@@ -2365,6 +2753,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         auth_return_url: auth.return_url.clone().into(),
         auth_error: auth.error.clone().into(),
         needs_adoption: auth.needs_adoption,
+        auth_expired: auth.expired,
         planner_on_device: s.planner_on_device,
         sync_detail: sync_detail.into(),
         import_url: s.imports.url.clone().into(),
@@ -2377,6 +2766,7 @@ fn show_settings(w: &AppWindow, s: &State) {
         import_use_term: s.imports.use_term,
     });
     show_imports(w, s);
+    profile_more::show(w, s);
     // Safe here: typing in a band only redraws the check, never this.
     show_scale_rows(w, s);
     show_scale_check(w, s);
@@ -2390,6 +2780,7 @@ struct HubText {
     gpa: classping_domain::profile_hub::TileText,
     finals: classping_domain::profile_hub::TileText,
     reminders: classping_domain::profile_hub::TileText,
+    semester: classping_domain::profile_hub::SemesterText,
 }
 
 fn hub_text(s: &State, status: &SyncStatus) -> HubText {
@@ -2414,7 +2805,8 @@ fn hub_text(s: &State, status: &SyncStatus) -> HubText {
         ),
         gpa: hub::gpa_tile(gpa.as_deref()),
         finals: hub::finals_tile(p.finals_date, today),
-        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p).is_some()),
+        reminders: hub::reminders_tile(classping_domain::reminders::profile_quiet_hours(p)),
+        semester: hub::semester(p.term_start, p.finals_date, p.term_end, today),
     }
 }
 
@@ -2567,6 +2959,8 @@ fn apply_preview(s: &mut State) -> Result<usize, String> {
     let write = classping_storage::ImportWrite {
         classes: &classes,
         tasks: &tasks,
+        notes: &[],
+        grades: &[],
         remove_class_ids: &removed_classes,
         remove_task_ids: &removed_tasks,
         profile: profile.as_ref(),
@@ -2717,12 +3111,20 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_settings(&w, &s);
         });
     }
-    window.on_import_apply(act(|w, s| match apply_preview(s) {
-        Err(e) => s.imports.error = e,
-        Ok(changed) => {
-            s.imports.status = imports::applied_message(changed);
-            s.settings = settings::Form::open(&s.profile);
-            refresh(w, s);
+    window.on_import_apply(act(|w, s| {
+        // Read before importing: that's what makes the planner non-empty.
+        let ask = classping_domain::term_setup::should_ask(&s.classes, &s.profile);
+        let term = s.imports.term().cloned();
+        match apply_preview(s) {
+            Err(e) => s.imports.error = e,
+            Ok(changed) => {
+                s.imports.status = imports::applied_message(changed);
+                s.settings = settings::Form::open(&s.profile);
+                refresh(w, s);
+                if ask && s.profile.term_start.is_none() && s.profile.term_end.is_none() {
+                    setup::ask_term(w, s, term.as_ref(), false);
+                }
+            }
         }
     }));
     window.on_import_cancel(act(|_, s| {
@@ -2762,6 +3164,23 @@ fn wire_imports(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// Redraw only the Account card after a background auth request. Rebuilding
 /// the whole Settings form would move the caret in whatever field is open.
+/// Forget the session and go back to the planner that belongs to no account.
+fn sign_out(w: &AppWindow, state: &mut State) {
+    let deleted = state.secrets.delete(auth::SECRET_KEY);
+    state.sync.reset();
+    profile_more::forget_account(state);
+    profile_more::reopen_anonymous(state);
+    let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
+    *auth = auth::State::default();
+    if let Err(error) = deleted {
+        auth.error = format!("Couldn't remove the saved sign-in: {error}");
+    }
+    show_auth(w, &auth);
+    drop(auth);
+    show_settings(w, state);
+    refresh(w, state);
+}
+
 fn show_auth(w: &AppWindow, auth: &auth::State) {
     let mut data = w.get_settings();
     data.signed_in = auth.credential.is_some();
@@ -2773,6 +3192,7 @@ fn show_auth(w: &AppWindow, auth: &auth::State) {
     data.auth_return_url = auth.return_url.clone().into();
     data.auth_error = auth.error.clone().into();
     data.needs_adoption = auth.needs_adoption;
+    data.auth_expired = auth.expired;
     w.set_settings(data);
 }
 
@@ -2814,6 +3234,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let weak = window.as_weak();
         let auth = Arc::clone(&state.borrow().auth);
         let secrets = Arc::clone(&state.borrow().secrets);
+        let sync = Arc::clone(&state.borrow().sync);
         window.on_account_finish_sign_in(move || {
             let ticket = {
                 let mut current = auth.lock().unwrap_or_else(|error| error.into_inner());
@@ -2843,6 +3264,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let weak = weak.clone();
             let auth = Arc::clone(&auth);
             let secrets = Arc::clone(&secrets);
+            let sync = Arc::clone(&sync);
             std::thread::spawn(move || {
                 let result = (|| {
                     let client = classping_sync::auth::ClerkClient::new(auth::clerk_config()?);
@@ -2861,12 +3283,19 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                     current.busy = false;
                     match result {
                         Ok((credential, token)) => {
+                            let resumed = auth::resumes_open_account(&current, &credential.account.user_id);
                             current.credential = Some(credential);
                             current.token = Some(token);
                             current.waiting = false;
                             current.return_url.clear();
                             current.error.clear();
-                            current.needs_adoption = true;
+                            current.expired = false;
+                            current.needs_adoption = !resumed;
+                            if resumed {
+                                // Same account, same open planner: drop the old
+                                // back-off and pull first, then push what waited.
+                                sync.reset();
+                            }
                         }
                         Err(error) => current.error = format!("Couldn't finish sign-in: {error}"),
                     }
@@ -2883,27 +3312,7 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_account_sign_out(move || {
             let Some(w) = weak.upgrade() else { return };
-            let mut state = st.borrow_mut();
-            let deleted = state.secrets.delete(auth::SECRET_KEY);
-            state.sync.reset();
-            match Database::open(&state.base_db_path) {
-                Ok(db) => {
-                    state.db = db;
-                    state.db_path = state.base_db_path.clone();
-                    state.scope = "anonymous".into();
-                    report(state.reload());
-                }
-                Err(error) => eprintln!("could not reopen the anonymous planner: {error}"),
-            }
-            let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
-            *auth = auth::State::default();
-            if let Err(error) = deleted {
-                auth.error = format!("Couldn't remove the saved sign-in: {error}");
-            }
-            show_auth(&w, &auth);
-            drop(auth);
-            show_settings(&w, &state);
-            refresh(&w, &state);
+            sign_out(&w, &mut st.borrow_mut());
         });
     }
     {
@@ -2949,6 +3358,8 @@ fn wire_auth(window: &AppWindow, state: &Rc<RefCell<State>>) {
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
                         .needs_adoption = false;
+                    profile_more::forget_account(&mut state);
+                    load_task_choices(&mut state);
                 }
                 Err(error) => {
                     state.auth.lock().unwrap_or_else(|error| error.into_inner()).error =
@@ -3094,7 +3505,8 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_tasks_tab(move |t| {
             let mut s = st.borrow_mut();
-            s.task_tab = tasks::parse_tab(&t);
+            s.task_choices.tab = tasks::parse_tab(&t);
+            save_task_choices(&s);
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
             }
@@ -3104,7 +3516,14 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_tasks_filter(move |f, id| {
             let mut s = st.borrow_mut();
-            tasks::set_filter(&mut s.task_filters, &f, &id);
+            if f == "group" {
+                s.task_choices.by_class = id == "class";
+            } else if f == "layout" {
+                s.task_choices.widgets = id == "widgets";
+            } else {
+                tasks::set_filter(&mut s.task_choices.filters, &f, &id);
+            }
+            save_task_choices(&s);
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
             }
@@ -3123,39 +3542,89 @@ fn wire_task_list(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
 }
 
+const TASK_CHOICES: &str = "tasks.view";
+
+/// Kept in the open planner's own file, so one account's class filter never
+/// meets another account's classes. Never synced.
+fn save_task_choices(s: &State) {
+    report(s.db.save_device_setting(TASK_CHOICES, &s.task_choices.to_json()));
+}
+
+const NOTES_LAYOUT: &str = "notes.layout";
+
+fn load_task_choices(s: &mut State) {
+    s.notes_layout = match s.db.device_setting(NOTES_LAYOUT) {
+        Ok(saved) => classping_domain::layout::NotesLayout::parse(&saved.unwrap_or_default()),
+        Err(e) => {
+            report::<()>(Err(e));
+            Default::default()
+        }
+    };
+    s.task_choices = match s.db.device_setting(TASK_CHOICES) {
+        Ok(Some(raw)) => classping_domain::task_view::ListChoices::from_json(&raw, &s.classes),
+        Ok(None) => Default::default(),
+        Err(e) => {
+            report::<()>(Err(e));
+            Default::default()
+        }
+    };
+}
+
 fn show_task_list(w: &AppWindow, s: &State) {
-    let v = tasks::list_view(&s.tasks, &s.classes, s.task_tab, &s.task_filters, now());
-    w.set_task_list(TaskListData {
-        groups: model(
-            v.groups
+    let v = tasks::list_view(&s.tasks, &s.classes, &s.task_choices, now());
+    let old = w.get_task_list();
+    let dot = |c: Option<usize>| c.map_or(-1, |c| c as i32);
+    let groups = v
+        .groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let rows = g
+                .rows
                 .into_iter()
-                .map(|g| TaskGroupView {
-                    label: g.label.into(),
-                    rows: model(
-                        g.rows
-                            .into_iter()
-                            .map(|r| TaskListRow {
-                                id: r.id.into(),
-                                title: r.title.into(),
-                                kind: r.kind.into(),
-                                meta: r.meta.into(),
-                                due: r.due.into(),
-                                urgent: r.urgent,
-                                color: r.color as i32,
-                                done: r.done,
-                            })
-                            .collect(),
-                    ),
+                .map(|r| TaskListRow {
+                    id: r.id.into(),
+                    title: r.title.into(),
+                    kind: r.kind.into(),
+                    meta: r.meta.into(),
+                    due: r.due.into(),
+                    tone: r.tone.into(),
+                    color: dot(r.color),
+                    place: r.place.into(),
+                    done: r.done,
                 })
-                .collect(),
-        ),
+                .collect();
+            TaskGroupView {
+                label: g.label.into(),
+                overdue: g.overdue,
+                color: dot(g.color),
+                // The group's own rows, so a focused one keeps the keyboard.
+                rows: match old.groups.row_data(i) {
+                    Some(have) => rows::keep(&have.rows, rows),
+                    None => model(rows),
+                },
+            }
+        })
+        .collect();
+    let chips = |have: &ModelRc<Choice>, list: Vec<(String, String)>| {
+        let list = list.into_iter().map(|(id, label)| Choice {
+            id: id.into(),
+            label: label.into(),
+        });
+        rows::keep(have, list.collect())
+    };
+    w.set_task_list(TaskListData {
+        groups: rows::keep(&old.groups, groups),
         tab: v.tab.into(),
         subject: v.subject.into(),
-        subjects: choices(v.subjects),
+        subjects: chips(&old.subjects, v.subjects),
         kind: v.kind.into(),
-        kinds: choices(v.kinds),
+        kinds: chips(&old.kinds, v.kinds),
         include_archived: v.include_archived,
+        by_class: v.by_class,
+        widgets: v.widgets,
         filter_count: v.filter_count as i32,
+        showing: v.showing.into(),
         empty: v.empty.into(),
     });
 }
@@ -3170,6 +3639,9 @@ fn wire_recovery(window: &AppWindow, state: &Rc<RefCell<State>>) {
             report(s.reload());
             if let Some(w) = weak.upgrade() {
                 refresh(&w, &s);
+                if s.screen == nav::Screen::Settings {
+                    show_settings(&w, &s);
+                }
             }
         }
     };
@@ -3346,6 +3818,19 @@ fn wire_grades(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }
     {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_grades_report(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let s = st.borrow_mut();
+            let note = match grades::save_report(&s.classes, &s.grades, &s.profile, now().date()) {
+                Ok(None) => return,
+                Ok(Some(path)) => format!("Report saved to {}.", path.display()),
+                Err(e) => e,
+            };
+            w.set_grades_report_note(note.into());
+        });
+    }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
         window.on_grades_select(move |id| {
             let mut s = st.borrow_mut();
             s.grade_pick = Some(id.to_string());
@@ -3422,15 +3907,12 @@ fn wire_pings(window: &AppWindow, state: &Rc<RefCell<State>>) {
         window.on_pings_open(move |task_id, class_id| {
             let Some(w) = weak.upgrade() else { return };
             let mut s = st.borrow_mut();
-            let task = s.tasks.iter().find(|t| t.id == task_id.as_str()).cloned();
-            s.task_editor = match task {
-                Some(t) => tasks::Editor::edit(&t),
-                None => {
-                    let mut e = tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date());
-                    e.pick("class", &class_id);
-                    e
-                }
-            };
+            if task_detail::open(&w, &mut s, &task_id) {
+                return;
+            }
+            let mut editor = tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date());
+            editor.pick("class", &class_id);
+            s.task_editor = editor;
             show_task_editor(&w, &s);
             s.sheet = nav::Sheet::TaskEditor;
             show_place(&w, &s);
@@ -3542,6 +4024,7 @@ fn show_week(w: &AppWindow, s: &State) {
     if let Some(d) = detail {
         w.set_class_detail(ClassDetailData {
             class_id: d.class_id.into(),
+            initials: classping_domain::initials::class_initials(&d.name).into(),
             name: d.name.into(),
             short: d.short.into(),
             color: d.color as i32,
@@ -3625,12 +4108,33 @@ fn show_study(w: &AppWindow, s: &State) {
         toggle_label: v.toggle_label.into(),
         zen: v.zen,
         zen_heading: v.zen_heading.into(),
+        sounds: model(
+            std::iter::once(SoundRow {
+                id: SharedString::new(),
+                label: "Silent".into(),
+                hint: SharedString::new(),
+            })
+            .chain(
+                classping_domain::ambient::Ambience::ALL
+                    .into_iter()
+                    .map(|a| SoundRow {
+                        id: a.id().into(),
+                        label: a.label().into(),
+                        hint: a.hint().into(),
+                    }),
+            )
+            .collect(),
+        ),
+        progress: v.progress,
+        sound: s.sound.picked.map_or("", |a| a.id()).into(),
+        sound_error: s.sound.error.clone().into(),
     });
 }
 
 /// Run the half-second clock only while a block is running, so an idle
-/// sheet (or no sheet) never wakes the CPU.
-fn sync_study_clock(s: &State) {
+/// sheet (or no sheet) never wakes the CPU; and keep the sound in step.
+fn sync_study_clock(s: &mut State) {
+    s.sound.sync(s.study.as_ref().map(|r| r.timer.phase));
     let running = s
         .study
         .as_ref()
@@ -3651,8 +4155,15 @@ fn close_study(w: &AppWindow, s: &mut State) {
         show_study(w, s);
         return;
     }
-    s.study = None;
+    let task = s.study.take().map(|run| run.task_id);
     sync_study_clock(s);
+    // Back to the sheet the timer was opened from.
+    let detail = s.task_detail.as_ref().map(|o| o.id.clone());
+    if let Some(id) = detail.filter(|id| task.as_ref() == Some(id))
+        && task_detail::open(w, s, &id)
+    {
+        return;
+    }
     s.sheet = nav::Sheet::TaskEditor;
     show_task_editor(w, s);
     show_place(w, s);
@@ -3678,14 +4189,24 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 r.timer.tick(at, &title)
             });
             if let Some(advance) = advance {
-                // `advance.title`/`body` are the web's notification; they reach
-                // the OS once the notifier exists (phase 4a).
+                // The web's notification: a block ended, with the window
+                // anywhere. Off the UI thread, as showing one can block.
+                let notifier = Arc::clone(&s.notifier);
+                let notice = classping_integrations::Notice {
+                    title: advance.title.clone(),
+                    body: advance.body.clone(),
+                };
+                std::thread::spawn(move || {
+                    if let Err(error) = notifier.notify(notice) {
+                        eprintln!("could not show the block's end: {error}");
+                    }
+                });
                 let record = s.study.as_ref().and_then(|r| r.record(&advance, new_id(), at));
                 if let Some(session) = record {
                     report(s.db.add_study_session(&session));
                     report(s.reload());
                 }
-                sync_study_clock(&s);
+                sync_study_clock(&mut s);
             }
             show_study(&w, &s);
         };
@@ -3703,7 +4224,7 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             if let Some(run) = s.study.as_mut() {
                 f(&mut run.timer, now_ms());
             }
-            sync_study_clock(&s);
+            sync_study_clock(&mut s);
             show_study(&w, &s);
         }
     };
@@ -3726,10 +4247,35 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             show_place(&w, &s);
         });
     }
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_detail_study(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let open = s.task_detail.as_ref().map(|o| o.id.clone());
+            let Some(task) = open.and_then(|id| s.tasks.iter().find(|t| t.id == id)) else {
+                return;
+            };
+            s.study = Some(study::Run::open(task));
+            s.sheet = nav::Sheet::Study;
+            show_study(&w, &s);
+            show_place(&w, &s);
+        });
+    }
     window.on_study_start(act(|t, now| t.start(now)));
     window.on_study_toggle(act(|t, now| t.toggle(now)));
     window.on_study_stop(act(|t, _| t.reset()));
     window.on_study_again(act(|t, _| t.reset()));
+    {
+        let (weak, st) = (window.as_weak(), Rc::clone(state));
+        window.on_study_sound(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.sound.picked = classping_domain::ambient::Ambience::parse(&id);
+            s.sound.error.clear();
+            show_study(&w, &s);
+        });
+    }
     // A pick in setup: change the choice and redraw (no clock involved).
     let pick = |f: fn(&mut classping_domain::study::Timer, i32)| {
         let (weak, st) = (window.as_weak(), Rc::clone(state));
@@ -3783,8 +4329,9 @@ fn wire_study(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let undo = {
                 let mut s = st.borrow_mut();
                 let Some(run) = s.study.take() else { return };
-                sync_study_clock(&s);
+                sync_study_clock(&mut s);
                 complete_task_now(&mut s, &run.task_id);
+                s.task_detail = None;
                 s.sheet = nav::Sheet::None;
                 show_place(&w, &s);
                 PendingUndo {
@@ -3830,7 +4377,15 @@ fn reminder_tick(s: &State) {
             .flatten()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
-    let due = due_now(&s.classes, &s.tasks, &s.profile, now, at, &stored);
+    let mut due = due_now(&s.classes, &s.tasks, &s.profile, now, at, &stored);
+    due.extend(classping_domain::follow_up::due(
+        &s.tasks,
+        &s.grades,
+        &s.profile,
+        now,
+        &stored,
+        &clock::to_local,
+    ));
     let next = next_fired(&stored, due.iter().map(|r| r.key.as_str()), now.date(), &s.tasks);
     if next != stored {
         let raw = serde_json::to_string(&next).unwrap_or_else(|_| "[]".into());
@@ -3864,6 +4419,7 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
         .swap(false, std::sync::atomic::Ordering::SeqCst)
     {
         report(s.reload());
+        profile_more::fill_name(s);
         apply_theme(w, &s.profile);
         refresh(w, s);
         if s.screen == nav::Screen::Settings {
@@ -3871,17 +4427,26 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
             show_settings(w, s);
         }
     }
-    let (account, adopting) = {
+    let (account, adopting, expired) = {
         let auth = s.auth.lock().unwrap_or_else(|error| error.into_inner());
         (
             auth.credential
                 .as_ref()
                 .map(|credential| credential.account.user_id.clone()),
             auth.needs_adoption,
+            auth.expired,
         )
     };
     let Some(account) = account else { return };
-    if adopting || s.scope != account || s.sync.should_wait(now_ms()) || !s.sync.try_start() {
+    // An ended session waits for the student to sign in again; retrying would
+    // only ask Clerk to refuse it again.
+    if adopting
+        || expired
+        || s.more.deleting
+        || s.scope != account
+        || s.sync.should_wait(now_ms())
+        || !s.sync.try_start()
+    {
         return;
     }
     let kept = match s.db.kept() {
@@ -3925,7 +4490,13 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
     };
     let include_lists = !s.planner_on_device;
     let pending = classping_sync::engine::pending_count_scoped(&planner, &snapshot, &account, include_lists);
-    let pull = s.sync.needs_pull(&account, now_ms());
+    // Deletions for good go up before the next refresh, which would otherwise
+    // bring those rows back. The gate stands: never before this session's
+    // first pull.
+    let purging = include_lists
+        && s.sync.is_pulled_for(&account)
+        && classping_sync::engine::has_purges(&planner, &snapshot, &account);
+    let pull = s.sync.needs_pull(&account, now_ms()) && !purging;
     if !pull && pending == 0 {
         s.sync.running.store(false, std::sync::atomic::Ordering::SeqCst);
         s.sync.set_status(SyncStatus::Synced);
@@ -3936,6 +4507,7 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
     let generation = runtime.generation();
     let path = s.db_path.clone();
     let auth = Arc::clone(&s.auth);
+    let auth_after = Arc::clone(&s.auth);
     let secrets = Arc::clone(&s.secrets);
     let account_for_worker = account.clone();
     let weak = w.as_weak();
@@ -3968,7 +4540,14 @@ fn sync_tick(w: &AppWindow, s: &mut State) {
             );
         }
         let result = Arc::clone(&runtime);
-        let _ = weak.upgrade_in_event_loop(move |window| show_sync_chip(&window, &result.status()));
+        let _ = weak.upgrade_in_event_loop(move |window| {
+            show_sync_chip(&window, &result.status());
+            // A refused refresh flips the Account card to "Sign in again".
+            show_auth(
+                &window,
+                &auth_after.lock().unwrap_or_else(|error| error.into_inner()),
+            );
+        });
     });
     show_sync_chip(w, &SyncStatus::Syncing);
 }
@@ -4016,10 +4595,11 @@ fn refresh(w: &AppWindow, s: &State) {
     w.set_username(s.profile.username.clone().into());
     show_sync_chip(w, &status);
     let pings = pings::build(&s.classes, &s.tasks, &s.profile, now(), pings_read_at(&s.profile));
-    let mut today_data = to_slint(view, &s.profile);
+    let mut today_data = to_slint(view, &s.profile, &w.get_today());
     today_data.bell_dot = pings.unread > 0;
     today_data.bell_label = pings.bell_label.clone().into();
     w.set_today(today_data);
+    today_extras::show(w, s);
     w.set_pings_unread(i32::try_from(pings.unread).unwrap_or(0));
     w.set_pings(model(
         pings
@@ -4046,6 +4626,7 @@ fn refresh(w: &AppWindow, s: &State) {
     let mut trash_rows: Vec<TrashRow> = trash::rows(&s.classes, &s.tasks, &s.grades, now_ms())
         .into_iter()
         .map(|r| TrashRow {
+            kind: r.key.split(':').next().unwrap_or_default().into(),
             key: r.key.into(),
             title: r.title.into(),
             detail: r.detail.into(),
@@ -4059,10 +4640,11 @@ fn refresh(w: &AppWindow, s: &State) {
             .any(|c| c.id == n.class_id && c.deleted_at.is_some());
         let days = classping_domain::recovery::days_until_purge(n.deleted_at.unwrap_or_default(), now_ms());
         trash_rows.push(TrashRow {
+            kind: "note".into(),
             key: trash::key(EntityKind::Note, &n.id).into(),
             title: note_title(n).into(),
             detail: if via_class {
-                "Note · comes back with its class".into()
+                "Note".into()
             } else {
                 format!("Note · {days} days left").into()
             },
@@ -4071,6 +4653,9 @@ fn refresh(w: &AppWindow, s: &State) {
     }
     w.set_trash_rows(model(trash_rows));
     show_task_list(w, s);
+    if s.sheet == nav::Sheet::TaskDetail {
+        task_detail::show(w, s);
+    }
     w.set_grades(grades::data(
         &s.classes,
         &s.grades,
@@ -4099,6 +4684,40 @@ fn task_row(t: today::TaskRow) -> TaskRow {
         meta: t.meta.into(),
         color: t.color as i32,
         show_start: t.show_start,
+    }
+}
+
+/// The notebook on show when one class, or the Inbox, is picked in Notes.
+fn notes_page(s: &State) -> NotesPageData {
+    let class = s.classes.iter().find(|c| c.id == s.note_filter);
+    let count = s
+        .notes
+        .iter()
+        .filter(|n| n.deleted_at.is_none() && n.class_id == s.note_filter)
+        .count();
+    let notes = match count {
+        0 => "No notes yet".to_owned(),
+        1 => "1 note".to_owned(),
+        n => format!("{n} notes"),
+    };
+    match class {
+        Some(c) => NotesPageData {
+            class_id: c.id.clone().into(),
+            name: c.name.clone().into(),
+            initials: classping_domain::initials::class_initials(&c.name).into(),
+            color: c.color.index() as i32,
+            detail: format!("{} · {notes}", classping_domain::meetings::meeting_summary(c)).into(),
+            live: classping_domain::home::is_live(c, &s.profile, now()),
+        },
+        None => NotesPageData {
+            class_id: "".into(),
+            name: "Inbox".into(),
+            initials: "IN".into(),
+            // Slate, as iOS draws Quick notes.
+            color: classping_domain::SubjectColor::Slate.index() as i32,
+            detail: format!("Notes without a class · {notes}").into(),
+            live: false,
+        },
     }
 }
 
@@ -4142,6 +4761,20 @@ fn notes_home(s: &State) -> NotesHomeData {
             .into(),
         up_next_color: up.as_ref().map_or(0, |u| u.class.color.index() as i32),
         up_next_detail: detail.unwrap_or_default().into(),
+        quick: model(
+            s.notes
+                .iter()
+                .filter(|n| n.deleted_at.is_none() && n.class_id.is_empty())
+                .take(6)
+                .map(|n| NoteRow {
+                    id: n.id.clone().into(),
+                    title: note_title(n).into(),
+                    detail: "Quick note".into(),
+                    preview: note_preview(&n.body, PREVIEW_CHARS).into(),
+                    day: day_label(&n.date, today).into(),
+                })
+                .collect(),
+        ),
         recent: model(
             recently_edited(&s.notes, 4)
                 .into_iter()
@@ -4196,7 +4829,9 @@ fn avatar_initial(p: &Profile) -> String {
 }
 
 /// Copy the plain view into Slint's generated types. Nothing is decided here.
-fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
+/// `old` is what Today shows now: its lists are brought up to date in place,
+/// so the 30-second clock never takes the keyboard off a row.
+fn to_slint(v: today::TodayView, p: &Profile, old: &TodayData) -> TodayData {
     use today::{ClassState, DayNote};
     let avatar = avatar_initial(p);
     let next = v.next_class;
@@ -4207,18 +4842,26 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         avatar: avatar.into(),
         greeting: v.greeting.into(),
         today_line: v.today_line.into(),
-        just_ended: v.just_ended.unwrap_or_default().into(),
         week_label: v.week_label.into(),
         week_chip: v.week_chip.into(),
-        days: model(
+        days: rows::keep(
+            &old.days,
             v.days
                 .into_iter()
-                .map(|d| DayCell {
+                .enumerate()
+                .map(|(i, d)| DayCell {
                     weekday: d.weekday.into(),
                     date: d.date as i32,
                     caption: d.caption.into(),
                     has_classes: d.has_classes,
                     has_due: d.has_due,
+                    dots: {
+                        let dots = d.dots.into_iter().map(|c| c as i32).collect();
+                        match old.days.row_data(i) {
+                            Some(have) => rows::keep(&have.dots, dots),
+                            None => model(dots),
+                        }
+                    },
                     selected: d.selected,
                     is_today: d.is_today,
                     offset: d.offset as i32,
@@ -4227,7 +4870,8 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         ),
         schedule_title: v.schedule_title.into(),
         schedule_aside: v.schedule_aside.into(),
-        classes: model(
+        classes: rows::keep(
+            &old.classes,
             v.classes
                 .into_iter()
                 .map(|c| ClassRow {
@@ -4245,6 +4889,12 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
                     }
                     .into(),
                     bell: c.bell.into(),
+                    class_id: c.class_id.into(),
+                    days: c.days.into(),
+                    time: c.time.into(),
+                    room: c.room.into(),
+                    teacher: c.teacher.into(),
+                    note: c.note.into(),
                 })
                 .collect(),
         ),
@@ -4261,7 +4911,7 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         },
         plan_heading: v.plan_heading.into(),
         plan_subtitle: v.plan_subtitle.into(),
-        tonight: model(v.tonight.into_iter().map(task_row).collect()),
+        tonight: rows::keep(&old.tonight, v.tonight.into_iter().map(task_row).collect()),
         has_next: next.is_some(),
         next_name: next.as_ref().map(|n| n.name.clone()).unwrap_or_default().into(),
         next_slot: next.as_ref().map(|n| n.slot.clone()).unwrap_or_default().into(),
@@ -4302,9 +4952,10 @@ fn to_slint(v: today::TodayView, p: &Profile) -> TodayData {
         up_first_exam: first.as_ref().is_some_and(|f| f.exam),
         up_first_exam_ahead: first.as_ref().is_some_and(|f| f.exam_ahead),
         up_first_can_later: first.as_ref().is_some_and(|f| f.can_put_off),
-        coming_up: model(v.coming_up.into_iter().map(task_row).collect()),
-        exams: model(v.exams.into_iter().map(exam_row).collect()),
-        class_chips: model(
+        coming_up: rows::keep(&old.coming_up, v.coming_up.into_iter().map(task_row).collect()),
+        exams: rows::keep(&old.exams, v.exams.into_iter().map(exam_row).collect()),
+        class_chips: rows::keep(
+            &old.class_chips,
             v.class_chips
                 .into_iter()
                 .map(|c| ClassChipRow {

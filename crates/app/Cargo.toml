@@ -20,16 +20,30 @@ classping-sync.workspace = true
 classping-integrations.workspace = true
 chrono.workspace = true
 directories.workspace = true
-slint.workspace = true
+# `raw-window-handle-06`: the Brightspace sign-in web view is placed inside
+# this window, so wry needs its native handle.
+slint = { workspace = true, features = ["raw-window-handle-06"] }
 uuid.workspace = true
+# Imported Brightspace grades get the same id on every device: a version-3
+# (MD5) UUID of the grade's source key, as iOS's `nameUUIDv3`. Not for security.
+md-5 = "0.10"
 rfd.workspace = true
 serde_json.workspace = true
+url.workspace = true
 tray-icon.workspace = true
 png.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 base64 = "0.22"
+# Text out of a handout's PDF, in a process of its own (crates/app/src/pdf.rs).
+pdf-extract = "=0.12.1"
 ureq.workspace = true
 semver.workspace = true
+
+# The UMS Brightspace sign-in (decision R-7): the OS web view (WKWebView on
+# macOS, WebView2 on Windows) inside the ClassPing window. Default features
+# only add Linux's GTK and X11 pieces.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+wry = { version = "0.55", default-features = false }
 
 [build-dependencies]
 slint-build.workspace = true

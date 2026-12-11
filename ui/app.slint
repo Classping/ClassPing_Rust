@@ -6,20 +6,30 @@ import "fonts/Archivo.ttf";
 import { Theme } from "theme.slint";
 import { GlassCard, Icon, IconName, Pressable, PillButton, PillKind } from "components.slint";
 import { TodayScreen, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow } from "today.slint";
-import { Screen, Sheet } from "nav.slint";
+import { Screen, Sheet, Dev } from "nav.slint";
 import { NewMenu, MenuEntry, SheetFrame } from "sheets.slint";
 import { ClassEditor, ClassEditorData, MeetingRow, ClassCard } from "classes.slint";
-import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, RecentNoteRow } from "notes.slint";
+import { NotesScreen, NoteRow, NoteClassRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, NotesHomeData, NotesPageData, RecentNoteRow } from "notes.slint";
 import { TaskEditor, TaskEditorData, Choice, SubtaskRow, TasksScreen, TaskListData, TaskListRow, TaskGroupView } from "tasks.slint";
+import { TaskDetail, TaskDetailSheet, TaskDetailData, LeadRow, LinkRow } from "task_detail.slint";
+import { TodayExtras, TodayExtrasData, PostClassSheet } from "today_extras.slint";
+import { Capture, CaptureData, CaptureSheet, AskRow, ConfirmRow } from "capture.slint";
+import { ProfileMore, ProfileMoreData, EmailRow } from "profile_more.slint";
+import { NoteTools, NoteToolsData, DiffRow, StudyRow } from "notes.slint";
+import { TidySheet, QuickTaskSheet, StudyNoteSheet } from "note_tools.slint";
+import { Handout, HandoutData, HandoutRow, HandoutSheet } from "handout.slint";
+import { Brightspace, BrightspaceData, BrightspaceSheet, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable } from "brightspace.slint";
+import { TermSetup, TermSetupData, TermSetupSheet, Paste, PasteData, PasteRowData, PasteSheet } from "setup.slint";
 import { TrashScreen, TrashRow, UndoBar } from "trash.slint";
-import { StudySheet, StudyData } from "study.slint";
+import { StudySheet, StudyData, SoundRow } from "study.slint";
 import { PingsSheet, PingRowData } from "pings.slint";
 import { WeekScreen, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailSheet, ClassDetailData, DetailLine } from "week.slint";
-import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow } from "settings.slint";
+import { SettingsScreen, SettingsData, RestoreSheet, RestoreData, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, SemesterClassRow } from "settings.slint";
 import { GradesScreen, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditor, GradeEditorData, GradeKindChip } from "grades.slint";
 import { Palette } from "std-widgets.slint";
 
-export { NotesHomeData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData }
+export { SemesterClassRow }
+export { Dev, SoundRow, NotesHomeData, NotesPageData, RecentNoteRow, Theme, TodayData, DayCell, ClassRow, TaskRow, ExamRow, ClassChipRow, Screen, Sheet, MenuEntry, Palette, ClassEditorData, MeetingRow, ClassCard, NoteRow, NoteEditorData, NoteBlock, NoteLeaf, NoteColumn, NoteTableRow, NoteEdit, NoteStatus, TaskEditorData, Choice, SubtaskRow, TrashRow, TaskListData, TaskListRow, TaskGroupView, SettingsData, RestoreData, GradesData, GradeClassLine, GoalChipRow, GradeRowView, PastClassRow, PastTermView, GradeEditorData, GradeKindChip, BandRow, ScaleCheck, FeedRow, ImportChoiceRow, StudyData, WeekData, WeekHead, WeekHour, WeekBlock, WeekChip, ClassDetailData, DetailLine, PingRowData, TaskDetail, TaskDetailData, LeadRow, LinkRow, TodayExtras, TodayExtrasData, Capture, CaptureData, AskRow, ConfirmRow, TermSetup, TermSetupData, Paste, PasteData, PasteRowData, ProfileMore, ProfileMoreData, EmailRow, NoteTools, NoteToolsData, DiffRow, StudyRow, Handout, HandoutData, HandoutRow, Brightspace, BrightspaceData, BsSemester, BsCourse, BsMeeting, BsClassRow, BsRow, BsTable }
 
 // One destination in the navigation column.
 component NavItem inherits Pressable {
@@ -59,12 +69,12 @@ component NavItem inherits Pressable {
             height: 22px;
             y: (parent.height - self.height) / 2;
             border-radius: 11px;
-            background: root.active ? Theme.brand : Theme.surface-2;
+            background: root.active ? Theme.accent-fill : Theme.surface-2;
             badge-text := Text {
                 text: root.badge;
                 font-size: 12.5px;
                 font-weight: 700;
-                color: root.active ? Theme.on-brand : Theme.muted;
+                color: root.active ? Theme.on-accent : Theme.muted;
             }
         }
     }
@@ -76,6 +86,7 @@ component AboutScreen inherits Rectangle {
     in property <string> version;
     in property <string> update-status;
     in property <bool> update-ready;
+    in property <string> update-action;
     in property <bool> update-busy;
     callback check-update();
     callback download-update();
@@ -107,7 +118,7 @@ component AboutScreen inherits Rectangle {
                 spacing: 10px;
                 Text { text: "Updates"; font-size: 17px; font-weight: 600; color: Theme.ink; }
                 Text {
-                    text: "ClassPing checks when it opens and every few hours. Updates are signed; nothing downloads or installs until you choose.";
+                    text: "ClassPing checks when it opens and every few hours. Updates are signed and download in the background. Nothing installs until you choose.";
                     font-size: 13.5px;
                     color: Theme.muted-2;
                     wrap: word-wrap;
@@ -117,7 +128,7 @@ component AboutScreen inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     if root.update-ready: PillButton {
-                        text: root.update-busy ? "Downloading…" : "Download and open";
+                        text: root.update-action;
                         enabled: !root.update-busy;
                         clicked => { root.download-update(); }
                     }
@@ -156,6 +167,7 @@ export component AppWindow inherits Window {
     in property <string> app-version;
     in property <string> update-status;
     in property <bool> update-ready;
+    in property <string> update-action;
     in property <bool> update-busy;
     in property <ClassEditorData> class-editor;
     in property <[ClassCard]> classes-active;
@@ -165,14 +177,23 @@ export component AppWindow inherits Window {
     in property <NoteEditorData> note-editor;
     // What the Notes pane shows while no note is open.
     in property <NotesHomeData> notes-home;
+    in property <NotesPageData> notes-page;
+    in property <bool> notes-widgets;
+    in property <int> note-inbox-count;
+    // "Sunday, November 22"
+    in property <string> notes-today;
     in property <string> note-query;
     in property <string> note-filter;
     in property <NoteStatus> note-status;
     in property <TaskEditorData> task-editor;
     in property <bool> task-can-repeat;
+    in property <string> task-due-words;
+    // The Tasks screen's view options panel.
+    in-out property <bool> task-options;
     in property <[TrashRow]> trash-rows;
     in property <TaskListData> task-list;
     in property <SettingsData> settings;
+    in property <[SemesterClassRow]> semester-classes;
     // Which Profile section is open ("" = the hub). Here rather than in the
     // screen so Esc and ⌘[ (handled in Rust) can step back to the hub.
     in-out property <string> profile-section;
@@ -217,11 +238,13 @@ export component AppWindow inherits Window {
     callback class-remove-meeting(int);
     callback class-color(int);
     callback class-remind(int);
-    callback class-save();
+    callback class-pick(string, string);
+    callback class-save(bool);
     callback class-delete();
     callback note-search(string);
     callback note-filter-change(string);
     callback note-create();
+    callback notes-layout(bool);
     callback note-close();
     callback note-select(string);
     // Up next's "Start note" / "Today's note" (class id, class is on now).
@@ -244,6 +267,8 @@ export component AppWindow inherits Window {
     callback grades-goal(float);
     callback grades-delete(string);
     callback grades-add();
+    callback grades-report();
+    in property <string> grades-report-note;
     callback settings-scale(string);
     callback scale-band(int, string, string);
     callback scale-add();
@@ -280,6 +305,8 @@ export component AppWindow inherits Window {
     callback week-dismiss-banner();
     // The study timer (crates/app/src/study.rs), opened from the task sheet.
     callback task-study();
+    // The same timer, opened from the task's detail sheet.
+    callback detail-study();
     callback study-mode(bool);
     callback study-minutes(int);
     callback study-type(string);
@@ -291,6 +318,7 @@ export component AppWindow inherits Window {
     callback study-zen(bool);
     callback study-finish();
     callback study-again();
+    callback study-sound(string);
 
     // Recently Deleted and Undo (crates/app/src/trash.rs).
     callback tasks-tab(string);
@@ -298,6 +326,9 @@ export component AppWindow inherits Window {
     callback untick(string);
     callback settings-field(string, string);
     callback settings-save();
+    callback settings-sync-now();
+    callback delete-semester-class(string);
+    callback archive-term(string);
     callback settings-pick-avatar();
     callback settings-remove-avatar();
     callback settings-attention(int);
@@ -315,6 +346,7 @@ export component AppWindow inherits Window {
     callback reminders-post-class(bool);
     callback import-ics();
     callback import-csv();
+    callback open-web-import();
     callback import-url(string);
     callback import-feed();
     callback import-toggle(string);
@@ -330,6 +362,7 @@ export component AppWindow inherits Window {
     callback settings-login(bool);
     callback check-update();
     callback download-update();
+    callback open-profile-link(string);
     // Internal: a background update check or download finished.
     callback update-arrived();
     callback restore-mode(bool);
@@ -555,15 +588,24 @@ export component AppWindow inherits Window {
                     step-week(n) => { root.step-week(n); }
                     tick(id) => { root.tick(id); }
                     add-sample => { root.add-sample(); }
+                    open-import => {
+                        root.go(Screen.settings);
+                        root.profile-section = "import";
+                    }
                     toggle-theme => { root.toggle-theme(); }
                     navigate(s) => { root.go(s); }
                     open-pings => { root.open-pings(); }
                     join(url) => { root.join-meeting(url); }
-                    open-task(id) => { root.edit-task(id); }
+                    open-task(id) => { TaskDetail.open(id); }
+                    // The timer belongs to an open task, so open it first.
+                    study(id) => {
+                        TaskDetail.open(id);
+                        root.detail-study();
+                    }
+                    class-notes(id) => { TaskDetail.open-class(id); }
                     later(id) => { root.today-later(id); }
                     edit-class(id) => { root.edit-class(id); }
                     add-class => { root.menu-choose("class"); }
-                    log-work => { root.menu-choose("task:assignment"); }
                     // Going to Profile opens its hub, so pick the section after.
                     open-finals => {
                         root.go(Screen.settings);
@@ -585,6 +627,11 @@ export component AppWindow inherits Window {
                     archived: root.classes-archived;
                     editor: root.note-editor;
                     home: root.notes-home;
+                    page: root.notes-page;
+                    widgets: root.notes-widgets;
+                    inbox-count: root.note-inbox-count;
+                    today: root.notes-today;
+                    set-layout(w) => { root.notes-layout(w); }
                     start-note(id, live) => { root.note-start(id, live); }
                     query: root.note-query;
                     selected-class: root.note-filter;
@@ -617,12 +664,15 @@ export component AppWindow inherits Window {
                 }
                 if root.screen == Screen.tasks: TasksScreen {
                     data: root.task-list;
+                    options-open <=> root.task-options;
                     celebrating-id: root.celebrating-id;
                     set-tab(t) => { root.tasks-tab(t); }
                     filter(f, id) => { root.tasks-filter(f, id); }
                     tick(id) => { root.tick(id); }
                     untick(id) => { root.untick(id); }
-                    edit(id) => { root.edit-task(id); }
+                    edit(id) => { TaskDetail.open(id); }
+                    later(id) => { root.today-later(id); }
+                    today: root.today;
                     add => { root.menu-choose("task:assignment"); }
                     open-trash => { root.go(Screen.trash); }
                 }
@@ -630,6 +680,7 @@ export component AppWindow inherits Window {
                     version: root.app-version;
                     update-status: root.update-status;
                     update-ready: root.update-ready;
+                    update-action: root.update-action;
                     update-busy: root.update-busy;
                     check-update => { root.check-update(); }
                     download-update => { root.download-update(); }
@@ -641,14 +692,27 @@ export component AppWindow inherits Window {
                     delete-grade(id) => { root.grades-delete(id); }
                     edit-grade(id) => { root.edit-grade(id); }
                     add-grade => { root.grades-add(); }
+                    export-report => { root.grades-report(); }
+                    report-note: root.grades-report-note;
                     add-class => { root.menu-choose("class"); }
                 }
                 if root.screen == Screen.settings: SettingsScreen {
                     data: root.settings;
-                    // Hub and section side by side from 1100px of window.
-                    wide: root.width >= 1100px;
+                    update-status: root.update-status;
+                    update-ready: root.update-ready;
+                    update-action: root.update-action;
+                    update-busy: root.update-busy;
+                    check-update => { root.check-update(); }
+                    download-update => { root.download-update(); }
+                    open-link(kind) => { root.open-profile-link(kind); }
+                    semester-classes: root.semester-classes;
+                    // The pass and destination groups need room for two columns.
+                    wide: root.width >= 1480px;
                     section <=> root.profile-section;
                     open-grades => { root.go(Screen.grades); }
+                    add-class => { root.menu-choose("class"); }
+                    edit-class(id) => { root.edit-class(id); }
+                    delete-class(id) => { root.delete-semester-class(id); }
                     avatar-image: root.avatar-image;
                     has-avatar: root.has-avatar;
                     scale-rows: root.scale-rows;
@@ -660,12 +724,13 @@ export component AppWindow inherits Window {
                     scale-start(id) => { root.scale-start(id); }
                     field(f, t) => { root.settings-field(f, t); }
                     save => { root.settings-save(); }
+                    save-now => { root.settings-sync-now(); }
+                    archive-term(name) => { root.archive-term(name); }
                     pick-avatar => { root.settings-pick-avatar(); }
                     remove-avatar => { root.settings-remove-avatar(); }
                     attention(n) => { root.settings-attention(n); }
                     set-theme(d) => { root.settings-theme(d); }
                     set-accent(o) => { root.settings-accent(o); }
-                    open-about => { root.go(Screen.about); }
                     export => { root.export-backup(); }
                     import => { root.import-backup(); }
                     open-trash => { root.go(Screen.trash); }
@@ -682,6 +747,7 @@ export component AppWindow inherits Window {
                     import-choices: root.import-choices;
                     import-ics => { root.import-ics(); }
                     import-csv => { root.import-csv(); }
+                    open-web-import => { root.open-web-import(); }
                     import-url(t) => { root.import-url(t); }
                     import-feed => { root.import-feed(); }
                     import-toggle(k) => { root.import-toggle(k); }
@@ -723,7 +789,9 @@ export component AppWindow inherits Window {
             remove-meeting(i) => { root.class-remove-meeting(i); }
             pick-color(i) => { root.class-color(i); }
             remind(n) => { root.class-remind(n); }
-            save => { root.class-save(); }
+            pick(f, id) => { root.class-pick(f, id); }
+            paste => { Paste.open(); }
+            save(another) => { root.class-save(another); }
             delete => { root.class-delete(); }
         }
         if root.sheet == Sheet.grade-editor: GradeEditor {
@@ -752,6 +820,7 @@ export component AppWindow inherits Window {
             height: root.height;
             data: root.task-editor;
             can-repeat: root.task-can-repeat;
+            due-words: root.task-due-words;
             dismiss => { root.close-sheet(); }
             field(f, t) => { root.task-field(f, t); }
             pick(f, id) => { root.task-pick(f, id); }
@@ -762,6 +831,66 @@ export component AppWindow inherits Window {
             save => { root.task-save(); }
             delete => { root.task-delete(); }
             study => { root.task-study(); }
+        }
+        if root.sheet == Sheet.task-detail: TaskDetailSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+            complete(id) => { root.tick(id); }
+            edit(id) => { root.edit-task(id); }
+            study => { root.detail-study(); }
+        }
+        if root.sheet == Sheet.capture: CaptureSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+            other(id) => {
+                if id == "import" {
+                    root.go(Screen.settings);
+                    root.profile-section = "import";
+                } else {
+                    root.menu-choose(id);
+                }
+            }
+        }
+        if root.sheet == Sheet.term-setup: TermSetupSheet {
+            width: root.width;
+            height: root.height;
+        }
+        if root.sheet == Sheet.handout: HandoutSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.study-note: StudyNoteSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.tidy: TidySheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.quick-task: QuickTaskSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.brightspace: BrightspaceSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.paste: PasteSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
+        }
+        if root.sheet == Sheet.post-class: PostClassSheet {
+            width: root.width;
+            height: root.height;
+            dismiss => { root.close-sheet(); }
         }
         if root.sheet == Sheet.class-detail: ClassDetailSheet {
             width: root.width;
@@ -796,6 +925,7 @@ export component AppWindow inherits Window {
             zen(on) => { root.study-zen(on); }
             finish => { root.study-finish(); }
             again => { root.study-again(); }
+            sound(id) => { root.study-sound(id); }
         }
     }
 }

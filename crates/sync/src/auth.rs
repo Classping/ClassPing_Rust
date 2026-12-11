@@ -338,6 +338,25 @@ pub enum AuthError {
     Invalid(String),
 }
 
+/// What a failed token refresh means for sync.
+///
+/// Before this, every refresh error became a network error, so a Clerk
+/// session that had ended showed "Offline" forever and never asked the
+/// student to sign in again. A 4xx answer (other than 429) is Clerk saying
+/// this session can't mint tokens any more; 429 and 5xx are worth retrying.
+pub fn refresh_failure(error: AuthError) -> crate::client::SyncError {
+    use crate::client::SyncError;
+    match error {
+        AuthError::Http { status, message } if (400..500).contains(&status) && status != 429 => {
+            SyncError::SignedOut(format!("HTTP {status}: {message}"))
+        }
+        AuthError::Http { status, message } => SyncError::Network(format!("HTTP {status}: {message}")),
+        AuthError::Network(message) => SyncError::Network(message),
+        AuthError::Config(message) => SyncError::Config(message),
+        AuthError::Invalid(message) => SyncError::BadResponse(message),
+    }
+}
+
 pub struct ClerkClient {
     config: Config,
     agent: ureq::Agent,
@@ -467,7 +486,10 @@ fn parse_redeemed(value: &Value, device_token: String) -> Result<Credential, Aut
     let email = primary_email(user);
     let first = user.get("first_name").and_then(Value::as_str).unwrap_or_default();
     let last = user.get("last_name").and_then(Value::as_str).unwrap_or_default();
-    let display_name = format!("{first} {last}").trim().to_owned();
+    let display_name = match format!("{first} {last}").trim() {
+        "" => linked_google_name(user),
+        name => name.to_owned(),
+    };
     Ok(Credential {
         device_token,
         client_id,
@@ -478,6 +500,24 @@ fn parse_redeemed(value: &Value, device_token: String) -> Result<Credential, Aut
             display_name,
         },
     })
+}
+
+/// The linked Google account's name, for an account that has none of its own
+/// (iOS `Account.fullName`).
+fn linked_google_name(user: &Map<String, Value>) -> String {
+    let text = |o: &Value, key: &str| o.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    user.get("external_accounts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| text(a, "provider").contains("google"))
+        .map(|a| {
+            format!("{} {}", text(a, "first_name"), text(a, "last_name"))
+                .trim()
+                .to_owned()
+        })
+        .find(|name| !name.is_empty())
+        .unwrap_or_default()
 }
 
 fn required(object: &Map<String, Value>, key: &str) -> Result<String, AuthError> {
@@ -508,6 +548,50 @@ fn primary_email(user: &Map<String, Value>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::client::SyncError;
+
+    fn http(status: u16) -> AuthError {
+        AuthError::Http {
+            status,
+            message: "Clerk said no".into(),
+        }
+    }
+
+    #[test]
+    fn an_ended_session_is_signed_out_not_offline() {
+        for status in [400, 401, 403, 404, 422] {
+            let error = super::refresh_failure(http(status));
+            assert!(matches!(error, SyncError::SignedOut(_)), "{status}: {error:?}");
+            assert!(error.describe().contains("Sign in again"));
+            // A forced refresh would only be refused again.
+            assert!(!error.is_auth());
+        }
+    }
+
+    #[test]
+    fn busy_or_unreachable_clerk_stays_offline_and_retries() {
+        for error in [
+            http(429),
+            http(500),
+            http(503),
+            AuthError::Network("timed out".into()),
+        ] {
+            assert!(matches!(super::refresh_failure(error), SyncError::Network(_)));
+        }
+    }
+
+    #[test]
+    fn a_broken_reply_or_setup_is_not_mistaken_for_sign_out() {
+        assert!(matches!(
+            super::refresh_failure(AuthError::Invalid("bad json".into())),
+            SyncError::BadResponse(_)
+        ));
+        assert!(matches!(
+            super::refresh_failure(AuthError::Config("no key".into())),
+            SyncError::Config(_)
+        ));
+    }
+
     use super::*;
     use crate::mock::{MockServer, Reply};
 
@@ -678,6 +762,16 @@ mod tests {
             requests[1].header("x-clerk-client-id").as_deref(),
             Some("client_1")
         );
+    }
+
+    #[test]
+    fn a_nameless_account_borrows_its_linked_google_name() {
+        let user = json!({"external_accounts": [
+            {"provider": "oauth_github", "first_name": "Not", "last_name": "This"},
+            {"provider": "oauth_google", "first_name": "Ada", "last_name": "Student"}
+        ]});
+        assert_eq!(linked_google_name(user.as_object().unwrap()), "Ada Student");
+        assert_eq!(linked_google_name(&Map::new()), "");
     }
 
     #[test]

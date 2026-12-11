@@ -418,6 +418,60 @@ mod tests {
                     &mut failures,
                 );
             }
+            // Status badges and solid pills (the iOS design pass).
+            for (ink, bg) in [
+                ("danger-ink", "danger-soft"),
+                ("warn-ink", "warn-soft"),
+                ("info-ink", "info-soft"),
+                ("good-ink", "good-soft"),
+                ("on-good", "good-fill"),
+                ("on-accent", "accent-fill"),
+                ("on-slate", "slate-card"),
+                ("on-slate-soft", "slate-card"),
+            ] {
+                let bg_color = composite(t.color(bg), card);
+                check(
+                    &format!("{name}: {ink} on {bg}"),
+                    composite(t.color(ink), bg_color),
+                    bg_color,
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
+            // Typing wells: what's typed, and the placeholder, at rest and
+            // hovered, on a sheet, on a panel inside one, and on the canvas.
+            let mut panel = t.color("surface-2");
+            panel.a = 0.55;
+            for (place, under) in [
+                ("card", card),
+                ("panel", composite(panel, card)),
+                ("canvas", canvas),
+            ] {
+                for well in ["field-well", "field-well-hover"] {
+                    let bg = composite(t.color(well), under);
+                    for ink in ["brand-ink", "muted"] {
+                        check(
+                            &format!("{name}: {ink} on {well} over {place}"),
+                            t.color(ink),
+                            bg,
+                            AA_NORMAL,
+                            &mut failures,
+                        );
+                    }
+                }
+            }
+            // The little class book: its letters on the tinted cover.
+            for i in 0..9 {
+                let mut bar = t.list("subject-bar", i);
+                bar.a = 0.38;
+                check(
+                    &format!("{name}: ink on book cover {i}"),
+                    t.color("ink"),
+                    composite(bar, card),
+                    AA_NORMAL,
+                    &mut failures,
+                );
+            }
             check(
                 &format!("{name}: toast"),
                 t.color("toast-ink"),
@@ -479,11 +533,24 @@ mod tests {
                 ("brand-ink", "card"),
                 ("brand-ink", "canvas"),
                 ("control-edge", "card"),
+                // A chosen review star, and the switch's track when on.
+                ("star", "card"),
+                ("hero-from", "card"),
             ] {
                 check(
                     &format!("{name}: {fg} on {bg}"),
                     t.color(fg),
                     t.color(bg),
+                    AA_LARGE,
+                    &mut failures,
+                );
+            }
+            // A ticked box is filled with its class's colour: the check on it.
+            for i in 0..9 {
+                check(
+                    &format!("{name}: check on bar {i}"),
+                    t.color("on-subject-bar"),
+                    t.list("subject-bar", i),
                     AA_LARGE,
                     &mut failures,
                 );

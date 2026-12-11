@@ -374,6 +374,12 @@ pub struct Panel {
     pub letter: String,
     /// "3.3 pts".
     pub points: String,
+    /// "88.4%", or a dash with nothing logged.
+    pub average: String,
+    /// The average as a bar, 0 to 100.
+    pub bar: f64,
+    /// "Weighted average of 3 results. 4 credits." (iOS `headerNote`).
+    pub note: String,
     pub chips: Vec<GoalChip>,
     pub advice: String,
     pub lines: Vec<GradeLine>,
@@ -405,6 +411,20 @@ pub fn panel(c: &ClassItem, grades: &[GradeItem], scale: &[ScaleBand]) -> Panel 
         points: avg
             .map(|a| format!("{} pts", js_to_fixed(points_for(a, scale), 1)))
             .unwrap_or_default(),
+        average: avg.map_or_else(|| "—".into(), |a| format!("{}%", js_to_fixed(a, 1))),
+        bar: avg.unwrap_or(0.0).clamp(0.0, 100.0),
+        note: {
+            let logged = match mine.len() {
+                0 => "Nothing logged yet.".to_owned(),
+                1 => "Weighted average of 1 result.".to_owned(),
+                n => format!("Weighted average of {n} results."),
+            };
+            if has_credits {
+                format!("{logged} {} credits.", js_string(credits_for(c)))
+            } else {
+                logged
+            }
+        },
         chips: goal_chips(scale, goal),
         advice: goal_advice(mine.iter().copied(), goal, scale),
         lines: grade_lines(&mine),
@@ -691,6 +711,12 @@ mod tests {
         ];
         let p = panel(&c, &grades, &default_scale());
         assert_eq!(p.sub, "83.6% average · BIO · 4 cr");
+        assert_eq!(p.average, "83.6%");
+        assert!((p.bar - 83.6).abs() < 0.1);
+        assert_eq!(p.note, "Weighted average of 2 results. 4 credits.");
+        let empty = panel(&klass("c2", "Art"), &grades, &default_scale());
+        assert_eq!((empty.average.as_str(), empty.bar), ("—", 0.0));
+        assert_eq!(empty.note, "Nothing logged yet.");
         assert_eq!((p.letter.as_str(), p.points.as_str()), ("B", "3.0 pts"));
         assert_eq!(p.lines.len(), 2);
         let first = &p.lines[0];

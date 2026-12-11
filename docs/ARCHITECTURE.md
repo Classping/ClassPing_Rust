@@ -3,6 +3,10 @@
 How the desktop app is put together, and why. The plan and phases are in
 [PHASES.md](PHASES.md).
 
+The desktop updater's current design and next implementation steps are in
+[AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md). It extends the existing signed
+manifest updater to automatic background downloads with explicit install.
+
 ## Crates and the direction of dependencies
 
 ```
@@ -60,6 +64,18 @@ which carry no zone, so nothing can convert them behind our back. Functions take
 `html.dark` and `data-accent="ocean"` on the web. Components never name a brand
 hex.
 
+Anything typed into uses `ui/fields.slint` (`TextBox`, `TextArea`), not the std
+widgets: those take their look from the platform style and can't wear the
+accent. The note body keeps its own `TextInput` because the format bar needs
+byte offsets.
+
+## Refreshing lists
+
+Rust hands Slint whole lists. `crates/app/src/rows.rs` (`keep`) updates the
+list the window already has instead of replacing it, because a replaced list
+rebuilds every row and drops the keyboard focus. Use it for any list that is
+refreshed while it's on screen (the 30-second clock, a review's ticks).
+
 ## Decisions so far
 
 | ID | Decision |
@@ -69,3 +85,5 @@ hex.
 | R-3 | Local schema uses the Supabase column names, with list fields as JSON text, so the sync adapter maps rows one to one. No `user_id` until sign-in exists. |
 | R-4 | `unsafe_code` is `deny`, not `forbid`, because Slint's generated code needs to allow it internally. Our own code can't use it. |
 | R-5 | Anonymous data and each signed-in account use separate sibling SQLite files. The account id is reduced to a safe filename component. A newly signed-in student must explicitly choose whether to copy the anonymous planner into that account before any account network work starts. Sign-out cancels the current generation and reopens the anonymous file; account snapshots stay with their account file. This physical boundary backs C-8 and makes cross-account upload harder than a missed filter. |
+| R-6 | The signed update manifest stays at `classping.space/desktop/native-latest.json` because installed apps already check it. Since the Rust repository is public, that manifest names GitHub Release installer assets directly. The release job checks that the assets are public and match the signed sizes and hashes before replacing the Blob-backed manifest. Blob stores only the manifest and its signature. |
+| R-7 | The UMS Brightspace import (`docs/BRIGHTSPACE.md`) embeds the OS web view through wry (WKWebView on macOS, WebView2 on Windows) as a child of the Slint window, only while that sheet is open, so the phase goal (a planner that runs without a WebView) still holds. ClassPing never reads the session cookies: each API read is a same-origin `fetch` run inside the signed-in page, and only the JSON comes back over wry's IPC channel. Reading cookies through wry blocks while pumping the OS event loop, which re-enters winit and panics (an abort in release builds); the bridge keeps the UI thread non-blocking, with worker threads waiting on channels. Navigation is limited to HTTPS on the UMS, Microsoft and Duo sign-in hosts. The web view's own store keeps the sign-in until UMS ends it; "Forget my UMS sign-in" clears it. |

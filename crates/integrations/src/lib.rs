@@ -11,6 +11,7 @@ use std::sync::Mutex;
 pub mod deep_link;
 pub mod instance;
 pub mod login;
+pub mod sound;
 
 /// Show or hide ClassPing in the macOS Dock and app switcher. Hidden while
 /// it lives only in the menu bar, so a closed window doesn't leave a Dock

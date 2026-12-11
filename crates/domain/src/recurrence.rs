@@ -148,6 +148,7 @@ pub fn next_occurrence(task: &TaskItem, tasks: &[TaskItem], new_id: String) -> O
     for s in &mut copy.subtasks {
         s.done = false;
     }
+    crate::device_fields::reset_for_next_occurrence(&mut copy);
     copy.extra.insert(PARENT.into(), Value::from(task.id.clone()));
     Some(copy)
 }

@@ -77,6 +77,37 @@ export global Theme {
     // Green *text* ("Saved."): `good` is a fill colour and measures below AA
     // as small text on the cream card and on the sage tile.
     out property <color> good-ink: dark ? #B6CDA5 : #456F3D;
+    // Status pairs (classping_swift Design/Theme+Tasks.swift): a soft field
+    // and the ink that reads on it. Exam is warn, Quiz is info.
+    out property <color> danger-soft: dark ? #D371622E : #F1DEDA;
+    out property <color> warn-soft: dark ? #D9B36C2E : #EEE2C8;
+    out property <color> info-soft: dark ? #8EA9C92E : #DCE5EB;
+    out property <color> info-ink: dark ? #ADC3DB : #365D7D;
+    out property <color> good-soft: dark ? #9FBB8A29 : #DFE7D8;
+    // A solid green pill ("Now"): iOS writes white on `good`, 3.1:1 in light
+    // and 2.1:1 in dark, so each theme gets the pair that passes.
+    out property <color> good-fill: dark ? #9FBB8A : #456F3D;
+    out property <color> on-good: dark ? #26232A : #FFFFFF;
+    // A solid accent pill with small text (the open-work badge): the deep
+    // accent under white in light; on black the bright end under charcoal.
+    out property <color> accent-fill: dark ? brand-bright : hero-from;
+    out property <color> on-accent: dark ? #26232A : #FFFFFF;
+    // A review star that's on. The amber subject bar is 1.9:1 on the card.
+    out property <color> star: dark ? #E8D1A7 : #9A6B14;
+
+    // ── typing wells (Design/Theme+Fields.swift) ────────────────────────
+    // A soft accent well, so a filled-in value reads as "change me". What's
+    // typed in it is `brand-ink`, its placeholder `muted`.
+    out property <color> field-well: brand.with-alpha(dark ? 0.15 : 0.10);
+    out property <color> field-well-hover: brand.with-alpha(dark ? 0.20 : 0.15);
+    out property <color> field-edge: brand.with-alpha(dark ? 0.34 : 0.30);
+
+    // ── the semester timeline (Profile/SemesterSection.swift) ───────────
+    // A charcoal card in both themes; on true black it needs the hairline.
+    out property <color> slate-card: dark ? #1A1A1D : #2B2825;
+    out property <color> on-slate: #FFFFFF;
+    out property <color> on-slate-soft: #FFFFFFD1;
+    out property <color> slate-track: #FFFFFF38;
 
     // ── iOS pastel tiles (classping_swift Design/Theme+Profile.swift) ───
     // The Profile hub's four tiles. Dark values are the Swift ones; on true
@@ -116,6 +147,10 @@ export global Theme {
     out property <color> on-subject-bar: #26232A;
     out property <color> cover-label-bg: #FFFFFFEB;
     out property <color> book-spine: #0000001A;
+    // The little class book (Components/SubjectBook.swift).
+    out property <color> book-pages: dark ? #D8D2C6 : #F5F0E5;
+    out property <color> book-shadow: dark ? transparent : #0000002E;
+    out property <color> book-edge: #00000029;
 
     // ── notes (the web's .note-body in app/globals.css) ─────────────────
     // Pens store a *name* in the note ([[red|late]]); each theme picks the
@@ -148,6 +183,11 @@ export global Theme {
     }
     public pure function subject-text(i: int) -> color {
         dark ? subject-text-dark[i] : subject-text-light[i]
+    }
+
+    // A class's dot or box; -1 is Inbox work, which has no class colour.
+    public pure function subject-dot(i: int) -> color {
+        i < 0 ? control-edge : subject-bar[i]
     }
 
     // ── type, shape, motion ─────────────────────────────────────────────

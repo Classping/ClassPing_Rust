@@ -1,0 +1,537 @@
+// One task in full (iOS AssignmentDetailView, the web's tasks/[id]): what it
+// is on the left, and how you'll get it done on the right.
+//
+// Layout only. Rust (crates/app/src/task_detail.rs) fills `TaskDetail.data`
+// and saves every tap; nothing here decides anything. It's a global rather
+// than thirty callbacks on the window, so the sheet stays in one file.
+
+import { ScrollView } from "std-widgets.slint";
+import { TextBox } from "fields.slint";
+import { Theme } from "theme.slint";
+import { Dev } from "nav.slint";
+import { Pressable, PillButton, PillKind, TickBox, IconButton, IconName } from "components.slint";
+import { SheetFrame } from "sheets.slint";
+import { Chip, FormError, Toggle } from "forms.slint";
+import { SubtaskRow } from "tasks.slint";
+
+export struct LeadRow {
+    minutes: int,
+    label: string,
+    on: bool,
+}
+
+// A row with an id behind it: a linked note or a planned block.
+export struct LinkRow {
+    id: string,
+    title: string,
+}
+
+export struct TaskDetailData {
+    id: string,
+    class-name: string,
+    class-id: string,
+    color: int,
+    archived: bool,
+    title: string,
+    done: bool,
+    due-line: string,
+    urgent: bool,
+    can-study: bool,
+    brief: string,
+    type-line: string,
+    due-long: string,
+    focused: string,
+    reminder-line: string,
+    rem-on: bool,
+    rem-hint: string,
+    rem-controls: bool,
+    leads: [LeadRow],
+    lead-caption: string,
+    snoozed: string,
+    snooze-choices: [string],
+    show-prep: bool,
+    prep-days: string,
+    prep-line: string,
+    prep-ratio: float,
+    prep-minutes: string,
+    prep-can-build: bool,
+    prep-built: bool,
+    prep-next: string,
+    plan-day: string,
+    plan-action: string,
+    planned: string,
+    error: string,
+    st-typical: string,
+    st-reserve: string,
+    st-why: string,
+    st-adjusted: string,
+    st-remaining: string,
+    st-has-override: bool,
+    st-adjusting: bool,
+    st-adjust-text: string,
+    st-can-plan: bool,
+    st-dated: bool,
+    blocks: [LinkRow],
+    previewing: bool,
+    preview-line: string,
+    preview-rows: [string],
+    preview-ok: bool,
+    steps: [SubtaskRow],
+    step-count: string,
+    linked: [LinkRow],
+    linkable: [LinkRow],
+}
+
+export global TaskDetail {
+    in property <TaskDetailData> data;
+    callback open(string);
+    callback toggle-reminder();
+    callback toggle-lead(int);
+    callback snooze(int);
+    callback wake();
+    callback build-prep();
+    callback study-on-next();
+    callback plan-field(string);
+    callback plan();
+    callback unplan();
+    callback adjust();
+    callback adjust-field(string);
+    callback adjust-save();
+    callback adjust-cancel();
+    callback use-suggestion();
+    callback preview-plan();
+    callback accept-plan();
+    callback cancel-plan();
+    callback remove-block(string);
+    callback toggle-step(int);
+    callback add-step(string);
+    callback link-note(string);
+    callback unlink-note(string);
+    callback open-note(string);
+    callback new-note();
+    callback open-class(string);
+    callback reopen();
+    callback delete();
+}
+
+// One card inside the sheet: an opaque tint, so it reads on `Theme.card`.
+component Panel inherits Rectangle {
+    in property <string> title;
+    in property <string> aside;
+    border-radius: 18px;
+    background: Theme.surface-2.with-alpha(0.55);
+    min-height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        if root.title != "": HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.title;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.ink;
+                horizontal-stretch: 1;
+                accessible-role: text;
+            }
+            if root.aside != "": Text {
+                text: root.aside;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+        @children
+    }
+}
+
+component Line inherits Text {
+    font-size: 14px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component Fact inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 16px;
+    Text { text: root.label; font-size: 14px; color: Theme.muted; }
+    Text {
+        text: root.value;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.ink;
+        horizontal-alignment: right;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+}
+
+// A quiet text action ("Remove", "Unlink").
+component TextAction inherits Pressable {
+    in property <string> text;
+    label: text;
+    height: 32px;
+    min-width: t.preferred-width + 22px;
+    horizontal-stretch: 0;
+    border-radius: 16px;
+    focus-radius: 16px;
+    background: self.hovered ? Theme.brand-soft : transparent;
+    t := Text { text: root.text; font-size: 13.5px; font-weight: 600; color: Theme.brand-ink; }
+}
+
+component Progress inherits Rectangle {
+    in property <float> ratio;
+    height: 8px;
+    border-radius: 4px;
+    background: Theme.line-strong;
+    accessible-role: progress-indicator;
+    accessible-label: "Focused minutes";
+    accessible-value: round(ratio * 100) + "%";
+    Rectangle {
+        x: 0;
+        width: parent.width * min(1, max(0, root.ratio));
+        height: parent.height;
+        border-radius: 4px;
+        background: Theme.hero-from;
+    }
+}
+
+component ReminderPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    title: "Reminders";
+    Toggle {
+        text: "Daily nudge";
+        hint: root.d.rem-hint;
+        on: root.d.rem-on;
+        clicked => { TaskDetail.toggle-reminder(); }
+    }
+    if root.d.rem-controls: VerticalLayout {
+        spacing: 8px;
+        Text { text: "Warn me early"; font-size: 13.5px; font-weight: 600; color: Theme.ink; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for l in root.d.leads: Chip {
+                text: l.label;
+                on: l.on;
+                clicked => { TaskDetail.toggle-lead(l.minutes); }
+            }
+        }
+        Line { text: root.d.lead-caption; font-size: 13px; }
+    }
+    if root.d.rem-controls && root.d.snoozed == "": VerticalLayout {
+        spacing: 8px;
+        Text { text: "Not now"; font-size: 13.5px; font-weight: 600; color: Theme.ink; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for c[i] in root.d.snooze-choices: Chip {
+                text: c;
+                choice: false;
+                accessible-label: "Snooze: " + c;
+                clicked => { TaskDetail.snooze(i); }
+            }
+        }
+    }
+    if root.d.rem-controls && root.d.snoozed != "": HorizontalLayout {
+        spacing: 10px;
+        Text { text: root.d.snoozed; font-size: 14px; font-weight: 600; color: Theme.ink; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        PillButton { text: "Wake it"; kind: PillKind.soft; height: 36px; font-size: 14px; clicked => { TaskDetail.wake(); } }
+    }
+}
+
+component PrepPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    title: "Exam prep";
+    aside: root.d.prep-days;
+    Line { text: root.d.prep-line; }
+    if root.d.prep-minutes != "": VerticalLayout {
+        spacing: 6px;
+        Progress { ratio: root.d.prep-ratio; }
+        Line { text: root.d.prep-minutes; font-size: 13px; }
+    }
+    if root.d.prep-can-build || root.d.prep-next != "": HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if root.d.prep-can-build: PillButton { text: "Build the plan"; icon: IconName.checklist; height: 40px; font-size: 14px; clicked => { TaskDetail.build-prep(); } }
+        if root.d.prep-next != "": PillButton { text: root.d.prep-next; icon: IconName.calendar; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.study-on-next(); } }
+    }
+    if root.d.prep-built: Line { text: "The steps are on the checklist, tick them off as you go."; font-size: 13px; }
+}
+
+component PlanPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    // "Study on Sep 15" moves the day: show it, even after typing.
+    property <string> day: root.d.plan-day;
+    changed day => {
+        if day-box.text != root.day {
+            day-box.text = root.day;
+        }
+    }
+    title: "Plan the work";
+    Line { text: "Pick when you want to work on this. Its deadline stays unchanged."; }
+    HorizontalLayout {
+        spacing: 8px;
+        day-box := TextBox {
+            text: root.day;
+            placeholder-text: "2026-11-24, today or tomorrow";
+            accessible-label: "Work day";
+            font-size: 15px;
+            horizontal-stretch: 1;
+            edited(t) => { TaskDetail.plan-field(t); }
+            accepted => { TaskDetail.plan(); }
+        }
+        PillButton { text: root.d.plan-action; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.plan(); } }
+    }
+    if root.d.planned != "": HorizontalLayout {
+        spacing: 8px;
+        Text { text: root.d.planned; font-size: 14px; font-weight: 600; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        TextAction { text: "Remove"; label: "Remove the work day"; clicked => { TaskDetail.unplan(); } }
+    }
+}
+
+component StudyPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    title: "Study time";
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: root.d.st-typical; font-size: 14.5px; font-weight: 600; color: Theme.ink; wrap: word-wrap; }
+        Line { text: root.d.st-reserve; }
+        Line { text: root.d.st-why; font-size: 13px; }
+        if root.d.st-adjusted != "": Line { text: root.d.st-adjusted; font-size: 13px; }
+        Text { text: root.d.st-remaining; font-size: 14px; font-weight: 600; color: Theme.brand-ink; wrap: word-wrap; }
+    }
+    if !root.d.st-adjusting: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        PillButton { text: "Adjust"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.adjust(); } }
+        if root.d.st-has-override: PillButton { text: "Use suggestion"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.use-suggestion(); } }
+        if root.d.st-can-plan && root.d.st-dated: PillButton { text: "Plan study blocks"; icon: IconName.calendar; height: 40px; font-size: 14px; clicked => { TaskDetail.preview-plan(); } }
+    }
+    if root.d.st-adjusting: HorizontalLayout {
+        spacing: 8px;
+        TextBox {
+            text: root.d.st-adjust-text;
+            placeholder-text: "Minutes (10\u{2013}480)";
+            accessible-label: "Planning minutes, 10 to 480";
+            input-type: number;
+            font-size: 15px;
+            horizontal-stretch: 1;
+            edited(t) => { TaskDetail.adjust-field(t); }
+            accepted => { TaskDetail.adjust-save(); }
+        }
+        PillButton { text: "Save"; height: 40px; font-size: 14px; clicked => { TaskDetail.adjust-save(); } }
+        PillButton { text: "Cancel"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.adjust-cancel(); } }
+    }
+    if root.d.st-can-plan && !root.d.st-dated: Line { text: "Add a deadline to plan study blocks."; font-size: 13px; }
+    if root.d.previewing: VerticalLayout {
+        spacing: 8px;
+        Text { text: "Suggested study blocks"; font-size: 14px; font-weight: 700; color: Theme.ink; }
+        Line { text: root.d.preview-line; }
+        for r in root.d.preview-rows: Text { text: r; font-size: 14px; color: Theme.ink; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            PillButton { text: "Accept plan"; height: 40px; font-size: 14px; enabled: root.d.preview-ok; clicked => { TaskDetail.accept-plan(); } }
+            PillButton { text: "Cancel"; kind: PillKind.soft; height: 40px; font-size: 14px; clicked => { TaskDetail.cancel-plan(); } }
+        }
+    }
+    for b in root.d.blocks: HorizontalLayout {
+        spacing: 8px;
+        Text { text: b.title; font-size: 14px; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        TextAction { text: "Remove"; label: "Remove block " + b.title; clicked => { TaskDetail.remove-block(b.id); } }
+    }
+}
+
+component ChecklistPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    title: "Checklist";
+    aside: root.d.step-count;
+    // Each step on its own row, the whole row a target (iOS).
+    for s[i] in root.d.steps: Rectangle {
+        border-radius: 12px;
+        background: Theme.input;
+        min-height: step-row.preferred-height;
+        step-row := HorizontalLayout {
+            padding-right: 12px;
+            spacing: 2px;
+            TickBox {
+                label: (s.done ? "Untick " : "Tick ") + s.title;
+                checked: s.done;
+                clicked => { TaskDetail.toggle-step(i); }
+            }
+            Text {
+                text: s.title;
+                font-size: 14.5px;
+                color: s.done ? Theme.muted : Theme.ink;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        step := TextBox {
+            placeholder-text: "Add a smaller step";
+            accessible-label: "New checklist item";
+            font-size: 15px;
+            accepted(t) => {
+                TaskDetail.add-step(t);
+                self.text = "";
+            }
+        }
+        IconButton {
+            label: "Add checklist item";
+            icon: IconName.plus;
+            size: 40px;
+            tint: Theme.brand-ink;
+            fill: Theme.brand-soft;
+            clicked => {
+                TaskDetail.add-step(step.text);
+                step.text = "";
+                step.focus();
+            }
+        }
+    }
+}
+
+component NotesPanel inherits Panel {
+    property <TaskDetailData> d: TaskDetail.data;
+    title: "Linked notes";
+    for n in root.d.linked: HorizontalLayout {
+        spacing: 8px;
+        Pressable {
+            label: "Open note " + n.title;
+            horizontal-stretch: 1;
+            height: 40px;
+            border-radius: 12px;
+            background: self.hovered ? Theme.brand-soft : Theme.input;
+            clicked => { TaskDetail.open-note(n.id); }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text { text: n.title; font-size: 14px; font-weight: 600; color: Theme.ink; vertical-alignment: center; overflow: elide; }
+            }
+        }
+        TextAction { text: "Unlink"; label: "Unlink " + n.title; y: (parent.height - self.height) / 2; clicked => { TaskDetail.unlink-note(n.id); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        if root.d.linkable.length > 0: Flickable {
+            height: 40px;
+            horizontal-stretch: 1;
+            content-width: chips.preferred-width;
+            chips := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for n in root.d.linkable: Chip {
+                    text: "+ " + n.title;
+                    choice: false;
+                    accessible-label: "Link the note " + n.title;
+                    clicked => { TaskDetail.link-note(n.id); }
+                }
+            }
+        }
+        PillButton { text: "New note"; icon: IconName.pencil; kind: PillKind.soft; height: 38px; font-size: 14px; horizontal-stretch: 0; clicked => { TaskDetail.new-note(); } }
+        if root.d.linkable.length == 0: Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+export component TaskDetailSheet inherits Rectangle {
+    property <TaskDetailData> d: TaskDetail.data;
+    callback dismiss();
+    callback complete(string);
+    callback edit(string);
+    callback study();
+    // Equal columns, worked out from the sheet's own width (its 28px padding,
+    // the 16px gap and the scroll bar's 14px) so neither can push the other.
+    property <length> half: (min(940px, root.width - 48px) - 86px) / 2;
+
+    SheetFrame {
+        width: root.width;
+        height: root.height;
+        title: root.d.title;
+        sheet-width: 940px;
+        dismiss => { root.dismiss(); }
+
+        // Class and deadline, then what to do about it.
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 5px;
+                background: root.d.color < 0 ? Theme.line-strong : Theme.subject-bar[root.d.color];
+            }
+            Text { text: root.d.class-name; font-size: 15px; font-weight: 600; color: Theme.muted; vertical-alignment: center; }
+            if root.d.archived: Text { text: "Archived"; font-size: 13px; font-weight: 600; color: Theme.muted-2; vertical-alignment: center; }
+            Text {
+                text: root.d.due-line;
+                font-size: 15px;
+                font-weight: root.d.urgent ? 700 : 500;
+                color: root.d.urgent ? Theme.danger-ink : Theme.muted;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            if !root.d.done: PillButton { text: "Complete"; icon: IconName.check; clicked => { root.complete(root.d.id); } }
+            if root.d.done: PillButton { text: "Mark as open"; icon: IconName.undo; kind: PillKind.soft; clicked => { TaskDetail.reopen(); } }
+            if root.d.can-study: PillButton { text: "Start studying"; icon: IconName.timer; kind: PillKind.soft; clicked => { root.study(); } }
+            PillButton { text: "Edit"; icon: IconName.pencil; kind: PillKind.soft; clicked => { root.edit(root.d.id); } }
+            if root.d.class-id != "": PillButton { text: "Open class notes"; icon: IconName.book; kind: PillKind.soft; clicked => { TaskDetail.open-class(root.d.class-id); } }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton { label: "Delete " + root.d.title; icon: IconName.trash; tint: Theme.danger-ink; fill: Theme.danger-soft; clicked => { TaskDetail.delete(); } }
+        }
+        if root.d.error != "": FormError { message: root.d.error; }
+
+        ScrollView {
+            content-y: Dev.bottom ? min(0px, self.visible-height - self.content-height) : 0px;
+            preferred-height: min(max(col-a.preferred-height, col-b.preferred-height), root.height - 270px);
+            min-height: 220px;
+            HorizontalLayout {
+                padding-right: 14px;
+                spacing: 16px;
+                col-a := VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    width: root.half;
+                    if root.d.brief != "": Panel {
+                        title: "Notes";
+                        Text { text: root.d.brief; font-size: 14.5px; color: Theme.ink; wrap: word-wrap; }
+                    }
+                    Panel {
+                        title: "Details";
+                        Fact { label: "Type"; value: root.d.type-line; }
+                        Fact { label: "Due"; value: root.d.due-long; }
+                        Fact { label: "Focused"; value: root.d.focused; }
+                        Fact { label: "Reminder"; value: root.d.reminder-line; }
+                    }
+                    ChecklistPanel { }
+                    NotesPanel { }
+                }
+                col-b := VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    width: root.half;
+                    if root.d.show-prep: PrepPanel { }
+                    if !root.d.done: ReminderPanel { }
+                    if !root.d.done: PlanPanel { }
+                    if !root.d.done: StudyPanel { }
+                    if root.d.done: Panel {
+                        title: "Finished";
+                        Line { text: "Reminders and planning come back if you mark it as open."; }
+                    }
+                }
+            }
+        }
+        Text { text: "Deleted tasks are kept for 30 days and can be restored."; font-size: 13px; color: Theme.muted-2; horizontal-alignment: center; }
+    }
+}

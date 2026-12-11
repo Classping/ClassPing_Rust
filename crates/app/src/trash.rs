@@ -57,9 +57,9 @@ pub fn rows(classes: &[ClassItem], tasks: &[TaskItem], grades: &[GradeItem], now
             };
             let mut bits = vec![kind.to_string()];
             bits.extend(e.detail.clone());
-            if e.via_class {
-                bits.push("comes back with its class".into());
-            } else {
+            // A child of a deleted class has no time of its own: the row says
+            // under it that it comes back with its class.
+            if !e.via_class {
                 bits.push(days_left(days_until_purge(e.deleted_at, now_ms)));
             }
             Row {
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(rows[0].key, "task:t2");
         assert_eq!(rows[0].detail, "Task · 29 days left");
         assert_eq!(rows[1].detail, "Class · 28 days left");
-        assert_eq!(rows[2].detail, "Task · Biology · comes back with its class");
+        assert_eq!(rows[2].detail, "Task · Biology");
         assert!(!rows[2].can_restore);
     }
 
