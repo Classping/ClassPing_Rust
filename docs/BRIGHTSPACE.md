@@ -76,6 +76,12 @@ whole semester. Read-only: ClassPing never writes to Brightspace.
 - Pass/fail, text and ungraded values aren't imported (the sheet counts
   them). Weights come from Brightspace when the course is weighted, else 1.
 - A course that refuses grades still brings its class and work.
+- If a quiz or calendar page is malformed, repeats, leaves the UMS API, or
+  exceeds the page limit, the preview keeps records already read and warns
+  that the course is incomplete. Review those rows before adding them.
+- Older selected courses get their description when the semester is read,
+  even if they were beyond the 60 course-detail reads used to build the
+  semester picker.
 - Linux builds show the sheet but can't sign in.
 
 ## Acceptance check (needs a UMS account)

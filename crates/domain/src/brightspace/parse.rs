@@ -58,7 +58,13 @@ fn objects(v: &Value) -> Option<(&Vec<Value>, Option<String>)> {
         return Some((list, None));
     }
     let list = v.get("Objects")?.as_array()?;
-    Some((list, text(&v["Next"]).map(str::to_owned)))
+    let next = match v.get("Next") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(next)) if !next.trim().is_empty() => Some(next.trim().to_owned()),
+        // An unknown paging value cannot mean that the list is complete.
+        _ => return None,
+    };
+    Some((list, next))
 }
 
 pub fn parse_versions(v: &Value) -> Option<Versions> {
