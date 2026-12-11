@@ -102,6 +102,9 @@ struct State {
     later: std::collections::BTreeSet<String>,
     screen: nav::Screen,
     sheet: nav::Sheet,
+    /// True while a keyboard shortcut is being handled, so the screen it
+    /// leads to appears at once instead of sliding in (nav::entrance).
+    nav_by_key: bool,
     /// Whether the New menu's "More" has been opened.
     menu_more: bool,
     class_editor: classes::Editor,
@@ -339,6 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         later: std::collections::BTreeSet::new(),
         screen: nav::Screen::Today,
         sheet: nav::Sheet::None,
+        nav_by_key: false,
         menu_more: false,
         class_editor: classes::Editor::new_class(),
         task_editor: tasks::Editor::new_task(classping_domain::TaskKind::Assignment, now().date()),
@@ -1189,7 +1193,9 @@ fn wire_navigation(window: &AppWindow, state: &Rc<RefCell<State>>) {
             }
             match nav::command_for(&key, s.sheet) {
                 Some(cmd) => {
+                    s.nav_by_key = true;
                     run_command(&w, &mut s, cmd);
+                    s.nav_by_key = false;
                     true
                 }
                 None => false,
@@ -2210,6 +2216,14 @@ fn menu_id(cmd: nav::Command) -> &'static str {
 
 /// Copy where the window is (screen, sheet, menu) into Slint.
 fn show_place(w: &AppWindow, s: &State) {
+    // How the screen comes in is set first: the new screen reads it as it
+    // is made, which happens when `screen` changes.
+    let from = from_slint_screen(w.get_screen());
+    w.set_entrance(match nav::entrance(from, s.screen, s.nav_by_key) {
+        nav::Entrance::Instant => Entrance::Instant,
+        nav::Entrance::FromBelow => Entrance::FromBelow,
+        nav::Entrance::FromAbove => Entrance::FromAbove,
+    });
     w.set_screen(to_slint_screen(s.screen));
     w.set_sheet(match s.sheet {
         nav::Sheet::None => Sheet::None,

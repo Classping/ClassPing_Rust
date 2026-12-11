@@ -156,6 +156,47 @@ pub fn profile_back(key: &KeyPress<'_>, sheet: Sheet, screen: Screen) -> bool {
     key.text == ESCAPE || (primary && key.text == "[")
 }
 
+/// How a new screen comes in. It moves along the sidebar, so the page travels
+/// the same way the highlight just did: down the column, it rises into place;
+/// up the column, it settles down from above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entrance {
+    /// Shown at once: a shortcut, or nothing changed.
+    Instant,
+    FromBelow,
+    FromAbove,
+}
+
+impl Screen {
+    /// Top-to-bottom place in the window's column. Week sits just under Today
+    /// (its tab stays lit there), Profile and what it opens sit at the foot.
+    const fn depth(self) -> u8 {
+        match self {
+            Self::Today => 0,
+            Self::Week => 1,
+            Self::Notes => 2,
+            Self::Tasks => 3,
+            Self::Grades => 4,
+            Self::Settings => 5,
+            Self::About => 6,
+            Self::Trash => 7,
+        }
+    }
+}
+
+/// How `to` arrives after `from`. Shortcuts (⌘1–4, ⌘,) arrive instantly:
+/// they are pressed far too often to wait on, and the hand is on the keys,
+/// not watching the sidebar.
+pub fn entrance(from: Screen, to: Screen, by_key: bool) -> Entrance {
+    if by_key || from == to {
+        Entrance::Instant
+    } else if to.depth() > from.depth() {
+        Entrance::FromBelow
+    } else {
+        Entrance::FromAbove
+    }
+}
+
 /// Where the window ends up after a command: (screen, sheet).
 ///
 /// Going to a screen closes any sheet, so a shortcut never leaves an editor
@@ -215,6 +256,33 @@ pub fn new_menu(more: bool) -> Vec<MenuChoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_arrives_from_the_side_of_the_column_it_sits_on() {
+        assert_eq!(entrance(Screen::Today, Screen::Tasks, false), Entrance::FromBelow);
+        assert_eq!(
+            entrance(Screen::Grades, Screen::Notes, false),
+            Entrance::FromAbove
+        );
+        // Profile is at the foot of the column, under every tab.
+        assert_eq!(
+            entrance(Screen::Grades, Screen::Settings, false),
+            Entrance::FromBelow
+        );
+        assert_eq!(
+            entrance(Screen::Settings, Screen::Today, false),
+            Entrance::FromAbove
+        );
+        // The planner opens under Today, so Notes is still further down.
+        assert_eq!(entrance(Screen::Today, Screen::Week, false), Entrance::FromBelow);
+        assert_eq!(entrance(Screen::Week, Screen::Notes, false), Entrance::FromBelow);
+    }
+
+    #[test]
+    fn shortcuts_and_staying_put_arrive_instantly() {
+        assert_eq!(entrance(Screen::Today, Screen::Tasks, true), Entrance::Instant);
+        assert_eq!(entrance(Screen::Tasks, Screen::Tasks, false), Entrance::Instant);
+    }
 
     #[test]
     fn the_week_planner_has_a_dev_name() {
